@@ -1,5 +1,6 @@
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { roleHome } from "@/lib/sessionPolicy.mjs";
 import { Loader2 } from "lucide-react";
 import { usePortalAuth } from "./PortalAuthContext";
 
@@ -18,7 +19,7 @@ export function PortalProtectedRoute({ children, roles }) {
     return <Navigate to="/portal/login" state={{ from: location }} replace />;
   }
   if (roles && !roles.includes(user.role)) {
-    const home = user.role === "reviewer" ? "/reviewer" : user.role === "admin" ? "/admin" : "/portal";
+    const home = roleHome(user.role);
     return <Navigate to={home} replace />;
   }
   return children;
