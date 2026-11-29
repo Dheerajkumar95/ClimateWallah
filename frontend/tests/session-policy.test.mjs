@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {roleHome,roleAllows,loginDestination} from '../src/lib/sessionPolicy.mjs';
+test('admin from client login goes to admin',()=>assert.equal(loginDestination('admin','/portal/dashboard'),'/admin'));
+test('client cannot enter admin',()=>assert.equal(loginDestination('client','/admin'),'/portal/dashboard'));
+test('reviewer cannot enter client portal',()=>assert.equal(loginDestination('reviewer','/portal/projects'),'/reviewer/dashboard'));
+test('same role destination preserved',()=>assert.equal(loginDestination('admin','/admin/settings'),'/admin/settings'));
+test('external and lookalike paths rejected',()=>{assert.equal(roleAllows('admin','https://example.com/admin'),false);assert.equal(roleAllows('admin','/administrator'),false);});
+test('login route not returned',()=>assert.equal(loginDestination('admin','/admin/login'),'/admin'));
+test('unknown role has safe fallback',()=>assert.equal(roleHome('unknown'),'/portal/login'));
