@@ -1,47 +1,40 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { api, apiError } from "@/lib/api";
-
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { api, apiError } from '@/lib/api';
 const AuthContext = createContext(null);
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null); // null = checking, object = authed, false = not authed
-
+  const [user, updateUser] = useState(null);
+  const revision = useRef(0);
+  const setUser = useCallback(value => { revision.current += 1; updateUser(value); }, []);
   const check = useCallback(async () => {
-    // Only probe session inside the admin area to avoid 401 noise on public pages
-    if (!window.location.pathname.startsWith("/admin")) {
-      setUser(false);
-      return;
-    }
+    const ticket = ++revision.current;
     try {
-      const { data } = await api.get("/admin/auth/me");
-      setUser(data);
-    } catch (e) {
-      setUser(false);
-    }
+      const {data} = await api.get('/auth/me');
+      if (ticket === revision.current) updateUser(data);
+    } catch (e) { if (ticket === revision.current) updateUser(false); }
   }, []);
-
-  useEffect(() => { check(); }, [check]);
-
-  const login = async (identifier, password) => {
-    const { data } = await api.post("/admin/auth/login", { identifier, password });
-    setUser(data);
-    return data;
+  useEffect(() => { check(); return () => { revision.current += 1; }; }, [check]);
+  const login = async (identifier, password, adminOnly = false) => {
+    const ticket = ++revision.current;
+    try {
+      const {data} = await api.post(adminOnly ? '/admin/auth/login' : '/auth/login', {identifier,password});
+      const principal = adminOnly ? {...data, role:'admin'} : data;
+      if (ticket === revision.current) updateUser(principal);
+      return principal;
+    } catch (e) { if (ticket === revision.current) await check(); throw e; }
   };
-
+  const verifyOtp = async (email, otp) => {
+    const {data} = await api.post('/auth/client/verify-otp', {email,otp});
+    setUser(data); return data;
+  };
   const logout = async () => {
-    try { await api.post("/admin/auth/logout"); } catch (e) { /* noop */ }
+    await api.post('/auth/logout');
     setUser(false);
   };
-
-  return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, check }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{user,setUser,login,logout,check,verifyOtp}}>{children}</AuthContext.Provider>;
 }
-
+export function useSession() { return useContext(AuthContext); }
 export function useAuth() {
-  return useContext(AuthContext);
+  const session = useSession();
+  return {...session, login:(identifier,password)=>session.login(identifier,password,true)};
 }
-
-export { apiError };
+export {apiError};
