@@ -33,7 +33,7 @@ async def log(id,u,event): await db.energy_events.insert_one({'id':uid(),'audit_
 async def notify(a,u,title):
     target=a.get('auditor_id') if u['role']=='client' else a['client_id']
     if target: await db.notifications.insert_one({'id':uid(),'key':uid(),'user_id':target,'title':title,'message':title,'read':False,'created_at':now()})
-    if target and os.getenv('ENERGY_EMAIL_NOTIFICATIONS','false').lower()=='true':
+    if target and os.getenv('ENERGY_EMAIL_NOTIFICATIONS','true').lower()=='true':
         recipient=await db.users.find_one({'id':target},{'email':1})
         if recipient and recipient.get('email'): await send_email(recipient['email'],'ClimateWallah: '+title,title+' — sign in to view the audit.','<p>'+escape(title)+'</p><p>Sign in to view the audit.</p>')
 class Create(BaseModel):
