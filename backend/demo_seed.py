@@ -34,7 +34,7 @@ COLLECTIONS = (
     "energy_messages", "energy_events", "energy_reviews", "certification_projects",
     "notifications",
 )
-CLEANUP_COLLECTIONS = (*COLLECTIONS, "profile_avatars", "energy_credentials", "reviewer_documents", "review_assignments")
+CLEANUP_COLLECTIONS = (*COLLECTIONS, "profile_avatars", "energy_credentials", "reviewer_documents", "review_assignments", "energy_ai_reports", "energy_documents")
 PROFILES = (
     {"name": "Aarav Mehta", "organization": "Aster Business Parks", "city": "Bengaluru", "state": "Karnataka", "designation": "Head of Facilities", "sites": (("Aster One", 18400, 92000), ("Aster Annex", 9600, 49500)), "auditor": "Ishita Rao", "reviewer": "Nandita Sen"},
     {"name": "Kavya Sharma", "organization": "Meridian Workplaces", "city": "Gurugram", "state": "Haryana", "designation": "Sustainability Manager", "sites": (("Meridian Central", 24800, 128000), ("Meridian South", 12200, 68200)), "auditor": "Vikram Desai", "reviewer": "Rohan Kapoor"},

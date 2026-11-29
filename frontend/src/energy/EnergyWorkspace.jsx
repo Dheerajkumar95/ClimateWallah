@@ -1,59 +1,178 @@
-import React,{useEffect,useState,useRef,useCallback} from 'react';
-import {api,apiError} from '@/lib/api';
-import {Link,useSearchParams,useLocation} from 'react-router-dom';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {useLocation, useSearchParams} from 'react-router-dom';
+import {Plus, Building2, CalendarDays, CheckCircle2, Search, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
+import {api} from '@/lib/api';
 import {useSession} from '@/context/AuthContext';
-import {ArrowLeft, MessageSquare, Send} from 'lucide-react';
+import AdvancedEnergy, {ActionPlans} from './AdvancedEnergy';
+import {AuditorCredentials} from './AuditorOnboarding';
+import {AuditorAdministration, ProfessionalReview, ProjectMessages, ProjectVisits, Tariffs} from './EnergyTools';
+import EnergyWizard from './EnergyWizard';
+import AuditBuildingData from './AuditBuildingData';
+import MonthlyBills from './MonthlyBills';
+import AuditReport from './AuditReport';
+import AuditTimeline from './AuditTimeline';
+import {errorMessage, monthLabel, pretty} from './energyUi';
 import './energy.css';
-import AdvancedEnergy,{ActionPlans,BuildingProfiles} from './AdvancedEnergy';
-import {AuditorCredentials,AdminCredentials} from './AuditorOnboarding';
-const fields=['provider','tariff','account','meter','month','contract_demand','recorded_demand','billed_demand','demand_unit','kwh','kvah','wheeling_kwh','pf','energy_charge','demand_charge','css','payable','bill_number','bill_date','due_date','period_start','period_end','customer_name','issuer','supply_voltage','supply_type','sanctioned_kw','contract_kva','net_grid_kwh','electricity_duty','fuel_adjustment','wheeling_charge','excess_demand_penalty','low_pf_surcharge','late_fee','rebate','arrears','load_factor','meter_multiplier'];
-const labels={pf:'Power factor',kwh:'Energy (kWh)',kvah:'Apparent energy (kVAh)',css:'Cross subsidy charge (₹)',month:'Consumption month',demand_unit:'Comparable demand unit'};
-const title=k=>labels[k]||k.replaceAll('_',' ');
-const money=v=>v==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(v);
-const num=v=>v==null?'—':Number(v).toLocaleString('en-IN');
-function download(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function Bill({bill,role,run,base}){const [data,setData]=useState({...bill.data,month:bill.month});useEffect(()=>setData({...bill.data,month:bill.month}),[bill]);return <details className="cw-detail"><summary>{bill.month} <span className={`cw-bill-status ${bill.confirmed?'is-confirmed':'is-pending'}`}>{bill.confirmed?'Confirmed':bill.extraction_status}</span></summary><div className="cw-fields">{fields.map(k=><label key={k}>{title(k)}{k==='demand_unit'?<select value={data[k]||''} onChange={e=>setData({...data,[k]:e.target.value})}><option value="">Unknown / mixed</option><option>kVA</option><option>kW</option></select>:<input value={data[k]??''} onChange={e=>setData({...data,[k]:e.target.value})} readOnly={k==='month'||role==='admin'}/>}</label>)}</div><h3 className="font-semibold mt-3">Time-of-day slots</h3>{(data.tod||[]).map((slot,i)=><div key={i} className="cw-fields">{['label','start','end','unit','units','adjustment'].map(k=><label key={k}>{title(k)}<input readOnly={role==='admin'} value={slot[k]??''} onChange={e=>setData({...data,tod:data.tod.map((x,j)=>j===i?{...x,[k]:e.target.value}:x)})}/></label>)}{role!=='admin'&&<button onClick={()=>setData({...data,tod:data.tod.filter((_,j)=>j!==i)})}>Remove slot</button>}</div>)}{role!=='admin'&&<button disabled={(data.tod||[]).length>=24} onClick={()=>setData({...data,tod:[...(data.tod||[]),{label:'',start:'',end:'',unit:'',units:null,adjustment:null}]})}>Add TOD slot</button>}<p>{bill.demand_verification ? `Demand verification: ${bill.demand_verification.status} · ${bill.demand_verification.reason||bill.demand_verification.source||""}` : "Demand verification available after confirmation"}</p><div className="cw-actions"><button onClick={()=>run(async()=>download((await api.get(`${base}/bills/${bill.id}/file`,{responseType:'blob'})).data,'electricity-bill.pdf'),false)}>Original PDF</button>{role!=='admin'&&<button className="cw-primary" onClick={()=>run(()=>api.put(`${base}/bills/${bill.id}`,{data}))}>Confirm values</button>}</div></details>}
-export default function EnergyWorkspace({role}){
-const {user}=useSession();
-const [searchParams,setSearchParams]=useSearchParams();
-const location=useLocation();
-const queryAudit=searchParams.get('audit')||'';
-const [yearFilter,setYearFilter]=useState('all'),[auditSearch,setAuditSearch]=useState(''),[activeSection,setActiveSection]=useState('bills'),[conversationError,setConversationError]=useState('');
-const selectAudit=(id)=>{const next=new URLSearchParams(searchParams);if(id)next.set('audit',id);else next.delete('audit');setSearchParams(next);};
-const [list,setList]=useState([]),[selected,setSelected]=useState(queryAudit),[audit,setAudit]=useState(null),[auditors,setAuditors]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[form,setForm]=useState({name:'',city:'',address:'',start:'',area:''}),[buildingId,setBuildingId]=useState(null),[month,setMonth]=useState(''),[consent,setConsent]=useState(false),[message,setMessage]=useState(''),[requested,setRequested]=useState(''),[reason,setReason]=useState(''),[slots,setSlots]=useState(['']),[purpose,setPurpose]=useState(''),[assigned,setAssigned]=useState(''),[profile,setProfile]=useState({name:'',email:'',qualification:'',credential:''});
-const base=`/energy/audits/${selected}`;
-useEffect(()=>{setSelected(queryAudit);setAudit(null);setMonth('');setMessage('');setNotice('');setError('');setAssigned('');setConsent(false);setConversationError('');},[queryAudit]);
-useEffect(()=>{const section=location.hash.replace('#energy-','').replace('#','');if(['workbook','bills','requests','visits','optimization','actions','reports','messages'].includes(section))setActiveSection(section);},[location.hash]);
-useEffect(()=>{if(!selected||activeSection!=='messages')return undefined;let live=true;const refreshMessages=async()=>{try{const {data}=await api.get(`/energy/audits/${selected}`);if(live){setAudit(old=>old&&old.id===selected?{...old,messages:data.messages}:old);setConversationError('');}}catch(e){if(live)setConversationError('Conversation could not be refreshed. Your message has not been changed.');}};refreshMessages();const timer=setInterval(()=>{if(document.visibilityState==='visible')refreshMessages();},15000);return()=>{live=false;clearInterval(timer);};},[selected,activeSection]);
-const requestSequence=useRef(0);
-async function refresh(id=selected){const sequence=++requestSequence.current;const [l,a]=await Promise.all([api.get('/energy/audits'),role==='admin'?api.get('/energy/auditors'):Promise.resolve({data:[]})]);if(sequence!==requestSequence.current)return;setList(l.data);setAuditors(a.data);if(id){const r=await api.get(`/energy/audits/${id}`);if(sequence!==requestSequence.current)return;setAudit(r.data);setMonth(old=>old||r.data.expected[0]);}else setAudit(null);}
-useEffect(()=>{refresh().catch(e=>setError(apiError(e.response?.data?.detail)));},[role,selected]); // eslint-disable-line react-hooks/exhaustive-deps
-async function run(fn,reload=true){setBusy(true);setError('');setNotice('');try{await fn();if(reload)await refresh();setNotice('Completed successfully.');}catch(e){setError(apiError(e.response?.data?.detail||e.message));}finally{setBusy(false);}}
-function upload(file,path,extra={}){if(!file)return;const fd=new FormData();fd.append('file',file);Object.entries(extra).forEach(([k,v])=>fd.append(k,v));run(()=>api.post(path,fd));}
-const auditYears=[...new Set(list.flatMap(a=>a.expected||[a.start]).filter(Boolean).map(m=>m.slice(0,4)))].sort().reverse();
-const filteredAudits=list.filter(a=>(yearFilter==='all'||(a.expected||[a.start]).some(m=>m?.startsWith(yearFilter)))&&`${a.name} ${a.city}`.toLowerCase().includes(auditSearch.toLowerCase()));
-const allMonths=audit?[...new Set([...audit.expected,...audit.requests.flatMap(r=>r.months)])].sort():[];
-return <section className="cw-energy" aria-busy={busy}><header className="cw-hero"><div><div className="cw-eyebrow">CLIMATEWALLAH / {role.toUpperCase()} WORKSPACE</div><h1>Energy intelligence</h1><p>Manage electricity assessments, evidence and professional collaboration.</p></div><Link className="cw-energy-back" to={role==='admin'?'/admin':role==='auditor'?'/auditor':'/portal/dashboard'}><ArrowLeft size={15}/> Overview</Link></header>{error&&<p role="alert" className="cw-error">{error}</p>}{notice&&<p role="status" className="cw-notice">{notice}</p>}{busy&&<p role="status">Processing…</p>}
-{role==='admin'&&<Tariffs run={run}/>}
-{role==='auditor'&&<AuditorCredentials/>}
-{role==='admin'&&<details className="cw-card"><summary>Auditor administration</summary><form className="cw-fields" onSubmit={e=>{e.preventDefault();run(()=>api.post('/energy/auditors',profile));}}>{Object.keys(profile).map(k=><label key={k}>{title(k)}<input required={k!=='credential'} type={k==='email'?'email':'text'} value={profile[k]} onChange={e=>setProfile({...profile,[k]:e.target.value})}/></label>)}<button className="cw-primary" disabled={busy}>Create pending account</button></form>{auditors.map(a=><div className="cw-row" key={a.id}><div><strong>{a.name}</strong><p>{a.qualification} · {a.credential||'No credential'} · {a.auditor_status}</p></div><AdminCredentials id={a.id}/><div className="cw-actions">{['changes_requested','rejected','suspended'].map(status=><button key={status} onClick={()=>{const reason=window.prompt('Reason for '+status);if(reason?.trim())run(()=>api.post(`/energy/auditors/${a.id}/decision`,{status,reason}));}}>{title(status)}</button>)}</div>{a.auditor_status!=='approved'&&<button disabled={busy} onClick={()=>{if(window.confirm('Have you independently verified this auditor’s qualifications?'))run(()=>api.post(`/energy/auditors/${a.id}/approve`));}}>Approve verified auditor</button>}</div>)}</details>}
-{role==='client'&&<BuildingProfiles onSelect={b=>{setBuildingId(b.id);setForm({...form,name:b.name,city:b.city,address:b.address||'',area:b.area??''});document.getElementById('create-energy-audit').open=true;document.getElementById('create-energy-audit').scrollIntoView({block:'nearest'});}}/>}
-{role==='client'&&<details className="cw-card" id="create-energy-audit"><summary>Create energy audit</summary><form className="cw-fields" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api.post('/energy/audits',{...form,building_id:buildingId,area:form.area?Number(form.area):null});selectAudit(r.data.id);});}}>{Object.keys(form).map(k=><label key={k}>{k==='area'?'Applicable area (m²)':k==='start'?'First consumption month':title(k)}<input required={['name','city','start'].includes(k)} type={k==='start'?'month':k==='area'?'number':'text'} min={k==='area'?1:undefined} value={form[k]} onChange={e=>setForm({...form,[k]:e.target.value})}/></label>)}{buildingId&&<button type="button" onClick={()=>setBuildingId(null)}>Unlink profile (use edited details)</button>}<button className="cw-primary" disabled={busy}>Create audit</button></form></details>}
-<div className="cw-card"><h2>Audit portfolio</h2>{!list.length&&<p>No audits available. {role==='auditor'&&'Your account must be approved and an audit assigned by an administrator.'}</p>}<div className="cw-audit-filters"><label>Reporting year<select value={yearFilter} onChange={e=>setYearFilter(e.target.value)}><option value="all">All years</option>{auditYears.map(year=><option key={year}>{year}</option>)}</select></label><label>Find an audit<input type="search" placeholder="Building or city" value={auditSearch} onChange={e=>setAuditSearch(e.target.value)}/></label><span>{filteredAudits.length} audits</span></div>{!filteredAudits.length&&list.length>0&&<p>No audits match this filter.</p>}<div className="cw-list cw-audit-list">{filteredAudits.map(a=><button key={a.id} onClick={()=>{setAudit(null);setMonth('');selectAudit(a.id);}} className={selected===a.id?'cw-selected':''}><strong>{a.name}</strong><span>{a.city} · {a.start?.slice(0,4)} · {a.status.replaceAll('_',' ')}</span></button>)}</div></div>
-{audit&&<><nav className="cw-section-nav" aria-label="Audit sections">{[['workbook','Building data'],['bills','Bills'],['requests','Requests'],['visits','Visits'],['optimization','Optimization'],['actions','Action plan'],['reports','Reports'],['messages','Messages']].map(([id,label])=><button type="button" key={id} aria-pressed={activeSection===id} className={activeSection===id?'cw-section-active':''} onClick={()=>setActiveSection(id)}>{label}</button>)}</nav><div className="cw-section-head"><div><h2>{audit.name}</h2><p>{audit.city} · {audit.start} · {audit.status}</p></div><button className="cw-primary" disabled={busy} onClick={()=>run(async()=>download((await api.get(`${base}/report`,{responseType:'blob'})).data,'energy-assessment.pdf'),false)}>Download preliminary report</button></div><div className="cw-kpis">{[['Confirmed bills',audit.analysis.confirmed_bills],['Missing months',audit.analysis.missing_months.length],['Confirmed energy (kWh)',num(audit.analysis.total_kwh)],['Confirmed payable',money(audit.analysis.total_payable)]].map(([k,v])=><div className="cw-card" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
-{role==='admin'&&<div className="cw-card"><h2>Assign auditor</h2><select value={assigned} onChange={e=>setAssigned(e.target.value)}><option value="">Select approved auditor</option>{auditors.filter(a=>a.auditor_status==='approved').map(a=><option value={a.id} key={a.id}>{a.name}</option>)}</select> <button disabled={!assigned||busy} onClick={()=>run(()=>api.post(`${base}/assign`,{auditor_id:assigned}))}>Assign</button></div>}
-<div className="cw-card" id="energy-workbook" hidden={activeSection!=='workbook'}><h2>Building workbook</h2>{role==='client'&&<div className="cw-actions"><button onClick={()=>run(async()=>download((await api.get('/energy/template',{responseType:'blob'})).data,'building-template.xlsx'),false)}>Download template</button>{audit.workbook&&<button onClick={()=>run(async()=>download((await api.get(`${base}/workbook/export`,{responseType:'blob'})).data,'energy-workbook.xlsx'),false)}>Export current workbook</button>}<label>Import completed Excel<input type="file" accept=".xlsx" disabled={busy} onChange={e=>{if(!audit.workbook||window.confirm('Replace the existing imported workbook?'))upload(e.target.files[0],`${base}/workbook`);e.target.value='';}}/></label></div>}{audit.workbook?Object.entries(audit.workbook).map(([sheet,rows])=><details className="cw-detail" key={sheet}><summary>{sheet.replaceAll('_',' ')}</summary><div className="cw-scroll"><table><tbody>{rows.map((row,i)=><tr key={i}>{row.map(c=><td key={c.cell} title={c.template_value?'Unchanged template value — verify before use':c.cell}>{c.input&&role==='client'?<input aria-label={`${sheet} ${c.cell}`} defaultValue={c.value??''} onBlur={e=>{if(String(c.value??'')!==e.target.value)run(()=>api.patch(`${base}/workbook`,{sheet,cell:c.cell,value:e.target.value||null}));}}/>:c.value}</td>)}</tr>)}</tbody></table></div></details>):<p>No workbook imported.</p>}</div>
-<div className="cw-card" id="energy-bills" hidden={activeSection!=='bills'}><h2>Monthly electricity bills</h2><p>Confirm extracted values before analysis. Missing values remain unknown.</p>{role==='client'&&<><label className="cw-check"><input type="checkbox" checked={consent} disabled={user?.is_demo} onChange={e=>setConsent(e.target.checked)}/> {user?.is_demo?'Demonstration accounts use local extraction and manual confirmation.':'Allow external AI extraction for the next uploaded bill.'}</label><div className="cw-fields"><label>Consumption month<select value={month} onChange={e=>setMonth(e.target.value)}>{allMonths.map(m=><option key={m}>{m}</option>)}</select></label><label>PDF bill<input type="file" accept="application/pdf" disabled={busy||!month} onChange={e=>{upload(e.target.files[0],`${base}/bills`,{month,consent});e.target.value='';}}/></label></div></>}{allMonths.map(m=>{const b=audit.bills.find(b=>b.month===m);return b?<Bill key={b.id} bill={b} role={role} run={run} base={base}/>:<div className="cw-row" key={m}><strong>{m}</strong><span>Awaiting upload</span></div>})}</div>
-<div className="cw-card" hidden={activeSection!=='bills'}><h2>Screening findings</h2>{audit.analysis.findings.length?audit.analysis.findings.map((f,i)=><div className="cw-row" key={i}><div><strong>{f.type} · {f.month}</strong><p>{f.detail}</p></div></div>):<p>No findings from confirmed values yet.</p>}{role==='client'&&<button disabled={busy} onClick={()=>run(()=>api.post(`${base}/submit`))}>Request professional review</button>}</div>
-<div className="cw-card" id="energy-requests" hidden={activeSection!=='requests'}><h2>Document requests</h2>{role==='auditor'&&<form className="cw-fields" onSubmit={e=>{e.preventDefault();run(()=>api.post(`${base}/requests`,{months:requested.split(',').map(x=>x.trim()),reason}));}}><label>Required months (YYYY-MM, comma separated)<input required value={requested} onChange={e=>setRequested(e.target.value)}/></label><label>Reason<input required value={reason} onChange={e=>setReason(e.target.value)}/></label><button disabled={busy}>Send request</button></form>}{audit.requests.map(r=><div className="cw-row" key={r.id}><div><strong>{r.months.join(', ')}</strong><p>{r.reason}</p></div><span>{r.months.filter(m=>audit.bills.some(b=>b.month===m&&b.confirmed)).length}/{r.months.length} confirmed</span></div>)}</div>
-<div className="cw-card" id="energy-visits" hidden={activeSection!=='visits'}><h2>Site visits</h2>{role==='auditor'&&<form className="cw-fields" onSubmit={e=>{e.preventDefault();run(()=>api.post(`${base}/visits`,{slots:slots.filter(Boolean).map(x=>new Date(x).toISOString()),purpose}));}}><div><label>Proposed visit times (your local timezone)</label>{slots.map((s,i)=><input key={i} type="datetime-local" required value={s} onChange={e=>setSlots(slots.map((v,j)=>i===j?e.target.value:v))}/>)}<button type="button" disabled={slots.length>=10} onClick={()=>setSlots([...slots,''])}>Add another slot</button></div><label>Purpose<input required value={purpose} onChange={e=>setPurpose(e.target.value)}/></label><button disabled={busy}>Propose visit</button></form>}{audit.visits.map(v=><div className="cw-detail" key={v.id}><strong>{v.purpose}</strong><p>{v.status} {v.selected?new Date(v.selected).toLocaleString():''}</p>{v.cancel_reason&&<p>{v.cancel_reason}</p>}{v.observations&&<p>{v.observations}</p>}{['proposed','confirmed'].includes(v.status)&&<button onClick={()=>{const reason=window.prompt('Reason for cancellation');if(reason?.trim())run(()=>api.post(`${base}/visits/${v.id}/cancel`,{reason}));}}>Cancel / request another slot</button>}{role==='auditor'&&v.status==='confirmed'&&<button onClick={()=>{const reason=window.prompt('Inspection observations');if(reason?.trim())run(()=>api.post(`${base}/visits/${v.id}/complete`,{reason}));}}>Complete visit</button>}{v.status==='proposed'&&v.slots.map(s=><button key={s} disabled={role!=='client'||busy} onClick={()=>run(()=>api.post(`${base}/visits/${v.id}/accept`,{slot:s}))}>{new Date(s).toLocaleString()}</button>)}</div>)}</div>
-<div id="energy-optimization" hidden={activeSection!=='optimization'}><AdvancedEnergy key={selected} role={role} base={base}/></div>
-<div hidden={activeSection!=='actions'}><ActionPlans key={selected} base={base}/></div>
-<div hidden={activeSection!=='reports'}><ProfessionalReview key={selected} role={role} base={base} run={run} selected={selected}/></div>
-<div className="cw-card cw-conversation" id="energy-messages" hidden={activeSection!=='messages'}><div className="cw-conversation-heading"><div><MessageSquare size={19}/><h2>Project conversation</h2></div><span>Updates every 15 seconds</span></div><p>Keep decisions, questions and follow-ups with this audit.</p>{conversationError&&<p role="alert" className="cw-error">{conversationError}</p>}<div className="cw-chat-history" aria-label="Project messages">{audit.messages.length?audit.messages.map(m=><article className={`cw-chat-message ${m.author_id===user?.id||m.role===role?'is-mine':''}`} key={m.id}><span className="cw-chat-avatar">{(m.author_name||m.role||'U').slice(0,1).toUpperCase()}</span><div><div className="cw-chat-meta"><strong>{m.author_name||m.role}</strong><time>{new Date(m.created_at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</time></div><p>{m.text}</p></div></article>):<div className="cw-chat-empty"><MessageSquare size={28}/><strong>Start the conversation</strong><p>Messages are shared with the assigned project team.</p></div>}</div><form onSubmit={e=>{e.preventDefault();if(message.trim())run(async()=>{await api.post(`${base}/messages`,{text:message.trim()});setMessage('');});}}><label htmlFor="audit-message">Your message<textarea id="audit-message" maxLength={4000} placeholder="Ask a question or share an update…" required value={message} onChange={e=>setMessage(e.target.value)}/></label><div className="cw-chat-compose-footer"><span>{message.length}/4,000</span><button className="cw-primary" disabled={busy||!message.trim()}><Send size={15}/> Send message</button></div></form></div></>}
-{role==='auditor'&&<Link to="/portal/forgot-password">Account recovery</Link>}</section>;
+import './audit-workflow.css';
+
+const primaryTabs = [['workbook', 'Building data'], ['bills', 'Monthly bills'], ['reports', 'AI analysis & report'], ['requests', 'Requests & timeline']];
+const secondaryTabs = [['visits', 'Site visits'], ['optimization', 'Scenarios & equipment'], ['actions', 'Action plan'], ['messages', 'Messages'], ['professional', 'Professional records']];
+const tabIds = [...primaryTabs, ...secondaryTabs].map(([id]) => id);
+const viewFrom = (params, hash) => ({audit: params.get('audit') || '', edit: params.get('edit') === '1', create: params.get('create') === '1', step: params.get('step') || '', tab: params.get('tab') || hash.replace('#energy-', '').replace('#', '') || 'workbook'});
+
+export default function EnergyWorkspace({role}) {
+  const {user} = useSession();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const [view, setView] = useState(() => viewFrom(searchParams, location.hash));
+  const viewRef = useRef(view);
+  const [audits, setAudits] = useState([]);
+  const [audit, setAudit] = useState(null);
+  const [auditors, setAuditors] = useState([]);
+  const [schema, setSchema] = useState(null);
+  const [schemaError, setSchemaError] = useState('');
+  const [schemaRetry, setSchemaRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [year, setYear] = useState('all');
+  const [search, setSearch] = useState('');
+  const [assigned, setAssigned] = useState('');
+  const [tools, setTools] = useState(false);
+  const [adminTools, setAdminTools] = useState('');
+  const dirtyRef = useRef(false);
+  const requestSequence = useRef(0);
+  const mounted = useRef(true);
+  const markDirty = useCallback(value => {dirtyRef.current = value;}, []);
+  const searchString = searchParams.toString();
+  const acceptedSearch = useRef(searchString);
+  useEffect(() => {mounted.current = true; return () => {mounted.current = false; requestSequence.current += 1;};}, []);
+
+  useEffect(() => {
+    const next = viewFrom(new URLSearchParams(searchString), location.hash);
+    if (JSON.stringify(next) === JSON.stringify(viewRef.current)) {acceptedSearch.current = searchString; return;}
+    if (dirtyRef.current && !window.confirm('You have unsaved audit changes. Leave this section without saving?')) {setSearchParams(acceptedSearch.current, {replace: true}); return;}
+    dirtyRef.current = false; acceptedSearch.current = searchString; viewRef.current = next; setView(next); setError(''); setNotice('');
+  }, [searchString, location.hash, setSearchParams]);
+
+  useEffect(() => {
+    function beforeUnload(event) {if (dirtyRef.current) {event.preventDefault(); event.returnValue = '';}}
+    function beforeLink(event) {
+      const link = event.target.closest?.('a[href]');
+      if (!dirtyRef.current || !link || event.defaultPrevented || link.target === '_blank' || link.hasAttribute('download')) return;
+      if (link.href !== window.location.href && !window.confirm('You have unsaved audit changes. Leave without saving?')) {event.preventDefault(); event.stopPropagation();}
+      else dirtyRef.current = false;
+    }
+    window.addEventListener('beforeunload', beforeUnload); document.addEventListener('click', beforeLink, true);
+    return () => {window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('click', beforeLink, true);};
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    const [result, people] = await Promise.all([
+      view.audit ? api.get(`/energy/audits/${view.audit}`) : api.get('/energy/audits'),
+      role === 'admin' ? api.get('/energy/auditors') : Promise.resolve({data: []}),
+    ]);
+    if (sequence !== requestSequence.current || !mounted.current) return;
+    if (view.audit) setAudit(result.data); else setAudits(result.data);
+    setAuditors(people.data);
+  }, [view.audit, role]);
+
+  useEffect(() => {
+    let live = true; setLoading(true); setError(''); setAudit(null); setAssigned('');
+    refresh().catch(e => {if (live) setError(errorMessage(e));}).finally(() => {if (live) setLoading(false);});
+    return () => {live = false; requestSequence.current += 1;};
+  }, [refresh]);
+  useEffect(() => {
+    let live = true; setSchemaError('');
+    api.get('/energy/form-schema').then(({data}) => {if (live) setSchema(data);}).catch(e => {if (live) setSchemaError(errorMessage(e));});
+    return () => {live = false;};
+  }, [schemaRetry]);
+  useEffect(() => {
+    if (audit?.report?.status !== 'generating') return undefined;
+    const timer = setInterval(() => refresh().catch(() => {}), 6000);
+    return () => clearInterval(timer);
+  }, [audit?.report?.status, refresh]);
+
+  function navigate(next) {
+    if (busyRef.current) return;
+    if (dirtyRef.current && !window.confirm('You have unsaved audit changes. Leave without saving?')) return;
+    dirtyRef.current = false;
+    const params = new URLSearchParams();
+    Object.entries(next).forEach(([key, value]) => {if (value !== '' && value !== false && value != null) params.set(key, value === true ? '1' : String(value));});
+    setSearchParams(params); window.scrollTo?.({top: 0, behavior: 'instant'});
+  }
+  async function run(fn, reload = true, successMessage = 'Changes saved.') {
+    if (busyRef.current) return {ok: false};
+    busyRef.current = true; setBusy(true); setError(''); setNotice('');
+    let applied = false;
+    try {
+      const value = await fn(); applied = true;
+      if (reload) await refresh();
+      if (mounted.current && successMessage) setNotice(successMessage);
+      return {ok: true, value};
+    } catch (e) {
+      if (e.response?.data instanceof Blob) {try {e.response.data = JSON.parse(await e.response.data.text());} catch (_) { /* The request error remains available if the response has no JSON. */ }}
+      if (mounted.current) setError(applied ? 'Your change was saved, but the page could not refresh. Reload this audit to see the latest data.' : errorMessage(e));
+      return {ok: applied};
+    } finally {busyRef.current = false; if (mounted.current) setBusy(false);}
+  }
+  async function createDraft() {
+    const result = await run(() => api.post('/energy/drafts', {}), false, '');
+    if (result?.ok && result.value?.data?.id) navigate({audit: result.value.data.id, edit: true});
+  }
+  const back = () => navigate({});
+  const edit = step => navigate({audit: audit.id, edit: true, step});
+  const activeTab = tabIds.includes(view.tab) ? view.tab : 'workbook';
+  const periods = [...new Set(audits.flatMap(item => item.expected?.length ? item.expected : [item.start]).filter(Boolean).map(month => month.slice(0, 4)))].sort().reverse();
+  const filtered = audits.filter(item => (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const base = audit ? `/energy/audits/${audit.id}` : '';
+  const schemaFallback = schemaError ? <div className="cw-error" role="alert"><p>{schemaError}</p><button onClick={() => setSchemaRetry(value => value + 1)}>Retry loading form</button></div> : <p role="status">Loading form sections…</p>;
+
+  return <section className="cw-energy ea-workspace" aria-busy={busy || loading}>
+    {(view.audit || view.create) && <nav className="ea-breadcrumb" aria-label="Audit breadcrumb"><button type="button" disabled={busy} onClick={back}>AI Energy Audit</button><ChevronRight size={15}/><span>{view.edit ? 'Audit details' : audit?.name || (view.create ? 'New audit' : 'Project')}</span></nav>}
+    <header className="cw-hero"><div><div className="cw-eyebrow">CLIMATEWALLAH / {role.toUpperCase()} WORKSPACE</div><h1>{view.audit ? audit?.name || 'AI Energy Audit' : 'AI Energy Audit'}</h1>
+      <p>{view.edit ? 'Complete your building details, then upload the twelve monthly bills.' : view.audit ? `${audit?.city || 'Building location pending'} · ${audit?.start ? `${monthLabel(audit.start)} – ${monthLabel(audit.expected?.at(-1))}` : 'Audit period pending'}` : 'Your building data, electricity bills and energy decisions in one place.'}</p></div>
+      {!view.audit && !view.create && role === 'client' && <button type="button" className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={18}/> Create AI Energy Audit</button>}
+      {audit && !view.edit && role === 'client' && <button type="button" disabled={busy} className={audit.status === 'draft' ? 'cw-primary' : ''} onClick={() => edit('')}><Pencil size={16}/>{audit.status === 'draft' ? 'Continue audit details' : 'Edit building details'}</button>}
+    </header>
+    {error && <p role="alert" className="cw-error">{error}</p>}{notice && <p role="status" className="cw-notice">{notice}</p>}
+    {busy && <p className="ea-working" role="status">Working… Your changes are being processed.</p>}
+    {loading ? <div className="cw-card ea-loading" role="status">Loading {view.audit ? 'audit' : 'portfolio'}…</div>
+      : view.create && !view.audit ? <div className="cw-card ea-start-panel"><Building2 size={34}/><h2>Start a new building audit</h2><p>Work through the building-data sections at your own pace. Your saved draft will appear in the portfolio.</p>{role === 'client' && <button className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={17}/> Create AI Energy Audit</button>}</div>
+        : !view.audit ? <>
+          <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length} {audits.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
+            <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<div className="ea-search-field"><Search size={17}/><input type="search" placeholder="Building or city" value={search} onChange={event => setSearch(event.target.value)}/></div></label></div>
+          </div>
+          {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <button type="button" className="ea-portfolio-card" key={item.id} onClick={() => navigate({audit: item.id})}>
+            <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{pretty(item.status || 'draft')}</span></span>
+            <strong>{item.name || 'Untitled audit'}</strong><span className="ea-card-city">{item.city || 'Add building details'}</span><span className="ea-card-period"><CalendarDays size={15}/>{item.start ? `${monthLabel(item.start)} – ${monthLabel(item.expected?.at(-1))}` : 'Audit period not selected'}</span>
+            <span className="ea-card-footer">{item.status === 'draft' ? 'Open saved draft' : 'View audit details'}<ChevronRight size={16}/></span>
+          </button>)}</div> : <div className="cw-card ea-empty"><FolderOpen size={36}/><h2>{audits.length ? 'No audits match your search' : 'Your audits will appear here'}</h2><p>{audits.length ? 'Try another building name or reporting year.' : role === 'auditor' ? 'An administrator must approve your account and assign an audit to you.' : 'Create an audit to begin collecting building information and monthly bills.'}</p></div>}
+          {role !== 'client' && <div className="ea-workspace-tools"><button type="button" aria-expanded={!!adminTools} onClick={() => setAdminTools(adminTools ? '' : role === 'admin' ? 'auditors' : 'credentials')}><Settings2 size={17}/>{role === 'admin' ? 'Administration tools' : 'My auditor credentials'}</button>
+            {role === 'admin' && adminTools && <><nav className="cw-section-nav"><button className={adminTools === 'auditors' ? 'cw-section-active' : ''} onClick={() => setAdminTools('auditors')}>Auditors</button><button className={adminTools === 'tariffs' ? 'cw-section-active' : ''} onClick={() => setAdminTools('tariffs')}>Verified tariffs</button></nav>{adminTools === 'auditors' ? <AuditorAdministration auditors={auditors} run={run} busy={busy}/> : <Tariffs run={run}/>}</>}
+            {role === 'auditor' && adminTools && <AuditorCredentials/>}
+          </div>}
+        </> : !audit ? <div className="cw-card"><h2>Audit could not be opened</h2><p>Check that the audit is assigned to your account, or try loading it again.</p><button onClick={() => {setError(''); setLoading(true); refresh().catch(e => setError(errorMessage(e))).finally(() => setLoading(false));}}>Retry audit</button></div>
+          : view.edit && role === 'client' ? schema ? <EnergyWizard key={audit.id} audit={audit} schema={schema} user={user} role={role} run={run} busy={busy} initialStep={view.step} onDirtyChange={markDirty} onClose={() => navigate({audit: audit.id})}
+            onFinish={async () => {await refresh(); navigate({audit: audit.id, tab: 'reports'});}}/> : schemaFallback
+            : <>
+              <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span><span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span></div><p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p></div>
+              {role === 'admin' && <section className="ea-assignment"><div><h2>{audit.auditor_id ? 'Assigned auditor' : 'Assign an auditor'}</h2><p>Choose an approved professional for this project.</p></div><label>Auditor<select value={assigned} onChange={event => setAssigned(event.target.value)}><option value="">Select approved auditor</option>{auditors.filter(person => person.auditor_status === 'approved' && !!person.is_demo === !!audit.is_demo && (!audit.is_demo || person.demo_batch_id === audit.demo_batch_id)).map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label><button disabled={!assigned || busy} onClick={() => run(() => api.post(`${base}/assign`, {auditor_id: assigned}), true, 'Auditor assignment updated.')}>{audit.auditor_id ? 'Reassign auditor' : 'Assign auditor'}</button></section>}
+              {role === 'auditor' && audit.status === 'assigned' && <div className="ea-inline-info"><div><strong>This audit is assigned to you</strong><p>Begin the review when you are ready to check its data and documents.</p></div><button className="cw-primary" disabled={busy} onClick={() => run(() => api.post(`${base}/review/start`), true, 'Review started. The client can see this update in the timeline.')}><CheckCircle2 size={16}/> Start review</button></div>}
+              <nav className="ea-primary-tabs" aria-label="Audit sections">{primaryTabs.map(([id, label]) => <button type="button" disabled={busy} key={id} className={activeTab === id ? 'is-active' : ''} aria-pressed={activeTab === id} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}<button type="button" disabled={busy} aria-expanded={tools} onClick={() => setTools(!tools)}><Settings2 size={16}/> More tools</button></nav>
+              {(tools || secondaryTabs.some(([id]) => id === activeTab)) && <nav className="cw-section-nav ea-secondary-tabs" aria-label="Additional project tools">{secondaryTabs.map(([id, label]) => <button key={id} disabled={busy} className={activeTab === id ? 'cw-section-active' : ''} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}</nav>}
+              {activeTab === 'workbook' && (schema ? <AuditBuildingData audit={audit} schema={schema} role={role} onEdit={edit} run={run} busy={busy}/> : schemaFallback)}
+              {activeTab === 'bills' && <section className="cw-card"><MonthlyBills audit={audit} role={role} user={user} run={run} busy={busy} onDirtyChange={markDirty}/></section>}
+              {activeTab === 'reports' && <AuditReport audit={audit} role={role} user={user} run={run} busy={busy} onContinue={() => edit('')}/>}
+              {activeTab === 'requests' && <AuditTimeline audit={audit} role={role} run={run} busy={busy}/>}
+              {activeTab === 'visits' && <ProjectVisits audit={audit} role={role} run={run} busy={busy}/>}
+              {activeTab === 'optimization' && <AdvancedEnergy base={base} role={role}/>}
+              {activeTab === 'actions' && <ActionPlans base={base}/>}
+              {activeTab === 'professional' && <ProfessionalReview role={role} base={base} run={run} selected={audit.id}/>}
+              {activeTab === 'messages' && <ProjectMessages audit={audit} user={user} run={run} busy={busy} refresh={refresh}/>}
+            </>}
+  </section>;
 }
-
-function Tariffs({run}){const [rules,setRules]=useState([]);const [form,setForm]=useState({provider:'',tariff:'',unit:'kVA',start:'',end:'',rate:'',floor:'',absolute_floor:'0',source:'',historical_required:false});const [err,setErr]=useState('');const load=()=>api.get('/energy/tariffs').then(r=>setRules(r.data)).catch(e=>setErr(apiError(e.response?.data?.detail)));useEffect(()=>{load();},[]);return <details className="cw-card"><summary>Verified tariff rules</summary><p>Enter an independently verified source and matching tariff period. Historical formulas are flagged for manual review.</p>{err&&<p role="alert">{err}</p>}<form className="cw-fields" onSubmit={e=>{e.preventDefault();if(window.confirm('Confirm the source, period and formula have been independently checked.'))run(async()=>{await api.post('/energy/tariffs',{...form,rate:Number(form.rate),floor:Number(form.floor),absolute_floor:Number(form.absolute_floor)});await load();});}}>{Object.keys(form).filter(k=>k!=='historical_required').map(k=><label key={k}>{title(k)}{k==='unit'?<select value={form.unit} onChange={e=>setForm({...form,unit:e.target.value})}><option>kVA</option><option>kW</option></select>:<input required type={['start','end'].includes(k)?'month':['rate','floor','absolute_floor'].includes(k)?'number':'text'} step={['rate','floor','absolute_floor'].includes(k)?'any':undefined} value={form[k]} onChange={e=>setForm({...form,[k]:e.target.value})}/>}</label>)}<label className="cw-check"><input type="checkbox" checked={form.historical_required} onChange={e=>setForm({...form,historical_required:e.target.checked})}/> Historical demand rule required</label><button className="cw-primary">Approve rule</button></form>{rules.map(r=><div className="cw-row" key={r.id}><strong>{r.provider} / {r.tariff}</strong><span>{r.start} — {r.end} · {r.rate} / {r.unit} · {r.floor*100}% floor</span></div>)}</details>;}
-
-function ProfessionalReview({role,base,run,selected}){const [list,setList]=useState([]),[signTarget,setSignTarget]=useState(null),[signature,setSignature]=useState(null),[seal,setSeal]=useState(null),[approved,setApproved]=useState(false),[form,setForm]=useState({scope:'',observations:'',limitations:'',attested:false}),[error,setError]=useState('');const load=useCallback(()=>api.get(`${base}/professional-reviews`).then(r=>setList(r.data)).catch(e=>setError(apiError(e.response?.data?.detail))),[base]);useEffect(()=>{load();},[load]);return <div className="cw-card" id="energy-reports"><h2>Professional review records</h2><p>Versioned auditor attestation; not an official certificate or digital signature.</p>{error&&<p role="alert">{error}</p>}{role==='auditor'&&<form onSubmit={e=>{e.preventDefault();run(async()=>{await api.post(`${base}/professional-review`,form);await load();});}}>{['scope','observations','limitations'].map(k=><label key={k}>{k}<textarea required value={form[k]} onChange={e=>setForm({...form,[k]:e.target.value})}/></label>)}<label className="cw-check"><input type="checkbox" checked={form.attested} onChange={e=>setForm({...form,attested:e.target.checked})}/> I have reviewed the evidence and attest to the stated scope and limitations.</label><button disabled={!form.attested} className="cw-primary">Issue professional review record</button></form>}{list.map(r=><div key={r.id} className="cw-row"><div><strong>{r.auditor_name}</strong><p>{r.created_at} · {r.credential} · {r.revoked_at?'Revoked':r.signed_at?'Signed images attached':'Attested'}</p><Link to={`/energy/verify/${r.id}`}>Verify record</Link></div>{role==='auditor'&&!r.signed_at&&!r.revoked_at&&<button onClick={()=>{setSignTarget(r.id);setSignature(null);setSeal(null);setApproved(false);}}>Sign & seal</button>}{role==='admin'&&!r.revoked_at&&<button onClick={()=>{const reason=window.prompt('Revocation reason');if(reason?.trim())run(async()=>{await api.post(`${base}/professional-reviews/${r.id}/revoke`,{reason});await load();});}}>Revoke</button>}<button disabled={!!r.revoked_at} onClick={()=>run(async()=>download((await api.get(`${base}/professional-reviews/${r.id}/pdf`,{responseType:'blob'})).data,'professional-review.pdf'),false)}>Download record</button></div>)}{signTarget&&<form className="cw-fields" onSubmit={e=>{e.preventDefault();run(async()=>{const fd=new FormData();fd.append('signature',signature);fd.append('seal',seal);fd.append('attested','true');await api.post(`${base}/professional-reviews/${signTarget}/sign`,fd);setSignTarget(null);await load();});}}><label>Signature image<input type="file" accept="image/*" required onChange={e=>setSignature(e.target.files[0])}/></label><label>Professional seal image<input type="file" accept="image/*" required onChange={e=>setSeal(e.target.files[0])}/></label><label className="cw-check"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> I authorize these images on this exact record (not a DSC).</label><button disabled={!signature||!seal||!approved}>Approve signature & seal</button><button type="button" onClick={()=>setSignTarget(null)}>Cancel</button></form>}</div>;}

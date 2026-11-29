@@ -42,7 +42,7 @@ const WEBSITE_NAV = [
 
 const SOFTWARE_NAV = [
   { to: "/admin", label: "Enterprise overview", Icon: LayoutDashboard, end: true },
-  { to: "/admin/energy", label: "Energy Audits", Icon: Gauge },
+  { to: "/admin/energy", label: "AI Energy Audit", Icon: Gauge },
   { to: "/admin/ai-settings", label: "AI Settings", Icon: Settings },
   { to: "/admin/certification", label: "Portal Overview", Icon: Gauge, end: true },
   { to: "/admin/certification/projects", label: "All Projects", Icon: Award },
