@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from "react";
 import { Download, Eye, Gavel, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { Btn, Field, TextInput } from "@/admin/components/ui";
 import { api, apiError } from "@/lib/api";
 import { Empty, InfoItem, ModalShell, Spin, Table } from "./PortalUi";
 
 export default function PortalProjects() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState(null);
   const [reviewers, setReviewers] = useState([]);
   const [reviewId, setReviewId] = useState(null);
   const [assignId, setAssignId] = useState(null);
-  const [detailId, setDetailId] = useState(null);
+  const [detailId, setDetailId] = useState(searchParams.get("project") || null);
+  useEffect(() => { setDetailId(searchParams.get("project") || null); }, [searchParams]);
+  const closeDetail = () => { setDetailId(null); if (searchParams.has("project")) { const next = new URLSearchParams(searchParams); next.delete("project"); setSearchParams(next, { replace: true }); } };
 
   const load = () => {
     api.get("/admin/portal/certification-projects")
@@ -105,7 +109,7 @@ export default function PortalProjects() {
           }}
         />
       )}
-      {detailId && <ProjectDetailModal projectId={detailId} onClose={() => setDetailId(null)} />}
+      {detailId && <ProjectDetailModal projectId={detailId} onClose={closeDetail} />}
     </div>
   );
 }

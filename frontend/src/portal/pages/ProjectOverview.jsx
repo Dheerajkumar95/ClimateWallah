@@ -43,7 +43,7 @@ export default function ProjectOverview() {
   };
 
   const prepareSubmit = async () => {
-    if (d.review_payment?.status === "paid") return performSubmit();
+    if (["paid", "demo_waived"].includes(d.review_payment?.status)) return performSubmit();
     setSubmitting(true);
     try {
       const [{ data }, methodsResponse] = await Promise.all([api.get(`/client/projects/${id}/review-quote`), api.get("/payments/methods")]);
@@ -93,6 +93,7 @@ export default function ProjectOverview() {
         </div>
       )}
 
+      {d.review_payment?.status === "demo_waived" && <div className="mb-5 text-xs text-charcoal/60">Demonstration review · No payment collected</div>}
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
         <ShieldCheck className="h-4 w-4 text-natural-green" /> RES Internal / Preliminary Assessment — not an official IGBC certification.
       </div>

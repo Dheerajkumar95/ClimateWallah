@@ -10,6 +10,7 @@ from database import db
 from portal_auth import require_role, require_role_write
 from auth import hash_password
 from email_service import send_email
+from demo_guard import demo_tags, block_demo_external, require_same_demo_scope
 from .engine import months, normalize, analyze, parse_workbook
 from .extract import extract_pdf
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -29,10 +30,12 @@ async def access(id,u):
     a=await db.energy_audits.find_one(query,{'_id':0})
     if not a: fail('Audit not found',404)
     return a
-async def log(id,u,event): await db.energy_events.insert_one({'id':uid(),'audit_id':id,'actor_id':u['id'],'event':event,'created_at':now()})
+async def log(id,u,event):
+    audit=await db.energy_audits.find_one({'id':id},{'is_demo':1,'demo_batch_id':1})
+    await db.energy_events.insert_one({**demo_tags(audit or u),'id':uid(),'audit_id':id,'actor_id':u['id'],'event':event,'created_at':now()})
 async def notify(a,u,title):
     target=a.get('auditor_id') if u['role']=='client' else a['client_id']
-    if target: await db.notifications.insert_one({'id':uid(),'key':uid(),'user_id':target,'title':title,'message':title,'read':False,'created_at':now()})
+    if target: await db.notifications.insert_one({**demo_tags(a),'id':uid(),'key':uid(),'user_id':target,'title':title,'message':title,'read':False,'created_at':now()})
     if target and os.getenv('ENERGY_EMAIL_NOTIFICATIONS','true').lower()=='true':
         recipient=await db.users.find_one({'id':target},{'email':1})
         if recipient and recipient.get('email'): await send_email(recipient['email'],'ClimateWallah: '+title,title+' — sign in to view the audit.','<p>'+escape(title)+'</p><p>Sign in to view the audit.</p>')
@@ -60,7 +63,7 @@ async def create(p:Create,u=Depends(client_write)):
         b=await db.energy_buildings.find_one({'id':p.building_id,'client_id':u['id']},{'_id':0})
         if not b: fail('Building not found',404)
         for k in ('name','city','address','area'): values[k]=b.get(k)
-    a={**values,'id':uid(),'client_id':u['id'],'auditor_id':None,'expected':expected,'created_at':now(),'status':'draft'}
+    a={**values,**demo_tags(u),'id':uid(),'client_id':u['id'],'auditor_id':None,'expected':expected,'created_at':now(),'status':'draft'}
     await db.energy_audits.insert_one(a.copy()); return a
 @router.get('/audits/{id}')
 async def detail(id:str,u=Depends(read)):
@@ -97,6 +100,8 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
     if await db.energy_bills.find_one({'audit_id':id,'$or':[{'sha256':digest},{'month':month}]}): fail('Bill or month already exists',409)
     data=None; status='manual entry required'
     if consent:
+        block_demo_external(u, 'External AI extraction')
+        block_demo_external(a, 'External AI extraction for demonstration data')
         try: data=await extract_pdf(raw); status='review extraction' if data else 'AI not configured'
         except Exception: status='AI extraction failed; manual entry required'
     if data is None:
@@ -107,8 +112,8 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
         except Exception: data=normalize({})
     if not isinstance(data,dict): data=normalize({})
     if data.get('month') and data['month']!=month: status='Billing month mismatch; verify before confirming'
-    file_id=await bucket.upload_from_stream(bid,raw,metadata={'audit_id':id})
-    b={'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'sha256':digest,'file_id':str(file_id),'extraction_status':status,'created_at':now()}
+    file_id=await bucket.upload_from_stream(bid,raw,metadata={'audit_id':id,**demo_tags(a)})
+    b={**demo_tags(a),'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'sha256':digest,'file_id':str(file_id),'extraction_status':status,'created_at':now()}
     try: await db.energy_bills.insert_one(b.copy())
     except DuplicateKeyError:
         await bucket.delete(file_id); fail('Bill or month already exists',409)
@@ -156,16 +161,18 @@ async def approve(id:str,u=Depends(admin_write)):
 @router.post('/audits/{id}/assign')
 async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     a=await access(id,u)
-    if not await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True}): fail('Approved auditor required')
+    auditor=await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True})
+    if not auditor: fail('Approved auditor required')
+    require_same_demo_scope(a, auditor)
     await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned'}}); await log(id,u,'auditor assigned'); await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
 @router.post('/audits/{id}/messages')
 async def message(id:str,p:Message,u=Depends(write)):
-    a=await access(id,u); await db.energy_messages.insert_one({'id':uid(),'audit_id':id,'text':p.text,'role':u['role'],'created_at':now()}); await notify(a,u,'New audit message'); return {'ok':True}
+    a=await access(id,u); await db.energy_messages.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'text':p.text,'role':u['role'],'author_id':u['id'],'author_name':u.get('name'),'created_at':now()}); await notify(a,u,'New audit message'); return {'ok':True}
 @router.post('/audits/{id}/requests')
 async def request_docs(id:str,p:RequestDocs,u=Depends(auditor_write)):
     a=await access(id,u)
     if not p.months or any(not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',m) for m in p.months): fail('Choose valid months')
-    await db.energy_requests.insert_one({'id':uid(),'audit_id':id,'months':sorted(set(p.months)),'reason':p.reason,'created_at':now()}); await notify(a,u,'Additional bills requested'); return {'ok':True}
+    await db.energy_requests.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'months':sorted(set(p.months)),'reason':p.reason,'created_at':now()}); await notify(a,u,'Additional bills requested'); return {'ok':True}
 @router.post('/audits/{id}/visits')
 async def visit(id:str,p:Slots,u=Depends(auditor_write)):
     a=await access(id,u)
@@ -176,7 +183,7 @@ async def visit(id:str,p:Slots,u=Depends(auditor_write)):
     except (ValueError,AssertionError,TypeError): fail('Future timezone-aware dates required')
     if not a.get('auditor_id'): fail('Assigned auditor required')
     normalized=sorted({datetime.fromisoformat(s).astimezone(timezone.utc).isoformat() for s in p.slots})
-    await db.energy_visits.insert_one({'id':uid(),'audit_id':id,'slots':normalized,'purpose':p.purpose,'status':'proposed','created_at':now()}); await notify(a,u,'Site visit requested'); return {'ok':True}
+    await db.energy_visits.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'slots':normalized,'purpose':p.purpose,'status':'proposed','created_at':now()}); await notify(a,u,'Site visit requested'); return {'ok':True}
 @router.post('/audits/{id}/visits/{vid}/accept')
 async def accept(id:str,vid:str,p:Choice,u=Depends(client_write)):
     a=await access(id,u)
@@ -251,7 +258,7 @@ async def professional_review(id:str,p:ProfessionalReview,u=Depends(auditor_writ
     bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
     result=analyze(bills,a['expected'],a.get('area'))
     if not result['complete']: fail('Confirm all 12 months and reconcile accounts first')
-    snapshot={'id':uid(),'audit_id':id,'building':a['name'],'auditor_id':u['id'],'auditor_name':u.get('name'),'credential':u['credential'],'created_at':now(),'scope':p.scope,'limitations':p.limitations,'observations':p.observations,'analysis':result,'bills':[{'month':b['month'],'sha256':b['sha256'],'data':b['data']} for b in bills if b.get('confirmed')]}
+    snapshot={**demo_tags(a),'id':uid(),'audit_id':id,'building':a['name'],'auditor_id':u['id'],'auditor_name':u.get('name'),'credential':u['credential'],'created_at':now(),'scope':p.scope,'limitations':p.limitations,'observations':p.observations,'analysis':result,'bills':[{'month':b['month'],'sha256':b['sha256'],'data':b['data']} for b in bills if b.get('confirmed')]}
     await db.energy_reviews.insert_one(snapshot.copy()); await log(id,u,'professional review attested'); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
 @router.get('/audits/{id}/professional-reviews')
 async def reviews(id:str,u=Depends(read)):

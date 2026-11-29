@@ -71,7 +71,8 @@ import { PortalLayout } from "@/portal/PortalLayout";
 import PortalLogin from "@/portal/pages/PortalLogin";
 import ForgotPassword from "@/portal/pages/ForgotPassword";
 import Register from "@/portal/pages/Register";
-import ClientDashboard from "@/portal/pages/ClientDashboard";
+import WorkspaceDashboard from "@/workspace/WorkspaceDashboard";
+import ProfilePage from "@/workspace/ProfilePage";
 import MyProjects from "@/portal/pages/MyProjects";
 import CreateProject from "@/portal/pages/CreateProject";
 import ProjectOverview from "@/portal/pages/ProjectOverview";
@@ -99,7 +100,7 @@ function App() {
       <AuthProvider>
         <PortalAuthProvider>
           <SettingsProvider>
-            <Toaster position="top-right" richColors />
+            <Toaster position="bottom-right" richColors closeButton duration={3000} />
             <FloatingActions />
             <Routes>
               <Route element={<PublicLayout />}>
@@ -202,6 +203,7 @@ function App() {
                 <Route path="seo" element={<Seo />} />
                 <Route path="legal" element={<LegalAdmin />} />
                 <Route path="change-password" element={<ChangePassword />} />
+                <Route path="profile" element={<ProfilePage />} />
               </Route>
 
               {/* ---------- Certification Portal (Client / Reviewer) ---------- */}
@@ -223,7 +225,8 @@ function App() {
                   index
                   element={<Navigate to="/portal/dashboard" replace />}
                 />
-                <Route path="dashboard" element={<ClientDashboard />} />
+                <Route path="dashboard" element={<WorkspaceDashboard role="client" />} />
+                <Route path="profile" element={<ProfilePage />} />
                 <Route path="energy" element={<EnergyWorkspace role="client" />} />
                 <Route path="projects" element={<MyProjects />} />
                 <Route path="projects/new" element={<CertificationTypeSelection />} />
@@ -235,7 +238,11 @@ function App() {
                   element={<AssessmentSection />}
                 />
               </Route>
-              <Route path="/auditor" element={<PortalProtectedRoute roles={["auditor"]}><PortalLayout role="auditor" /></PortalProtectedRoute>}><Route index element={<EnergyWorkspace role="auditor" />} /></Route>
+              <Route path="/auditor" element={<PortalProtectedRoute roles={["auditor"]}><PortalLayout role="auditor" /></PortalProtectedRoute>}>
+                <Route index element={<WorkspaceDashboard role="auditor" />} />
+                <Route path="energy" element={<EnergyWorkspace role="auditor" />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
               <Route
                 path="/reviewer"
                 element={
@@ -248,7 +255,8 @@ function App() {
                   index
                   element={<Navigate to="/reviewer/dashboard" replace />}
                 />
-                <Route path="dashboard" element={<ReviewerDashboard />} />
+                <Route path="dashboard" element={<WorkspaceDashboard role="reviewer" />} />
+                <Route path="profile" element={<ProfilePage />} />
                 <Route path="assignments" element={<ReviewerDashboard />} />
                 <Route path="account" element={<ReviewerAccount />} />
                 <Route path="invoices" element={<Invoices />} />

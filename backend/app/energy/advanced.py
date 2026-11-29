@@ -9,6 +9,7 @@ from .routes import router, access, read, client_write, admin_write, auditor_wri
 from .optimization import tod_scenario, open_access_scenario, equipment_scenario
 from .engine import demand_cost
 from .tariffs import match_rule
+from demo_guard import demo_tags, block_demo_external
 
 class Scenario(BaseModel):
     kind: Literal['tod', 'open_access', 'equipment', 'demand']
@@ -45,7 +46,7 @@ async def scenario(id: str, p: Scenario, u=Depends(write)):
             result=fn(*(x[k] for k in keys))
     except (KeyError, ValueError, TypeError, ArithmeticError) as e:
         raise HTTPException(400, 'Invalid or incomplete scenario inputs: '+str(e)) from None
-    record={'id':uid(),'audit_id':id,'kind':p.kind,'title':p.title,'inputs':x,'result':result,'created_at':now(),'actor_id':u['id']}
+    record={**demo_tags(a),'id':uid(),'audit_id':id,'kind':p.kind,'title':p.title,'inputs':x,'result':result,'created_at':now(),'actor_id':u['id']}
     await db.energy_scenarios.insert_one(record.copy()); await log(id,u,'scenario saved')
     return record
 
@@ -73,10 +74,10 @@ async def assets(id: str,u=Depends(read)):
 
 @router.post('/audits/{id}/assets')
 async def add_asset(id: str,p:Asset,u=Depends(write)):
-    await access(id,u)
+    audit=await access(id,u)
     if u['role']=='admin': fail('Client or assigned auditor must confirm equipment data',403)
     from pymongo.errors import DuplicateKeyError
-    a={**p.model_dump(),'tag':p.tag.strip(),'id':uid(),'audit_id':id,'created_at':now(),'confirmed_by':u['id'],'rating_status':'user_supplied_not_officially_verified'}
+    a={**p.model_dump(),**demo_tags(audit),'tag':p.tag.strip(),'id':uid(),'audit_id':id,'created_at':now(),'confirmed_by':u['id'],'rating_status':'user_supplied_not_officially_verified'}
     if not a['tag']: fail('Asset tag required')
     try: await db.energy_assets.insert_one(a.copy())
     except DuplicateKeyError: fail('Asset tag already exists',409)
@@ -84,7 +85,9 @@ async def add_asset(id: str,p:Asset,u=Depends(write)):
 
 @router.post('/audits/{id}/assets/scan')
 async def scan_asset(id: str,file:UploadFile=File(...),consent:bool=Form(False),u=Depends(write)):
-    await access(id,u)
+    audit=await access(id,u)
+    block_demo_external(u, 'External AI label scanning')
+    block_demo_external(audit, 'External AI label scanning for demonstration data')
     if u['role']=='admin': fail('Client or assigned auditor only',403)
     if not consent: fail('External processing consent required')
     raw=await file.read(5_000_001)
@@ -212,8 +215,8 @@ async def upload_credential(kind:Literal['qualification','accreditation','experi
     raw=await file.read(5_000_001)
     if len(raw)>5_000_000: fail('Credential exceeds 5 MB',413)
     if not raw.startswith(b'%PDF-'): fail('PDF document required')
-    docid=uid(); fid=await bucket.upload_from_stream(docid,raw,metadata={'auditor_id':u['id'],'kind':'credential'})
-    doc={'id':docid,'auditor_id':u['id'],'kind':kind,'file_id':str(fid),'created_at':now()}
+    docid=uid(); fid=await bucket.upload_from_stream(docid,raw,metadata={'auditor_id':u['id'],'kind':'credential',**demo_tags(u)})
+    doc={**demo_tags(u),'id':docid,'auditor_id':u['id'],'kind':kind,'file_id':str(fid),'created_at':now()}
     try: await db.energy_credentials.insert_one(doc.copy())
     except Exception:
         await bucket.delete(fid); raise
@@ -259,7 +262,7 @@ async def buildings(u=Depends(require_role('client','admin'))):
 
 @router.post('/buildings')
 async def add_building(p:Building,u=Depends(client_write)):
-    a={**p.model_dump(),'id':uid(),'client_id':u['id'],'created_at':now()}; await db.energy_buildings.insert_one(a.copy()); return a
+    a={**p.model_dump(),**demo_tags(u),'id':uid(),'client_id':u['id'],'created_at':now()}; await db.energy_buildings.insert_one(a.copy()); return a
 
 class ActionItem(BaseModel):
     title:str=Field(min_length=3,max_length=200)
@@ -276,11 +279,11 @@ async def action_items(id:str,u=Depends(read)):
 
 @router.post('/audits/{id}/actions')
 async def add_action(id:str,p:ActionItem,u=Depends(write)):
-    await access(id,u)
+    audit=await access(id,u)
     if p.deadline:
         try: datetime.strptime(p.deadline,'%Y-%m-%d')
         except ValueError: fail('Choose a valid deadline')
-    item={**p.model_dump(),'id':uid(),'audit_id':id,'created_at':now(),'created_by':u['id']}
+    item={**p.model_dump(),**demo_tags(audit),'id':uid(),'audit_id':id,'created_at':now(),'created_by':u['id']}
     await db.energy_actions.insert_one(item.copy()); await log(id,u,'action added'); return item
 
 class ActionStatus(BaseModel):

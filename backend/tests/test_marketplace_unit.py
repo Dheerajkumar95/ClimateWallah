@@ -69,7 +69,7 @@ def test_subscription_states():
 
 
 def test_razorpay_checkout_signature(monkeypatch):
-    monkeypatch.setattr(razorpay_service, "KEY_SECRET", "checkout-secret")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "checkout-secret")
     expected = hmac.new(
         b"checkout-secret",
         b"order_123|pay_456",

@@ -1,6 +1,8 @@
 """Reviewer marketplace, dynamic certification and secure billing APIs."""
 from __future__ import annotations
 
+from demo_guard import block_demo_external, demo_tags
+
 import copy
 import json
 import os
@@ -94,9 +96,11 @@ def _public_reviewer(user: dict) -> dict:
 
 
 async def _notify(user_id: str, key: str, title: str, message: str, level: str = "info") -> bool:
+    owner = await db.users.find_one({"id": user_id}, {"is_demo": 1, "demo_batch_id": 1})
     result = await db.notifications.update_one(
         {"user_id": user_id, "key": key},
         {"$setOnInsert": {
+            **demo_tags(owner),
             "id": str(uuid.uuid4()), "user_id": user_id, "key": key,
             "title": title, "message": message, "level": level,
             "read": False, "created_at": now_iso(),
@@ -649,8 +653,8 @@ async def upload_reviewer_document(
         {"_id": 0, "key": 1},
     ).to_list(50)
     await storage.save_bytes(key, content, content_type, file.filename,
-                             {"reviewer_id": user["id"], "document_type": document_type})
-    row = {"id": file_id, "reviewer_id": user["id"], "document_type": document_type,
+                             {"reviewer_id": user["id"], "document_type": document_type, **demo_tags(user)})
+    row = {**demo_tags(user), "id": file_id, "reviewer_id": user["id"], "document_type": document_type,
            "key": key, "original_name": file.filename, "content_type": content_type,
            "size": len(content), "status": "pending", "uploaded_at": now_iso()}
     try:
@@ -892,7 +896,20 @@ def _payment_order_response(row: dict) -> dict:
     return response
 
 
+async def _assert_live_payment(owner_id: str, project_id: str | None = None, order: dict | None = None) -> None:
+    """Cover creation, verification, admin QR approval and webhook application."""
+    owner = await db.users.find_one({"id": owner_id}, {"is_demo": 1, "email": 1})
+    block_demo_external(owner, "Payment collection")
+    block_demo_external(order, "Payment collection for demonstration records")
+    if project_id:
+        project = await db.certification_projects.find_one({"id": project_id, "client_id": owner_id}, {"is_demo": 1})
+        if not project:
+            raise HTTPException(404, "Payment project not found.")
+        block_demo_external(project, "Payment collection for demonstration projects")
+
+
 async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id: str | None = None, method: str = "razorpay") -> dict:
+    await _assert_live_payment(owner_id, project_id)
     if quote.get("custom_quote"):
         raise HTTPException(409, quote.get("message"))
     settings = await payment_settings(include_secrets=True)
@@ -975,6 +992,7 @@ async def reviewer_plan_order(data: PaymentOrderInput, user: dict = Depends(curr
 
 
 async def _apply_paid_order(order: dict, payment_id: str) -> None:
+    await _assert_live_payment(order["owner_id"], order.get("project_id"), order)
     provider = order.get("provider", "razorpay")
     claimed = await db.payment_orders.find_one_and_update(
         {"id": order["id"], "status": {"$in": ["created", "verification_pending", "failed", "apply_failed"]}},
@@ -1029,6 +1047,7 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
 
 @marketplace.post("/payments/verify")
 async def verify_payment(data: CheckoutVerifyInput, user: dict = Depends(current_client_write)):
+    block_demo_external(user, "Payment verification")
     order = await db.payment_orders.find_one({"razorpay_order_id": data.razorpay_order_id, "owner_id": user["id"], "provider": "razorpay"}, {"_id": 0})
     if not order:
         raise HTTPException(404, "Payment order not found.")
@@ -1041,6 +1060,7 @@ async def verify_payment(data: CheckoutVerifyInput, user: dict = Depends(current
 
 @marketplace.post("/reviewer/payments/verify")
 async def verify_reviewer_payment(data: CheckoutVerifyInput, user: dict = Depends(current_reviewer_write)):
+    block_demo_external(user, "Payment verification")
     order = await db.payment_orders.find_one({"razorpay_order_id": data.razorpay_order_id, "owner_id": user["id"], "kind": "reviewer_monthly_plan", "provider": "razorpay"}, {"_id": 0})
     if not order:
         raise HTTPException(404, "Payment order not found.")
@@ -1058,6 +1078,7 @@ async def _submit_qr_payment(internal_id: str, utr: str, owner_id: str, kind: st
     order = await db.payment_orders.find_one({"id": internal_id, "owner_id": owner_id, "kind": kind, "provider": "qr_upi"}, {"_id": 0})
     if not order:
         raise HTTPException(404, "QR payment order not found.")
+    await _assert_live_payment(owner_id, order.get("project_id"), order)
     if order.get("status") == "paid":
         return order
     if order.get("status") not in {"awaiting_payment", "rejected"}:
@@ -1436,6 +1457,7 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
     reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
     if not reviewer:
         raise HTTPException(404, "Reviewer not found")
+    block_demo_external(reviewer, "Payouts")
     query = {"reviewer_id": data.reviewer_id, "status": "approved"}
     if data.earning_ids:
         query["id"] = {"$in": data.earning_ids}
