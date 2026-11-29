@@ -14,6 +14,7 @@ def test_guided_energy_workflow(monkeypatch):
     assert os.environ.get('DB_NAME', '').startswith('cw_ci_'), 'Refusing a non-CI database'
     assert os.environ.get('EMAIL_ENABLED') == 'false'
     assert os.environ.get('ENERGY_EMAIL_NOTIFICATIONS') == 'false'
+    monkeypatch.setenv('CORS_ORIGINS', 'https://portal.example.test')
 
     async def exercise():
         import httpx
@@ -44,19 +45,35 @@ def test_guided_energy_workflow(monkeypatch):
             principals[role] = actor
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url='http://test.local') as c:
-            async def login(role):
+            async def login(role, bootstrap=True):
                 c.cookies.clear()
                 c.headers.pop('X-CSRF-Token', None)
                 response = await c.post('/api/auth/login', json={'identifier': principals[role]['email'], 'password': password})
                 assert response.status_code == 200, response.text
-                c.headers['X-CSRF-Token'] = c.cookies['csrf_token']
+                if bootstrap:
+                    security = await c.get('/api/auth/csrf', headers={'Origin': 'https://portal.example.test'})
+                    assert security.status_code == 200, security.text
+                    assert security.json()['user_id'] == principals[role]['id']
+                    assert security.json()['role'] == principals[role]['role']
+                    c.headers['X-CSRF-Token'] = security.json()['csrf_token']
             assert (await c.get('/api/energy/form-schema')).status_code == 401
             await login('reviewer')
             assert (await c.get('/api/energy/form-schema')).status_code == 403
-            await login('client')
-            csrf = c.headers.pop('X-CSRF-Token')
-            assert (await c.post('/api/energy/drafts', json={})).status_code == 403
-            c.headers['X-CSRF-Token'] = csrf
+            await login('client', bootstrap=False)
+            assert (await c.get('/api/auth/me')).status_code == 200
+            denied = await c.post('/api/energy/drafts', json={})
+            assert denied.status_code == 403 and denied.json()['detail'] == 'Invalid CSRF token'
+            assert await db.energy_audits.count_documents({'client_id': principals['client']['id']}) == 0
+            assert (await c.get('/api/auth/csrf', headers={'Origin': 'https://untrusted.example.test'})).status_code == 403
+            # A browser may authenticate with API-host cookies that document.cookie
+            # cannot read; recovery takes the token from the authenticated API JSON.
+            # Also exercise a missing CSRF cookie without logging the client out.
+            c.cookies.delete('csrf_token')
+            security = await c.get('/api/auth/csrf', headers={'Origin': 'https://portal.example.test'})
+            assert security.status_code == 200, security.text
+            assert security.headers['cache-control'] == 'no-store'
+            assert security.json()['user_id'] == principals['client']['id']
+            c.headers['X-CSRF-Token'] = security.json()['csrf_token']
             response = await c.post('/api/energy/drafts', json={})
             assert response.status_code == 200, response.text
             audit = response.json()
