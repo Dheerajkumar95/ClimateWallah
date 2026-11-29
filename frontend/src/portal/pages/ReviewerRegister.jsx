@@ -101,7 +101,7 @@ export default function ReviewerRegister() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] px-4 py-10">
+    <div className="cw-auth-page min-h-screen bg-[#F6F8FA] px-4 py-10">
       <div className="mx-auto w-full max-w-3xl">
         <Link to="/portal/login" className="mb-6 inline-flex items-center gap-2 text-sm text-[#667085] hover:text-[#172033]"><ArrowLeft className="h-4 w-4" /> Back to sign in</Link>
         <div className="mb-7 flex items-center gap-3">

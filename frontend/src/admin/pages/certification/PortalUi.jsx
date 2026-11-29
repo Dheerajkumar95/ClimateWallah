@@ -2,10 +2,10 @@ import React from "react";
 import { Loader2, X } from "lucide-react";
 
 export const Table = ({ head, children, testid }) => (
-  <div className="overflow-hidden rounded-xl border border-[#E4E7EC] bg-white" data-testid={testid}>
+  <div className="cw-raised overflow-hidden rounded-xl border border-[var(--cw-line)]" data-testid={testid}>
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead className="bg-[#F6F8FA] text-[#667085]">
+        <thead className="bg-[var(--cw-canvas)] text-[var(--cw-muted)]">
           <tr>
             {head.map((item) => (
               <th key={item} className="whitespace-nowrap px-4 py-3 text-left font-medium">
@@ -14,7 +14,7 @@ export const Table = ({ head, children, testid }) => (
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E4E7EC]">{children}</tbody>
+        <tbody className="divide-y divide-[var(--cw-line)]">{children}</tbody>
       </table>
     </div>
   </div>
@@ -22,7 +22,7 @@ export const Table = ({ head, children, testid }) => (
 
 export const Empty = ({ text }) => (
   <tr>
-    <td colSpan={12} className="px-4 py-10 text-center text-[#667085]">
+    <td colSpan={12} className="px-4 py-10 text-center text-[var(--cw-muted)]">
       {text}
     </td>
   </tr>
@@ -30,7 +30,7 @@ export const Empty = ({ text }) => (
 
 export const Spin = () => (
   <div className="flex justify-center py-16">
-    <Loader2 className="h-6 w-6 animate-spin text-[#27F580]" />
+    <Loader2 className="h-6 w-6 animate-spin text-[var(--cw-primary)]" />
   </div>
 );
 
@@ -38,18 +38,19 @@ export function ModalShell({ title, subtitle, onClose, children, width = "max-w-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={onClose}>
       <div
-        className={`flex max-h-[90vh] w-full ${width} flex-col overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white shadow-2xl`}
+        className={`cw-dialog flex max-h-[90vh] w-full ${width} flex-col overflow-hidden`}
+        role="dialog" aria-modal="true" aria-label={title}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-start justify-between border-b border-[#E4E7EC] px-6 py-4">
+        <div className="flex items-start justify-between border-b border-[var(--cw-line)] px-6 py-4">
           <div>
-            <h2 className="text-xl font-semibold text-[#111827]">{title}</h2>
-            {subtitle && <p className="mt-1 text-sm text-[#667085]">{subtitle}</p>}
+            <h2 className="text-xl font-semibold text-[var(--cw-ink)]">{title}</h2>
+            {subtitle && <p className="mt-1 text-sm text-[var(--cw-muted)]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-[#667085] hover:bg-[#F6F8FA] hover:text-[#172033]"
+            className="cw-control cw-control-ghost cw-control-icon"
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -64,9 +65,9 @@ export function ModalShell({ title, subtitle, onClose, children, width = "max-w-
 export function InfoItem({ label, value }) {
   const displayValue = value === null || value === undefined || value === "" ? "—" : String(value);
   return (
-    <div className="rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] px-4 py-3">
-      <div className="text-xs font-medium uppercase tracking-wide text-[#667085]">{label}</div>
-      <div className="mt-1 break-words text-sm font-medium text-[#172033]">{displayValue}</div>
+    <div className="cw-inset rounded-xl border border-[var(--cw-line)] px-4 py-3">
+      <div className="text-xs font-medium uppercase tracking-wide text-[var(--cw-muted)]">{label}</div>
+      <div className="mt-1 break-words text-sm font-medium text-[var(--cw-copy)]">{displayValue}</div>
     </div>
   );
 }

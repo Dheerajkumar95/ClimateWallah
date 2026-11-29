@@ -64,13 +64,13 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen bg-off-white flex items-center justify-center px-4 py-10">
+    <div className="cw-auth-page min-h-screen bg-off-white flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <Link to="/" className="flex items-center justify-center gap-2.5 mb-8">
           <span className="h-11 w-11 rounded-xl bg-natural-green/10 flex items-center justify-center"><Leaf className="h-6 w-6 text-natural-green" /></span>
-          <span className="font-serif text-2xl text-deep-forest-green">RES Certification Portal</span>
+          <span className="font-serif text-2xl text-deep-forest-green">ClimateWallah Portal</span>
         </Link>
-        <div className="bg-white border border-border rounded-2xl shadow-sm p-8">
+        <div className="cw-auth-card rounded-2xl p-8">
           {step === "details" ? (
             <>
               <h1 className="text-2xl font-serif text-deep-forest-green">Create your account</h1>

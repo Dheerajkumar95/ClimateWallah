@@ -1,8 +1,9 @@
 # ClimateWallah Enterprise releases
 
-Current release: [0.4 — enterprise workspaces](RELEASE_0.4.md).
+Current release: [0.5 — Charcoal & Copper](RELEASE_0.5.md).
+Previous feature release: [0.4 — enterprise workspaces](RELEASE_0.4.md).
 See [presentation accounts and cleanup](DEMO_DATA.md) for the optional nine-account dataset.
-See [validation results](VALIDATION_0.4.md) for the current build evidence.
+See [validation results](VALIDATION_0.5.md) for the current build evidence.
 
 The material below records the original 0.1 staging foundation and its historical test limitations. It does not describe the current release status.
 

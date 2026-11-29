@@ -64,10 +64,10 @@ export default function ForgotPassword() {
     finally { setBusy(false); }
   };
 
-  return <div className="min-h-screen bg-[#F6F8FA] px-4 py-10 flex items-center justify-center">
+  return <div className="cw-auth-page min-h-screen bg-[#F6F8FA] px-4 py-10 flex items-center justify-center">
     <div className="w-full max-w-md">
       <Link to="/portal/login" className="mb-5 inline-flex items-center gap-2 text-sm text-[#667085] hover:text-[#172033]"><ArrowLeft className="h-4 w-4" /> Back to sign in</Link>
-      <div className="rounded-2xl border border-[#E4E7EC] bg-white p-7 shadow-sm">
+      <div className="cw-auth-card rounded-2xl p-7">
         <span className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[#E9FFF2]"><KeyRound className="h-6 w-6 text-[#172033]" /></span>
         {step === 0 ? <form onSubmit={requestOtp} className="space-y-5">
           <div><h1 className="text-2xl font-semibold text-[#111827]">Forgot password</h1><p className="mt-1 text-sm text-[#667085]">Use your registered email, Client ID (CLI-xxxxxx) or Reviewer ID (REV-xxxxxx).</p></div>
