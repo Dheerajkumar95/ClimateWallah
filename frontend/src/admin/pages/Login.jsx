@@ -31,34 +31,34 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-deep-forest-green flex items-center justify-center px-6" data-testid="admin-login-page">
+    <div className="cw-auth-page min-h-screen flex items-center justify-center px-6 py-10" data-testid="admin-login-page">
       <div className="w-full max-w-md">
-        <div className="flex items-center gap-2.5 text-off-white justify-center mb-8">
-          <span className="h-11 w-11 rounded-full bg-off-white/15 flex items-center justify-center"><Leaf className="h-6 w-6" /></span>
-          <span className="font-serif text-3xl">RES Admin</span>
+        <div className="cw-auth-brand flex items-center gap-2.5 justify-center mb-8">
+          <span className="cw-auth-brand-mark h-11 w-11 rounded-xl flex items-center justify-center"><Leaf className="h-6 w-6" /></span>
+          <span className="text-2xl">ClimateWallah</span>
         </div>
-        <div className="bg-off-white rounded-2xl p-8 shadow-2xl">
+        <div className="cw-auth-card rounded-2xl p-8">
           <h1 className="text-2xl font-serif text-deep-forest-green">Sign in</h1>
-          <p className="text-sm text-charcoal/60 mt-1">Access the RES content management panel.</p>
+          <p className="text-sm text-charcoal/60 mt-1">Access your administration workspace.</p>
           <form onSubmit={submit} className="mt-6 space-y-4">
             <div>
-              <label className="block text-sm font-medium text-charcoal/80 mb-1.5">Admin ID or Email</label>
-              <input data-testid="login-identifier" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required autoFocus
+              <label htmlFor="admin-identifier" className="block text-sm font-medium text-charcoal/80 mb-1.5">Admin ID or email</label>
+              <input id="admin-identifier" autoComplete="username" data-testid="login-identifier" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required autoFocus
                 className="w-full bg-white border border-border rounded-lg px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-charcoal/80 mb-1.5">Password</label>
+              <label htmlFor="admin-password" className="block text-sm font-medium text-charcoal/80 mb-1.5">Password</label>
               <div className="relative">
-                <input data-testid="login-password" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required
+                <input id="admin-password" autoComplete="current-password" data-testid="login-password" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required
                   className="w-full bg-white border border-border rounded-lg px-3.5 py-2.5 pr-11 text-sm outline-none focus:ring-2 focus:ring-natural-green" />
-                <button type="button" data-testid="toggle-password" onClick={() => setShow((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-charcoal/50 hover:text-charcoal">
+                <button type="button" data-testid="toggle-password" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow((v) => !v)} className="cw-auth-password-toggle absolute right-2 top-1/2 -translate-y-1/2 text-charcoal/50 hover:text-charcoal">
                   {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
             </div>
             {error && <div data-testid="login-error" className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">{error}</div>}
             <button type="submit" data-testid="login-submit" disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-deep-forest-green text-off-white py-3 font-medium hover:bg-[#20DB72] transition-colors disabled:opacity-60">
+              className="cw-control cw-control-primary w-full">
               {loading ? <><Loader2 className="h-4 w-4 animate-spin" /> Signing in...</> : "Sign in"}
             </button>
           </form>

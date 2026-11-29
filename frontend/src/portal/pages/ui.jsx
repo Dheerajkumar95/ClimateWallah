@@ -4,7 +4,7 @@ export function PageHeader({ title, subtitle, action }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4 mb-7 cw-page-header">
       <div>
-        <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-[#142033]" data-testid="page-title">{title}</h1>
+        <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-[var(--cw-ink)]" data-testid="page-title">{title}</h1>
         {subtitle && <p className="text-sm text-charcoal/60 mt-1">{subtitle}</p>}
       </div>
       {action}
@@ -13,7 +13,7 @@ export function PageHeader({ title, subtitle, action }) {
 }
 
 export function Card({ children, className = "" }) {
-  return <div className={`bg-white border border-border rounded-xl p-5 shadow-sm cw-panel ${className}`}>{children}</div>;
+  return <div className={`cw-raised cw-panel p-5 ${className}`}>{children}</div>;
 }
 
 const STATUS_STYLE = {
@@ -24,7 +24,7 @@ const STATUS_STYLE = {
   under_review: "bg-blue-100 text-blue-700",
   completed: "bg-green-100 text-green-700",
   approved: "bg-green-100 text-green-700",
-  certified: "bg-natural-green/15 text-natural-green",
+  certified: "bg-green-100 text-green-800",
   rejected: "bg-red-100 text-red-700",
 };
 
@@ -41,7 +41,7 @@ const BAND_STYLE = {
   Platinum: "bg-slate-200 text-slate-800",
   Gold: "bg-yellow-100 text-yellow-800",
   Silver: "bg-gray-200 text-gray-700",
-  Certified: "bg-natural-green/15 text-natural-green",
+  Certified: "bg-green-100 text-green-800",
   Uncertified: "bg-charcoal/10 text-charcoal/60",
   Pending: "bg-charcoal/10 text-charcoal/50",
 };
@@ -53,10 +53,10 @@ export function BandBadge({ band }) {
 export function ProgressBar({ value, max }) {
   const pct = max ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
-    <div className="h-2 rounded-full bg-warm-beige overflow-hidden">
-      <div className="h-full bg-natural-green transition-all duration-500" style={{ width: `${pct}%` }} />
+    <div className="cw-progress-track h-2 rounded-full overflow-hidden">
+      <div className="cw-progress-fill h-full transition-all duration-500" style={{ width: `${pct}%` }} />
     </div>
   );
 }
 
-export const inpCls = "w-full bg-white border border-border rounded-lg px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green transition-shadow";
+export const inpCls = "cw-input w-full";

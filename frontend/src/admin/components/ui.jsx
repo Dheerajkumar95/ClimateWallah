@@ -1,15 +1,15 @@
 import React, { useState, useRef } from "react";
-import { X, Upload, Loader2, Plus, Trash2 } from "lucide-react";
+import { X, Upload, Loader2, Plus } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
 
 export function Btn({ children, variant = "primary", className = "", ...props }) {
-  const base = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors disabled:opacity-60";
+  const base = "cw-control";
   const styles = {
-    primary: "bg-deep-forest-green text-off-white hover:bg-[#20DB72]",
-    outline: "border border-border bg-white text-charcoal hover:bg-warm-beige",
-    danger: "bg-destructive text-white hover:opacity-90",
-    ghost: "text-charcoal/70 hover:bg-warm-beige",
+    primary: "cw-control-primary",
+    outline: "cw-control-secondary",
+    danger: "cw-control-danger",
+    ghost: "cw-control-ghost",
   };
   return <button className={`${base} ${styles[variant]} ${className}`} {...props}>{children}</button>;
 }
@@ -24,7 +24,7 @@ export function Field({ label, help, children }) {
   );
 }
 
-const inpCls = "w-full bg-white border border-border rounded-lg px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green transition-shadow";
+const inpCls = "cw-input w-full";
 
 export function TextInput({ value, onChange, ...props }) {
   return <input className={inpCls} value={value ?? ""} onChange={(e) => onChange(e.target.value)} {...props} />;
@@ -42,19 +42,21 @@ export function Select({ value, onChange, options, ...props }) {
   );
 }
 
-export function Toggle({ checked, onChange, label }) {
+export function Toggle({ checked, onChange, label, disabled, className = "", ...props }) {
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={checked}
+      aria-checked={!!checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-natural-green rounded-full"
+      className={`cw-switch ${className}`}
+      {...props}
     >
-      <span className={`h-7 w-12 rounded-full transition-colors relative shrink-0 ${checked ? "bg-natural-green" : "bg-charcoal/25"}`}>
-        <span className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? "translate-x-5" : "translate-x-0"}`} />
+      <span className="cw-switch-track" aria-hidden="true">
+        <span className="cw-switch-thumb" />
       </span>
-      {label && <span className="text-sm text-charcoal/80">{label}</span>}
+      {label && <span className="cw-switch-label">{label}</span>}
     </button>
   );
 }
@@ -63,10 +65,10 @@ export function Modal({ open, onClose, title, children, wide }) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 py-10" onClick={onClose}>
-      <div className={`bg-off-white rounded-xl shadow-2xl w-full ${wide ? "max-w-3xl" : "max-w-xl"} my-auto`} onClick={(e) => e.stopPropagation()}>
+      <div className={`cw-dialog w-full ${wide ? "max-w-3xl" : "max-w-xl"} my-auto`} role="dialog" aria-modal="true" aria-label={title || "Dialog"} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h3 className="text-lg font-serif text-deep-forest-green">{title}</h3>
-          <button onClick={onClose} className="text-charcoal/50 hover:text-charcoal"><X className="h-5 w-5" /></button>
+          <h3 className="text-lg font-semibold text-[var(--cw-ink)]">{title}</h3>
+          <button type="button" onClick={onClose} aria-label="Close dialog" className="cw-control cw-control-ghost cw-control-icon"><X className="h-5 w-5" /></button>
         </div>
         <div className="p-6">{children}</div>
       </div>
@@ -131,7 +133,7 @@ export function TagsEditor({ value = [], onChange, label, placeholder = "Add ite
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         {(value || []).map((v, i) => (
-          <span key={i} className="inline-flex items-center gap-1.5 bg-light-mint text-deep-forest-green text-sm px-3 py-1 rounded-full">
+          <span key={i} className="inline-flex items-center gap-1.5 bg-[var(--cw-primary-soft)] text-[var(--cw-primary-ink)] text-sm px-3 py-1 rounded-full">
             {v}
             <button type="button" onClick={() => onChange(value.filter((_, idx) => idx !== i))}><X className="h-3.5 w-3.5" /></button>
           </span>
@@ -142,7 +144,7 @@ export function TagsEditor({ value = [], onChange, label, placeholder = "Add ite
 }
 
 export function Loader() {
-  return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-natural-green" /></div>;
+  return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[var(--cw-primary)]" /></div>;
 }
 
 export function Empty({ message, action }) {

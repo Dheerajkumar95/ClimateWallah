@@ -4,6 +4,7 @@ import "@/enterprise.css";
 import EnergyWorkspace from "@/energy/EnergyWorkspace";
 import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
+import SoftwareTheme from "@/theme/SoftwareTheme";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "sonner";
 
@@ -97,6 +98,7 @@ import AuditLogs from "@/admin/pages/AuditLogs";
 function App() {
   return (
     <BrowserRouter>
+      <SoftwareTheme />
       <AuthProvider>
         <PortalAuthProvider>
           <SettingsProvider>

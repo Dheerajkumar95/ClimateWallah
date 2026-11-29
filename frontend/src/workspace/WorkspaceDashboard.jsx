@@ -29,22 +29,22 @@ const roleMeta = {
 
 function BuildingIllustration() {
   return <svg className="cw-building-art" viewBox="0 0 260 195" fill="none" aria-hidden="true">
-    <path d="M17 169 126 109 250 169 143 194Z" fill="#254C3D" />
-    <path d="M69 146V41l64-32v106Z" fill="#3C6750" /><path d="m133 9 49 28v105l-49-27Z" fill="#2C5641" />
-    <path d="m70 41 63 33 48-37-48-27Z" fill="#82A575" opacity=".55" />
-    <path d="m69 41 64-32v106l-64 31Z" fill="#466F53" />
-    {[0,1,2,3,4,5].map((i) => <path key={`l${i}`} d={`M79 ${49+i*14} 124 ${27+i*14}`} stroke="#BCD2A1" strokeWidth="2.5" opacity={i%2 ? ".6" : ".35"} />)}
-    <path d="m133 9 49 28v105l-49-27Z" fill="#315C44" />
-    {[0,1,2,3,4,5].map((i) => <path key={`r${i}`} d={`m141 ${28+i*14} 32 18`} stroke="#95BA83" strokeWidth="2.2" opacity=".45" />)}
-    <path d="M90 42v88M105 33v90M152 32v93M165 40v93" stroke="#244C39" strokeWidth="2" />
-    <path d="M38 161V100l53-26v62Z" fill="#799667" /><path d="m91 74 34 20v62l-34-20Z" fill="#537347" /><path d="m38 100 36 20 51-26-34-20Z" fill="#ACBF85" />
-    {[0,1,2].map((i) => <path key={`s${i}`} d={`m46 ${112+i*13} 36-17`} stroke="#D7DEB5" strokeWidth="2.4" opacity=".65" />)}
-    <path d="m99 98 17 9m-17 3 17 9m-17 4 17 9" stroke="#AFC491" strokeWidth="2" />
-    <path d="m129 173 45-23v-37l-45 22Z" fill="#84A16C" /><path d="m174 113 31 18v37l-31-18Z" fill="#4A734F" /><path d="m129 135 31 18 45-22-31-18Z" fill="#AEC38C" />
-    <path d="m137 143 28-14m-28 24 28-14m17-2 16 10" stroke="#D8E2B8" strokeWidth="2" opacity=".8" />
-    <path d="M217 147v25M28 141v21" stroke="#97B77A" strokeWidth="3" />
-    <ellipse cx="217" cy="145" rx="11" ry="16" fill="#547B4D" /><ellipse cx="28" cy="139" rx="9" ry="13" fill="#6B8F55" />
-    <path d="m14 173 116 21M174 185l64-34" stroke="#476C4E" strokeWidth=".7" />
+    <path d="M17 169 126 109 250 169 143 194Z" fill="color-mix(in srgb,var(--cw-primary) 18%,var(--cw-sidebar))" />
+    <path d="M69 146V41l64-32v106Z" fill="color-mix(in srgb,var(--cw-primary) 70%,var(--cw-sidebar))" /><path d="m133 9 49 28v105l-49-27Z" fill="color-mix(in srgb,var(--cw-primary) 45%,var(--cw-sidebar))" />
+    <path d="m70 41 63 33 48-37-48-27Z" fill="color-mix(in srgb,var(--cw-primary) 70%,var(--cw-paper))" opacity=".55" />
+    <path d="m69 41 64-32v106l-64 31Z" fill="color-mix(in srgb,var(--cw-primary) 85%,var(--cw-paper))" />
+    {[0,1,2,3,4,5].map((i) => <path key={`l${i}`} d={`M79 ${49+i*14} 124 ${27+i*14}`} stroke="var(--cw-primary-soft)" strokeWidth="2.5" opacity={i%2 ? ".6" : ".35"} />)}
+    <path d="m133 9 49 28v105l-49-27Z" fill="color-mix(in srgb,var(--cw-primary) 55%,var(--cw-sidebar))" />
+    {[0,1,2,3,4,5].map((i) => <path key={`r${i}`} d={`m141 ${28+i*14} 32 18`} stroke="color-mix(in srgb,var(--cw-primary-soft) 80%,var(--cw-paper))" strokeWidth="2.2" opacity=".45" />)}
+    <path d="M90 42v88M105 33v90M152 32v93M165 40v93" stroke="var(--cw-sidebar)" strokeWidth="2" />
+    <path d="M38 161V100l53-26v62Z" fill="color-mix(in srgb,var(--cw-primary) 75%,var(--cw-paper))" /><path d="m91 74 34 20v62l-34-20Z" fill="color-mix(in srgb,var(--cw-primary) 80%,var(--cw-sidebar))" /><path d="m38 100 36 20 51-26-34-20Z" fill="var(--cw-primary-soft)" />
+    {[0,1,2].map((i) => <path key={`s${i}`} d={`m46 ${112+i*13} 36-17`} stroke="var(--cw-paper)" strokeWidth="2.4" opacity=".65" />)}
+    <path d="m99 98 17 9m-17 3 17 9m-17 4 17 9" stroke="var(--cw-primary-soft)" strokeWidth="2" />
+    <path d="m129 173 45-23v-37l-45 22Z" fill="color-mix(in srgb,var(--cw-primary) 60%,var(--cw-paper))" /><path d="m174 113 31 18v37l-31-18Z" fill="color-mix(in srgb,var(--cw-primary) 65%,var(--cw-sidebar))" /><path d="m129 135 31 18 45-22-31-18Z" fill="color-mix(in srgb,var(--cw-primary-soft) 80%,var(--cw-paper))" />
+    <path d="m137 143 28-14m-28 24 28-14m17-2 16 10" stroke="var(--cw-paper)" strokeWidth="2" opacity=".8" />
+    <path d="M217 147v25M28 141v21" stroke="var(--cw-primary-soft)" strokeWidth="3" />
+    <ellipse cx="217" cy="145" rx="11" ry="16" fill="var(--cw-primary)" /><ellipse cx="28" cy="139" rx="9" ry="13" fill="color-mix(in srgb,var(--cw-primary) 75%,var(--cw-paper))" />
+    <path d="m14 173 116 21M174 185l64-34" stroke="color-mix(in srgb,var(--cw-primary) 40%,var(--cw-sidebar))" strokeWidth=".7" />
   </svg>;
 }
 
@@ -92,8 +92,8 @@ function ConsumptionChart({ monthly = [], periodLabel }) {
           const w = Math.min(24, col * .52);
           const x = plot.left + i * col + col / 2;
           return <g key={m.month} tabIndex={0} role="img" aria-label={`${m.label || m.month}: ${missing ? "No verified value" : `${number(value, 1)} ${metric === "kwh" ? "kWh" : "rupees"}`}; ${m.confirmed} of ${m.expected} bills confirmed`} onMouseEnter={() => setHovered(i)} onMouseLeave={() => setHovered(null)} onFocus={() => setHovered(i)} onBlur={() => setHovered(null)}>
-            <rect x={x - col / 2 + 2} y={plot.top} width={col - 4} height={plot.bottom - plot.top + 4} fill={hovered === i ? "#f4f8f0" : "transparent"} rx="4" />
-            <rect x={x - w / 2} y={missing ? plot.bottom - 5 : y(value)} width={w} height={missing ? 5 : Math.max(value === 0 ? 1 : 2, plot.bottom - y(value))} rx="3" fill={missing ? "#eff3e9" : hovered === i ? "#235d45" : "#99b99f"} stroke={missing ? "#bbcbb2" : "none"} strokeDasharray={missing ? "2 2" : undefined} />
+            <rect x={x - col / 2 + 2} y={plot.top} width={col - 4} height={plot.bottom - plot.top + 4} fill={hovered === i ? "var(--cw-primary-soft)" : "transparent"} rx="4" />
+            <rect x={x - w / 2} y={missing ? plot.bottom - 5 : y(value)} width={w} height={missing ? 5 : Math.max(value === 0 ? 1 : 2, plot.bottom - y(value))} rx="3" fill={missing ? "var(--cw-canvas)" : hovered === i ? "var(--cw-primary-ink)" : "color-mix(in srgb,var(--cw-primary) 65%,var(--cw-paper))"} stroke={missing ? "var(--cw-faint)" : "none"} strokeDasharray={missing ? "2 2" : undefined} />
             <text className="cw-chart-label" x={x} y={plot.bottom + 22} textAnchor="middle">{m.label?.slice(0,3) || m.month.slice(5)}</text>
           </g>;
         })}
@@ -111,11 +111,11 @@ function Coverage({ stats }) {
   const missing = stats.missing_bills || 0;
   const percentage = expected ? Math.min(100, Math.round((confirmed / expected) * 100)) : 0;
   const radius = 59, circle = 2 * Math.PI * radius;
-  const segments = [{ value: confirmed, color: "#547b50" }, { value: pending, color: "#dfc98c" }, { value: missing, color: "#e8eee0" }];
+  const segments = [{ value: confirmed, color: "var(--cw-success)" }, { value: pending, color: "var(--cw-warning)" }, { value: missing, color: "var(--cw-line)" }];
   let offset = 0;
-  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Bill completeness</h2><p className="cw-surface-subtitle">A clear view of your evidence coverage</p></div><FileCheck2 size={16} color="#95a58a" /></div>
-    <div className="cw-ring-wrap"><svg viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r={radius} fill="none" stroke="#f0f4e9" strokeWidth="12" />{segments.map(({value,color}) => { const length = expected ? value / expected * circle : 0; const current = offset; offset += length; return <circle key={color} cx="75" cy="75" r={radius} fill="none" stroke={color} strokeWidth="12" strokeDasharray={`${Math.max(0,length)} ${circle}`} strokeDashoffset={-current} />; })}</svg><div className="cw-ring-value"><strong>{expected ? `${percentage}%` : "—"}</strong><small>{expected ? "verified coverage" : "no bills expected"}</small></div></div>
-    <div className="cw-ring-legend"><div><i className="cw-legend-square" style={{background:"#547b50"}} />Confirmed<strong>{number(confirmed)}</strong></div><div><i className="cw-legend-square is-pending" />Awaiting review<strong>{number(pending)}</strong></div><div><i className="cw-legend-square is-missing" />Missing bills<strong>{number(missing)}</strong></div></div>
+  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Bill completeness</h2><p className="cw-surface-subtitle">A clear view of your evidence coverage</p></div><FileCheck2 size={16} color="var(--cw-faint)" /></div>
+    <div className="cw-ring-wrap"><svg viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r={radius} fill="none" stroke="var(--cw-line)" strokeWidth="12" />{segments.map(({value,color}) => { const length = expected ? value / expected * circle : 0; const current = offset; offset += length; return <circle key={color} cx="75" cy="75" r={radius} fill="none" stroke={color} strokeWidth="12" strokeDasharray={`${Math.max(0,length)} ${circle}`} strokeDashoffset={-current} />; })}</svg><div className="cw-ring-value"><strong>{expected ? `${percentage}%` : "—"}</strong><small>{expected ? "verified coverage" : "no bills expected"}</small></div></div>
+    <div className="cw-ring-legend"><div><i className="cw-legend-square" style={{background:"var(--cw-success)"}} />Confirmed<strong>{number(confirmed)}</strong></div><div><i className="cw-legend-square is-pending" />Awaiting review<strong>{number(pending)}</strong></div><div><i className="cw-legend-square is-missing" />Missing bills<strong>{number(missing)}</strong></div></div>
   </section>;
 }
 
@@ -127,7 +127,7 @@ function ReviewStages({ projects, periodLabel }) {
     { label: "Awaiting final decision", statuses: ["forwarded"] },
     { label: "Completed / closed", statuses: ["completed", "approved", "certified", "rejected", "closed"] },
   ].map((stage) => ({ ...stage, value: projects.filter((p) => stage.statuses.includes(p.status)).length }));
-  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Assessment progress</h2><p className="cw-surface-subtitle">{periodLabel} · Status of your assigned projects</p></div><ClipboardCheck size={17} color="#95a58a" /></div>{projects.length ? <div className="cw-stage-list">{stages.map((stage, i) => <div key={stage.label}><div className="cw-stage-label"><span>{stage.label}</span><strong>{stage.value} {stage.value === 1 ? "project" : "projects"}</strong></div><div className="cw-stage-track"><span style={{width:`${stage.value / projects.length * 100}%`,background:["#b6c6aa", "#8fae90", "#dfc894", "#a2b6bd", "#547c55"][i]}} /></div></div>)}</div> : <Empty Icon={ClipboardCheck} title="No assignments in this period">Your assigned projects will appear here when they are ready for review.</Empty>}</section>;
+  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Assessment progress</h2><p className="cw-surface-subtitle">{periodLabel} · Status of your assigned projects</p></div><ClipboardCheck size={17} color="var(--cw-faint)" /></div>{projects.length ? <div className="cw-stage-list">{stages.map((stage, i) => <div key={stage.label}><div className="cw-stage-label"><span>{stage.label}</span><strong>{stage.value} {stage.value === 1 ? "project" : "projects"}</strong></div><div className="cw-stage-track"><span style={{width:`${stage.value / projects.length * 100}%`,background:["var(--cw-primary-soft)", "var(--cw-primary)", "var(--cw-warning)", "var(--cw-info)", "var(--cw-success)"][i]}} /></div></div>)}</div> : <Empty Icon={ClipboardCheck} title="No assignments in this period">Your assigned projects will appear here when they are ready for review.</Empty>}</section>;
 }
 
 function MonthCoverage({ audit }) {
@@ -158,12 +158,12 @@ function AttentionList({ data, role, meta }) {
 }
 
 function RecentActivity({ items }) {
-  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Recent activity</h2><p className="cw-surface-subtitle">Latest updates across your workspace</p></div><Clock3 size={16} color="#95a58a" /></div>{items.length ? <div className="cw-activity-list">{items.slice(0,4).map((item) => <div key={item.id} className="cw-activity"><span className={`cw-activity-marker ${item.read ? "" : "is-new"}`}><Check size={11} /></span><div className="cw-activity-copy">{item.href ? <Link to={item.href}><strong>{item.title}</strong></Link> : <strong>{item.title}</strong>}<p>{item.message}</p></div><time dateTime={item.created_at}>{date(item.created_at)}</time></div>)}</div> : <Empty Icon={Clock3} title="Activity will appear here">New requests, assignments and review updates stay connected to your account.</Empty>}</section>;
+  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Recent activity</h2><p className="cw-surface-subtitle">Latest updates across your workspace</p></div><Clock3 size={16} color="var(--cw-faint)" /></div>{items.length ? <div className="cw-activity-list">{items.slice(0,4).map((item) => <div key={item.id} className="cw-activity"><span className={`cw-activity-marker ${item.read ? "" : "is-new"}`}><Check size={11} /></span><div className="cw-activity-copy">{item.href ? <Link to={item.href}><strong>{item.title}</strong></Link> : <strong>{item.title}</strong>}<p>{item.message}</p></div><time dateTime={item.created_at}>{date(item.created_at)}</time></div>)}</div> : <Empty Icon={Clock3} title="Activity will appear here">New requests, assignments and review updates stay connected to your account.</Empty>}</section>;
 }
 
 function SiteVisits({ visits, meta }) {
   const upcoming = visits.filter((v) => ["proposed","confirmed"].includes(v.status) && (v.selected ? [v.selected] : v.slots || []).some((slot) => new Date(slot).getTime() > Date.now()));
-  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Site visit schedule</h2><p className="cw-surface-subtitle">Coordinate your next building inspection</p></div><CalendarDays size={16} color="#95a58a" /></div>{upcoming.length ? <div className="cw-task-list">{upcoming.slice(0,3).map((visit) => <Link key={visit.id} to={visit.href || meta.work} className="cw-task"><span className="cw-task-icon"><CalendarDays size={15} /></span><div><strong>{visit.audit_name}</strong><p>{visit.purpose || "Building inspection"}</p><span className="cw-task-date">{visit.selected ? date(visit.selected, {hour:"numeric",minute:"2-digit"}) : "Time to be confirmed"}</span></div><Status value={visit.status} /></Link>)}</div> : <Empty Icon={CalendarDays} title="No upcoming visits">Confirmed and proposed visits appear here when scheduled.</Empty>}</section>;
+  return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Site visit schedule</h2><p className="cw-surface-subtitle">Coordinate your next building inspection</p></div><CalendarDays size={16} color="var(--cw-faint)" /></div>{upcoming.length ? <div className="cw-task-list">{upcoming.slice(0,3).map((visit) => <Link key={visit.id} to={visit.href || meta.work} className="cw-task"><span className="cw-task-icon"><CalendarDays size={15} /></span><div><strong>{visit.audit_name}</strong><p>{visit.purpose || "Building inspection"}</p><span className="cw-task-date">{visit.selected ? date(visit.selected, {hour:"numeric",minute:"2-digit"}) : "Time to be confirmed"}</span></div><Status value={visit.status} /></Link>)}</div> : <Empty Icon={CalendarDays} title="No upcoming visits">Confirmed and proposed visits appear here when scheduled.</Empty>}</section>;
 }
 
 export default function WorkspaceDashboard({ role = "client" }) {
