@@ -1,12 +1,12 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useCallback} from 'react';
 import {api,apiError} from '@/lib/api';
 import {ShieldCheck,KeyRound,CheckCircle2,AlertCircle,Loader2} from 'lucide-react';
 import '@/energy/energy.css';
 export default function AISettings(){
  const [config,setConfig]=useState(null),[key,setKey]=useState(''),[model,setModel]=useState('gemini-2.5-flash'),[enabled,setEnabled]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const apply=c=>{setConfig(c);setModel(c.model);setEnabled(c.enabled);};
- async function load(){try{setError('');apply((await api.get('/energy/admin/ai-settings')).data);}catch(e){setError(apiError(e.response?.data?.detail));}}
- useEffect(()=>{load();},[]);
+ const apply=useCallback(c=>{setConfig(c);setModel(c.model);setEnabled(c.enabled);},[]);
+ const load=useCallback(async()=>{try{setError('');apply((await api.get('/energy/admin/ai-settings')).data);}catch(e){setError(apiError(e.response?.data?.detail));}},[apply]);
+ useEffect(()=>{load();},[load]);
  async function action(fn){setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(apiError(e.response?.data?.detail||e.message));}finally{setBusy(false);}}
  async function save(clear=false){await action(async()=>{const data={model,enabled,clear_key:clear};if(key&&!clear)data.api_key=key;apply((await api.put('/energy/admin/ai-settings',data)).data);setKey('');setNotice(clear?'Stored key removed. Environment fallback may remain.':'AI settings saved. New requests use these settings.');});}
  return <section className="cw-energy cw-settings" aria-busy={busy}><header className="cw-hero"><div><div className="cw-eyebrow">ADMINISTRATION / INTEGRATIONS</div><h1>AI configuration</h1><p>Manage the shared Gemini connection for electricity bills and equipment labels.</p></div><span className="cw-pill">{config?.configured?'Configured':'Not configured'}</span></header>
