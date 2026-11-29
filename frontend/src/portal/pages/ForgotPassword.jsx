@@ -28,7 +28,7 @@ export default function ForgotPassword() {
 
   const requestOtp = async (event) => {
     event?.preventDefault();
-    if (!identifier.trim()) return toast.error("Enter your email, Client ID or Reviewer ID");
+    if (!identifier.trim()) return toast.error("Enter your email, Client ID, Reviewer ID or Auditor ID");
     setBusy(true);
     try {
       await api.post("/auth/password/forgot", { identifier: identifier.trim() });

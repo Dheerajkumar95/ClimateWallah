@@ -277,6 +277,8 @@ def _public_user(u: dict) -> dict:
         "id": u["id"], "public_id": u.get("public_id"), "name": u.get("name"), "email": u["email"],
         "role": u.get("role"), "phone": u.get("phone"), "organization": u.get("organization"),
     }
+    if u.get("role") == "auditor":
+        result["auditor_status"] = u.get("auditor_status", "pending")
     if u.get("role") == "reviewer":
         result.update({
             "reviewer_status": u.get("reviewer_status", "approved"),
@@ -429,7 +431,7 @@ async def _find_portal_user(identifier: str) -> dict | None:
     return await db.users.find_one({
         "$or": [{"email": ident}, {"public_id": ident.upper()}],
         "active": {"$ne": False},
-        "role": {"$in": ["client", "reviewer"]},
+        "role": {"$in": ["client", "reviewer", "auditor"]},
     })
 
 
@@ -504,7 +506,7 @@ async def reset_password(data: PasswordResetInput):
         if next_attempts >= OTP_MAX_ATTEMPTS:
             raise HTTPException(status_code=429, detail="Too many verification attempts. Please try again later.")
         raise HTTPException(status_code=400, detail=f"Invalid code. {OTP_MAX_ATTEMPTS-next_attempts} attempt(s) left.")
-    await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": hash_password(data.new_password), "updated_at": now_iso()}})
+    await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": hash_password(data.new_password), "email_verified": True, "updated_at": now_iso()}})
     await db.pending_password_resets.delete_one({"user_id": user["id"]})
     await db.login_attempts.delete_many({"identifier": {"$regex": re.escape((data.identifier or '').strip()), "$options": "i"}})
     return {"message": "Password reset successfully. You can now sign in."}
@@ -528,7 +530,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
         {"email": ident},
         {"public_id": ident.upper()},
     ]})
-    if user and user.get("role") in {"client", "reviewer"} and user.get("active", True) and verify_password(data.password, user["password_hash"]):
+    if user and user.get("role") in {"client", "reviewer", "auditor"} and user.get("active", True) and verify_password(data.password, user["password_hash"]):
         await clear_attempts(key)
         _issue_session(response, user["id"], user["role"])
         return _public_user(user)

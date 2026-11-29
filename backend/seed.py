@@ -20,9 +20,14 @@ def _slug(text):
 async def seed_admin():
     login_id = os.environ.get("ADMIN_LOGIN_ID", "admin")
     email = os.environ.get("ADMIN_EMAIL", "admin@resilientearth.in").lower()
-    password = os.environ.get("ADMIN_INITIAL_PASSWORD", "ResAdmin@2026")
+    password = os.environ.get("ADMIN_INITIAL_PASSWORD", "")
     existing = await db.admins.find_one({"$or": [{"login_id": login_id}, {"email": email}]})
     if existing is None:
+        # Never silently add a bootstrap administrator to an existing deployment.
+        if await db.admins.find_one({}):
+            return
+        if len(password) < 12 or password.startswith("CHANGE_ME") or password == "ResAdmin@2026":
+            raise RuntimeError("Set a unique ADMIN_INITIAL_PASSWORD (at least 12 characters) before initializing a new database")
         await db.admins.insert_one({
             "id": str(uuid.uuid4()),
             "login_id": login_id,
