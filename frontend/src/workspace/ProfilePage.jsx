@@ -85,7 +85,7 @@ export default function ProfilePage() {
         <form className="cw-profile-form" onSubmit={save}>
           <header><span className="cw-profile-section-icon"><UserRound size={20} /></span><div><h2>Personal & professional details</h2><p>Your account information, in one place.</p></div></header>
           <div className="cw-profile-fields">
-            <label>Full name <span>*</span><input name="name" required minLength={2} maxLength={150} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label><span>Full name <span className="cw-profile-required" aria-hidden="true">*</span></span><input name="name" required minLength={2} maxLength={150} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <label>Phone number<input name="phone" type="tel" maxLength={30} autoComplete="tel" placeholder="Add your contact number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
             <label>Email address<input name="email" type="email" value={profile.email} readOnly aria-describedby="profile-email-help" /><small id="profile-email-help">Your sign-in email. Contact your administrator to change it.</small></label>
             <label>Role<input value={labelRole(role)} readOnly aria-label="Account role" /><small>Your access is managed by your administrator.</small></label>
