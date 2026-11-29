@@ -17,6 +17,7 @@ from app.services import storage
 from auth import (
     hash_password, verify_password, create_access_token, set_auth_cookies,
     clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
+    csrf_session_token,
 )
 from portal_auth import (
     get_current_user, current_client, current_client_write,
@@ -552,6 +553,12 @@ async def portal_me(user: dict = Depends(get_current_user)):
     if user.get("role") == "admin":
         return {"id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
     return _public_user(user)
+
+
+@portal.get("/auth/csrf")
+async def portal_csrf(request: Request, response: Response, user: dict = Depends(get_current_user)):
+    return {"csrf_token": csrf_session_token(request, response),
+            "user_id": user["id"], "role": user["role"]}
 
 
 # ---------------- Client: projects + wizard ----------------

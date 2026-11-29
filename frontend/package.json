@@ -65,7 +65,8 @@
     "start": "craco start",
     "build": "craco build",
     "test": "craco test",
-    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern=energy"
+    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern=energy",
+    "test:csrf": "craco test --watchAll=false --runInBand --testPathPattern=csrf"
   },
   "browserslist": {
     "production": [

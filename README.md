@@ -220,8 +220,14 @@ nano .env
 
 cd /var/www/climatewallah/frontend
 npm ci --legacy-peer-deps
-REACT_APP_BACKEND_URL=https://climatewallah.com CI=true npm run build
+REACT_APP_BACKEND_URL= CI=true npm run build
 ```
+
+For this Nginx deployment, the frontend and `/api` use the browser's current
+origin. Leaving `REACT_APP_BACKEND_URL` empty keeps both `www` and apex visits
+on the same host. If you deliberately host the API on a separate origin, set
+that URL and explicitly configure the frontend origin in `FRONTEND_URL` or
+`CORS_ORIGINS`; the authenticated CSRF recovery endpoint rejects untrusted origins.
 
 ### Service and Nginx
 

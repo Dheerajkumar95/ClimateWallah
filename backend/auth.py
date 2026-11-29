@@ -1,6 +1,7 @@
 import os
 import secrets
 from datetime import datetime, timezone, timedelta
+from urllib.parse import urlsplit
 
 import bcrypt
 import jwt
@@ -54,6 +55,10 @@ def set_auth_cookies(response: Response, token: str, csrf: str):
         key="access_token", value=token, httponly=True, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",
     )
+    set_csrf_cookie(response, csrf)
+
+
+def set_csrf_cookie(response: Response, csrf: str):
     response.set_cookie(
         key="csrf_token", value=csrf, httponly=False, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",
@@ -67,6 +72,56 @@ def clear_auth_cookies(response: Response):
 
 def new_csrf_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def _origin(value: str, *, allow_path: bool = False) -> str | None:
+    """Normalize a configured URL or browser Origin without trusting wildcards."""
+    try:
+        parsed = urlsplit(value.strip())
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        if parsed.query or parsed.fragment or (not allow_path and parsed.path not in {"", "/"}):
+            return None
+        host = parsed.hostname.lower()
+        if any(character.isspace() for character in host) or "," in host:
+            return None
+        if ":" in host:
+            host = f"[{host}]"
+        scheme, port = parsed.scheme.lower(), parsed.port
+        suffix = f":{port}" if port is not None and port != (443 if scheme == "https" else 80) else ""
+        return f"{scheme}://{host}{suffix}"
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def verify_csrf_bootstrap_origin(request: Request) -> None:
+    """Do not expose a token through a permissive legacy CORS configuration."""
+    origin = request.headers.get("Origin")
+    if origin is None:
+        if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+            raise HTTPException(status_code=403, detail="Untrusted CSRF origin")
+        return
+    allowed = {_origin(str(request.base_url), allow_path=True),
+               _origin(os.environ.get("FRONTEND_URL", ""), allow_path=True)}
+    allowed.update(_origin(item) for item in os.environ.get("CORS_ORIGINS", "").split(",")
+                   if item.strip() != "*")
+    allowed.discard(None)
+    if _origin(origin) not in allowed:
+        raise HTTPException(status_code=403, detail="Untrusted CSRF origin")
+
+
+def csrf_session_token(request: Request, response: Response) -> str:
+    """Called only after authentication; restore CSRF without renewing login."""
+    verify_csrf_bootstrap_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    token = request.cookies.get("csrf_token")
+    if not token:
+        token = new_csrf_token()
+        set_csrf_cookie(response, token)
+    return token
 
 
 async def get_current_admin(request: Request) -> dict:
