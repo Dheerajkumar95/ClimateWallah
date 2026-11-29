@@ -81,14 +81,14 @@ async def login(data: LoginInput, request: Request, response: Response):
     key = f"{ip}:{ident}"
     await check_lockout(key)
     admin = await db.admins.find_one({"$or": [{"login_id": ident}, {"email": ident}]})
-    if not admin or not verify_password(data.password, admin["password_hash"]):
+    if not admin or not admin.get("active", True) or not verify_password(data.password, admin["password_hash"]):
         await register_failed(key)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     await clear_attempts(key)
     token = create_access_token(admin["id"])
     csrf = new_csrf_token()
     set_auth_cookies(response, token, csrf)
-    return {"id": admin["id"], "login_id": admin["login_id"], "email": admin["email"], "name": admin["name"]}
+    return {"id": admin["id"], "login_id": admin["login_id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
 
 
 @api.post("/admin/auth/logout")
