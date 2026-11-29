@@ -23,16 +23,18 @@ async def get_current_user(request: Request) -> dict:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Invalid token")
-        role = payload.get("role", "admin")
+        role = payload.get("role")
+        if role not in {"admin", "client", "reviewer", "auditor"} or not payload.get("sub"):
+            raise HTTPException(status_code=401, detail="Invalid token")
         sub = payload["sub"]
         if role == "admin":
             doc = await db.admins.find_one({"id": sub}, {"_id": 0, "password_hash": 0})
-            if not doc:
+            if not doc or not doc.get("active", True):
                 raise HTTPException(status_code=401, detail="Not authenticated")
             doc["role"] = "admin"
             return doc
         doc = await db.users.find_one({"id": sub}, {"_id": 0, "password_hash": 0})
-        if not doc or not doc.get("active", True):
+        if not doc or not doc.get("active", True) or doc.get("role") != role:
             raise HTTPException(status_code=401, detail="Not authenticated")
         return doc
     except jwt.ExpiredSignatureError:

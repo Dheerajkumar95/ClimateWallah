@@ -1,21 +1,22 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { Leaf, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePortalAuth, apiError } from "../PortalAuthContext";
 
 const inpCls = "w-full bg-white border border-[#E4E7EC] rounded-lg px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#27F580] transition-shadow";
 
-function roleHome(role) {
-  return role === "admin" ? "/admin" : role === "reviewer" ? "/reviewer/dashboard" : "/portal/dashboard";
-}
+import { loginDestination } from "@/lib/sessionPolicy.mjs";
 
 export default function PortalLogin() {
-  const { login } = usePortalAuth();
+  const { login, user } = usePortalAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+
+  if (user && user !== false) return <Navigate to={loginDestination(user.role, location.state?.from?.pathname)} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -23,7 +24,7 @@ export default function PortalLogin() {
     try {
       const user = await login(identifier, password);
       toast.success(`Welcome back, ${user.name || "there"}`);
-      navigate(roleHome(user.role));
+      navigate(loginDestination(user.role, location.state?.from?.pathname), {replace:true});
     } catch (err) {
       toast.error(apiError(err.response?.data?.detail) || "Login failed");
     } finally {

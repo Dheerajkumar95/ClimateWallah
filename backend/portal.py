@@ -519,7 +519,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
     await check_lockout(key)
     # Admin first (login by login_id or email)
     admin = await db.admins.find_one({"$or": [{"login_id": ident}, {"email": ident}]})
-    if admin and verify_password(data.password, admin["password_hash"]):
+    if admin and admin.get("active", True) and verify_password(data.password, admin["password_hash"]):
         await clear_attempts(key)
         _issue_session(response, admin["id"], "admin")
         return {"id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
@@ -528,7 +528,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
         {"email": ident},
         {"public_id": ident.upper()},
     ]})
-    if user and user.get("active", True) and verify_password(data.password, user["password_hash"]):
+    if user and user.get("role") in {"client", "reviewer"} and user.get("active", True) and verify_password(data.password, user["password_hash"]):
         await clear_attempts(key)
         _issue_session(response, user["id"], user["role"])
         return _public_user(user)
