@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, KeyRound, Loader2, MailCheck } from "lucide-react";
+import { KeyRound, Loader2, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 
-const inputClass = "w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-3 text-sm text-[#172033] outline-none focus:ring-2 focus:ring-[#27F580]";
+const inputClass = "cw-input";
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -64,23 +64,23 @@ export default function ForgotPassword() {
     finally { setBusy(false); }
   };
 
-  return <div className="cw-auth-page min-h-screen bg-[#F6F8FA] px-4 py-10 flex items-center justify-center">
+  return <div className="cw-auth-page min-h-screen bg-[var(--cw-canvas)] px-4 py-10 flex items-center justify-center">
     <div className="w-full max-w-md">
-      <Link to="/portal/login" className="mb-5 inline-flex items-center gap-2 text-sm text-[#667085] hover:text-[#172033]"><ArrowLeft className="h-4 w-4" /> Back to sign in</Link>
-      <div className="cw-auth-card rounded-2xl p-7">
-        <span className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[#E9FFF2]"><KeyRound className="h-6 w-6 text-[#172033]" /></span>
+      <Link to="/portal/login" className="mb-5 inline-flex items-center gap-2 text-sm text-[var(--cw-muted)] hover:text-[var(--cw-ink)]">Back to sign in</Link>
+      <div className="cw-auth-card p-6 sm:p-8">
+        <span className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--cw-primary-soft)]"><KeyRound className="h-6 w-6 text-[var(--cw-ink)]" /></span>
         {step === 0 ? <form onSubmit={requestOtp} className="space-y-5">
-          <div><h1 className="text-2xl font-semibold text-[#111827]">Forgot password</h1><p className="mt-1 text-sm text-[#667085]">Use your registered email, Client ID (CLI-xxxxxx) or Reviewer ID (REV-xxxxxx).</p></div>
-          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">Email or generated ID</span><input autoFocus className={inputClass} value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="you@company.com or REV-000001" /></label>
-          <button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy && <Loader2 className="h-4 w-4 animate-spin" />} Send verification code</button>
+          <div><h1 className="text-2xl font-semibold text-[var(--cw-ink)]">Forgot password</h1><p className="mt-1 text-sm text-[var(--cw-muted)]">Use your registered email, Client ID (CLI-xxxxxx) or Reviewer ID (REV-xxxxxx).</p></div>
+          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[var(--cw-ink)]">Email or generated ID</span><input autoFocus className={inputClass} value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="you@company.com or REV-000001" /></label>
+          <button disabled={busy} className="cw-control cw-control-primary w-full">{busy && <Loader2 className="h-4 w-4 animate-spin" />} Send verification code</button>
         </form> : <form onSubmit={reset} className="space-y-4">
-          <div className="mb-2"><MailCheck className="h-6 w-6 text-[#3B82F6]" /><h1 className="mt-3 text-2xl font-semibold text-[#111827]">Verify & reset</h1><p className="mt-1 text-sm text-[#667085]">The 6-digit code is valid for 5 minutes.</p></div>
-          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">Verification code</span><input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={`${inputClass} text-center text-xl tracking-[.35em]`} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} /></label>
-          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">New password</span><input required type="password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">Confirm password</span><input required type="password" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
-          <p className="text-xs text-[#667085]">Minimum 8 characters with uppercase, lowercase and a number.</p>
-          <button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy && <Loader2 className="h-4 w-4 animate-spin" />} Reset password</button>
-          <button type="button" disabled={busy || cooldown > 0} onClick={resend} className="w-full text-center text-sm font-semibold text-[#172033] disabled:text-[#98A2B3]">{cooldown ? `Resend in ${cooldown}s` : "Resend code"}</button>
+          <div className="mb-2"><MailCheck className="h-6 w-6 text-[var(--cw-primary)]" /><h1 className="mt-3 text-2xl font-semibold text-[var(--cw-ink)]">Verify & reset</h1><p className="mt-1 text-sm text-[var(--cw-muted)]">The 6-digit code is valid for 5 minutes.</p></div>
+          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[var(--cw-ink)]">Verification code</span><input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={`${inputClass} cw-auth-code text-center text-xl tracking-[.35em]`} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} /></label>
+          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[var(--cw-ink)]">New password</span><input required type="password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          <label className="block"><span className="mb-1.5 block text-sm font-medium text-[var(--cw-ink)]">Confirm password</span><input required type="password" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+          <p className="text-xs text-[var(--cw-muted)]">Minimum 8 characters with uppercase, lowercase and a number.</p>
+          <button disabled={busy} className="cw-control cw-control-primary w-full">{busy && <Loader2 className="h-4 w-4 animate-spin" />} Reset password</button>
+          <button type="button" disabled={busy || cooldown > 0} onClick={resend} className="w-full text-center text-sm font-semibold text-[var(--cw-ink)] disabled:text-[var(--cw-faint)]">{cooldown ? `Resend in ${cooldown}s` : "Resend code"}</button>
         </form>}
       </div>
     </div>

@@ -9,7 +9,7 @@ export default function SoftwareTheme() {
 
   useLayoutEffect(() => {
     document.body.classList.toggle('cw-software-theme', enabled);
-    if (enabled) document.body.dataset.cwTheme = 'charcoal-copper';
+    if (enabled) document.body.dataset.cwTheme = 'forest-green-semiflat';
     else delete document.body.dataset.cwTheme;
     return () => {
       document.body.classList.remove('cw-software-theme');
