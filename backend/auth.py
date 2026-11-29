@@ -79,10 +79,10 @@ async def get_current_admin(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "access":
+        if payload.get("type") != "access" or payload.get("role") != "admin" or not payload.get("sub"):
             raise HTTPException(status_code=401, detail="Invalid token")
         admin = await db.admins.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
-        if not admin:
+        if not admin or not admin.get("active", True):
             raise HTTPException(status_code=401, detail="Not authenticated")
         return admin
     except jwt.ExpiredSignatureError:
