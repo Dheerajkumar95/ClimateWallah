@@ -35,7 +35,7 @@ export default function ClientDashboard() {
         subtitle="Manage your green building projects and energy assessments."
         action={<Link to="/portal/projects/new" data-testid="dash-create-btn" className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><PlusCircle className="h-4 w-4" /> New Project</Link>}
       />
-      <Link to="/portal/energy" className="block rounded-xl bg-emerald-50 border border-emerald-200 p-5 mb-5 text-emerald-900"><strong>Energy intelligence</strong><p className="text-sm mt-1">Upload electricity bills, review demand and request a professional audit →</p></Link>
+      <Link to="/portal/energy" className="block rounded-xl bg-emerald-50 border border-emerald-200 p-5 mb-5 text-emerald-900"><strong>AI Energy Audit</strong><p className="text-sm mt-1">Complete building details, analyse monthly bills and follow your audit.</p></Link>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <Stat Icon={FolderKanban} label="Projects" value={projects.length} />
         <Stat Icon={ClipboardCheck} label="Drafts" value={drafts} />

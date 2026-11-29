@@ -12,7 +12,7 @@ import "@/workspace/workspace.css";
 
 const CLIENT_NAV = [
   { to: "/portal/dashboard", label: "Overview", Icon: LayoutDashboard, end: true },
-  { to: "/portal/energy", label: "Energy audits", Icon: Building2 },
+  { to: "/portal/energy", label: "AI Energy Audit", Icon: Building2 },
   { to: "/portal/projects", label: "Digital assessments", Icon: FolderKanban, end: true },
   { to: "/portal/projects/new", label: "New assessment", Icon: PlusCircle, end: true },
   { to: "/portal/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
@@ -25,7 +25,7 @@ const REVIEWER_NAV = [
 ];
 const AUDITOR_NAV = [
   { to: "/auditor", label: "Overview", Icon: LayoutDashboard, end: true },
-  { to: "/auditor/energy", label: "Energy audits", Icon: Building2 },
+  { to: "/auditor/energy", label: "AI Energy Audit", Icon: Building2 },
 ];
 
 export function PortalLayout({ role }) {

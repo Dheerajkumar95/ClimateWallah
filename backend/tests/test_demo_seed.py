@@ -148,6 +148,10 @@ def test_real_mongodb_seed_collision_idempotence_and_scoped_cleanup(dataset):
             assert await database.users.count_documents(TAGS) == 9
             await database.energy_actions.update_one({"id": "unmarked-followup"}, {"$set": TAGS})
             await database.profile_avatars.insert_one({"user_id": user_id, "role": "client", "data": b"test-png", **TAGS})
+            # Guided-audit reports and evidence inherit the same cleanup scope.
+            audit_id = dataset["energy_audits"][0]["id"]
+            await database.energy_ai_reports.insert_one({"id": "demo-ai-report", "audit_id": audit_id, **TAGS})
+            await database.energy_documents.insert_one({"id": "demo-document", "audit_id": audit_id, **TAGS})
             from motor.motor_asyncio import AsyncIOMotorGridFSBucket
             from app.core.config import GRIDFS_BUCKET
             general_bucket = AsyncIOMotorGridFSBucket(database, bucket_name=GRIDFS_BUCKET)
@@ -156,6 +160,8 @@ def test_real_mongodb_seed_collision_idempotence_and_scoped_cleanup(dataset):
             await cleanup(database, apply=True)
             assert await database.users.count_documents(TAGS) == 0
             assert await database.profile_avatars.count_documents(TAGS) == 0
+            assert await database.energy_ai_reports.count_documents(TAGS) == 0
+            assert await database.energy_documents.count_documents(TAGS) == 0
             assert await database["energy_files.files"].count_documents({}) == 0
             assert await database["energy_files.chunks"].count_documents({}) == 0
             assert await database[f"{GRIDFS_BUCKET}.files"].count_documents({}) == 1

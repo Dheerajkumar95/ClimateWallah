@@ -968,6 +968,7 @@ async def sitemap():
 
 from app.energy.routes import router as energy_router
 from app.energy import advanced as _energy_advanced  # registers additional routes
+from app.energy import workflow as _energy_workflow  # guided audit forms, reports and timeline
 from app.energy.ai_config import router as energy_ai_router
 app.include_router(energy_ai_router)
 app.include_router(energy_router)

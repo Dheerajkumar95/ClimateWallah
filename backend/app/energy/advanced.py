@@ -302,7 +302,7 @@ async def verify_review(rid:str):
         import uuid
         if str(uuid.UUID(rid))!=rid: fail('Record not found',404)
     except ValueError: fail('Record not found',404)
-    record=await db.energy_reviews.find_one({'id':rid},{'_id':0,'id':1,'created_at':1,'revoked_at':1,'signature_images':1})
+    record=await db.energy_reviews.find_one({'id':rid,'status':{'$ne':'pending'}},{'_id':0,'id':1,'created_at':1,'revoked_at':1,'signature_images':1})
     if not record: fail('Record not found',404)
     return {'id':record['id'],'issued_at':record['created_at'],'status':'revoked' if record.get('revoked_at') else 'issued','signature_attached':bool(record.get('signature_images')),'type':'ClimateWallah private professional review — not an official BEE certification'}
 
@@ -311,7 +311,7 @@ async def sign_review(id:str,rid:str,attested:bool=Form(False),signature:UploadF
     a=await access(id,u)
     if not attested: fail('Explicit approval required for this exact review')
     record=await db.energy_reviews.find_one({'id':rid,'audit_id':id,'auditor_id':u['id']})
-    if not record or record.get('revoked_at') or record.get('signature_images'): fail('Record unavailable for signature',409)
+    if not record or record.get('status')=='pending' or record.get('revoked_at') or record.get('signature_images'): fail('Record unavailable for signature',409)
     images={}
     for label,part in [('signature',signature),('seal',seal)]:
         raw=await part.read(1_000_001)

@@ -1,0 +1,30 @@
+import React, {useState} from 'react';
+import {FileText, Paperclip, Trash2} from 'lucide-react';
+import {api} from '@/lib/api';
+import {dateLabel, download} from './energyUi';
+
+export default function EnergyDocuments({audit, role, run, busy}) {
+  const [label, setLabel] = useState('');
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState('');
+  const [reset, setReset] = useState(0);
+  const base = `/energy/audits/${audit.id}`;
+  const documents = audit.documents || [];
+  return <section className="ea-document-panel"><div className="ea-group-heading"><h3>Supporting documents</h3><p>Attach the drawings, equipment sheets and evidence listed in your checklist.</p></div>
+    {error && <p className="cw-error" role="alert">{error}</p>}
+    {role === 'client' && <form className="ea-document-upload" onSubmit={async event => {
+      event.preventDefault(); setError('');
+      if (!file || file.size > 10000000 || !/\.(pdf|png|jpe?g)$/i.test(file.name)) {setError('Choose a PDF, PNG or JPEG file of 10 MB or less.'); return;}
+      const body = new FormData(); body.append('file', file); body.append('label', label.trim() || file.name);
+      const result = await run(() => api.post(`${base}/documents`, body), true, 'Document attached.');
+      if (result?.ok) {setFile(null); setLabel(''); setReset(value => value + 1);}
+    }}><label>Document name<input value={label} onChange={e => setLabel(e.target.value)} maxLength={150} placeholder="For example, architectural floor plan"/></label>
+      <label>PDF or image<input key={reset} type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e => setFile(e.target.files[0] || null)} required/></label>
+      <button disabled={!file || busy}><Paperclip size={16}/> Attach document</button></form>}
+    {!documents.length ? <p>No supporting documents attached yet.</p> : <ul className="ea-document-list">{documents.map(document => <li key={document.id}>
+      <FileText size={19}/><div><strong>{document.label || document.filename}</strong><p>{document.filename} · {dateLabel(document.created_at)}</p></div>
+      <button type="button" disabled={busy} onClick={() => run(async () => download((await api.get(`${base}/documents/${document.id}/file`, {responseType: 'blob'})).data, document.filename || 'supporting-document.pdf'), false, '')}>Open / download</button>
+      {role === 'client' && <button type="button" className="ea-icon-button" aria-label={`Remove ${document.label || document.filename}`} disabled={busy} onClick={() => {if (window.confirm('Remove this supporting document from the audit?')) run(() => api.delete(`${base}/documents/${document.id}`), true, 'Document removed.');}}><Trash2 size={16}/></button>}
+    </li>)}</ul>}
+  </section>;
+}

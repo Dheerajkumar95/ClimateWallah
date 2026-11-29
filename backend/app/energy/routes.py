@@ -30,9 +30,9 @@ async def access(id,u):
     a=await db.energy_audits.find_one(query,{'_id':0})
     if not a: fail('Audit not found',404)
     return a
-async def log(id,u,event):
+async def log(id,u,event,**details):
     audit=await db.energy_audits.find_one({'id':id},{'is_demo':1,'demo_batch_id':1})
-    await db.energy_events.insert_one({**demo_tags(audit or u),'id':uid(),'audit_id':id,'actor_id':u['id'],'event':event,'created_at':now()})
+    await db.energy_events.insert_one({**demo_tags(audit or u),'id':uid(),'audit_id':id,'actor_id':u['id'],'actor_name':u.get('name') or u.get('role','Project team').title(),'actor_role':u.get('role'),'event':event,'details':details,'created_at':now()})
 async def notify(a,u,title):
     target=a.get('auditor_id') if u['role']=='client' else a['client_id']
     if target: await db.notifications.insert_one({**demo_tags(a),'id':uid(),'key':uid(),'user_id':target,'title':title,'message':title,'read':False,'created_at':now()})
@@ -43,7 +43,10 @@ class Create(BaseModel):
     building_id:str|None=None
     name:str=Field(min_length=2,max_length=150); city:str=Field(min_length=2,max_length=100); address:str=Field(default='',max_length=500); start:str; area:float|None=Field(default=None,gt=0)
 class Assignment(BaseModel): auditor_id:str
-class BillEdit(BaseModel): data:dict
+class BillEdit(BaseModel):
+    data:dict
+    sha256:str|None=None
+    revision:int|None=Field(default=None,ge=0)
 class Message(BaseModel): text:str=Field(min_length=1,max_length=4000)
 class RequestDocs(BaseModel): months:list[str]=Field(max_length=24); reason:str=Field(min_length=1,max_length=2000)
 class Slots(BaseModel): slots:list[str]=Field(min_length=1,max_length=10); purpose:str=Field(min_length=1,max_length=1000)
@@ -53,7 +56,7 @@ class Auditor(BaseModel): name:str=Field(min_length=2,max_length=150); email:Ema
 async def listing(u=Depends(read)):
     q={} if u['role']=='admin' else {'client_id' if u['role']=='client' else 'auditor_id':u['id']}
     if u['role']=='auditor' and u.get('auditor_status')!='approved': return []
-    return await db.energy_audits.find(q,{'_id':0,'workbook':0}).sort('created_at',-1).to_list(200)
+    return await db.energy_audits.find(q,{'_id':0,'workbook':0,'form':0,'analysis_generation':0}).sort('created_at',-1).to_list(200)
 @router.post('/audits')
 async def create(p:Create,u=Depends(client_write)):
     try: expected=months(p.start)
@@ -64,7 +67,7 @@ async def create(p:Create,u=Depends(client_write)):
         if not b: fail('Building not found',404)
         for k in ('name','city','address','area'): values[k]=b.get(k)
     a={**values,**demo_tags(u),'id':uid(),'client_id':u['id'],'auditor_id':None,'expected':expected,'created_at':now(),'status':'draft'}
-    await db.energy_audits.insert_one(a.copy()); return a
+    await db.energy_audits.insert_one(a.copy()); await log(a['id'],u,'Audit created'); return a
 @router.get('/audits/{id}')
 async def detail(id:str,u=Depends(read)):
     a=await access(id,u)
@@ -73,21 +76,33 @@ async def detail(id:str,u=Depends(read)):
     a['analysis']=analyze(a['bills'],a['expected'],a.get('area'))
     rules=await db.energy_tariffs.find({'approved':True},{'_id':0}).to_list(1000)
     for b in a['bills']:
+        b.setdefault('revision',0)
         if b.get('confirmed'): b['demand_verification']=verify_demand(b['data'],rules)
-    return a
+    from .workflow import enrich_detail
+    result=await enrich_detail(a)
+    result.pop('analysis_generation',None)
+    return result
 @router.get('/template')
 async def template(u=Depends(read)):
     return FileResponse(__import__('pathlib').Path(__file__).with_name('template.xlsx'),filename='Building_Simulation_Data_Collection_Template.xlsx')
 @router.post('/audits/{id}/workbook')
 async def workbook(id:str,file:UploadFile=File(...),u=Depends(client_write)):
-    await access(id,u); raw=await file.read(5_000_001)
+    audit=await access(id,u)
+    if audit.get('workflow_version',1)>=2: fail('Use the building-data steps for this audit; Excel import is not available',409)
+    raw=await file.read(5_000_001)
     if len(raw)>5_000_000: fail('Workbook exceeds 5 MB',413)
     try: data=await asyncio.to_thread(parse_workbook,raw)
     except Exception: fail('Invalid workbook or template')
-    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':data}}); await log(id,u,'workbook imported'); return {'sheets':len(data)}
+    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':data}})
+    from .workflow import mark_inputs_changed
+    await mark_inputs_changed(id,u)
+    await log(id,u,'workbook imported'); return {'sheets':len(data)}
 @router.post('/audits/{id}/bills')
 async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:UploadFile=File(...),u=Depends(client_write)):
     a=await access(id,u)
+    if consent:
+        block_demo_external(u, 'External AI extraction')
+        block_demo_external(a, 'External AI extraction for demonstration data')
     try: months(month,1)
     except ValueError: fail('Invalid month')
     if not re.fullmatch(r'\d{4}-\d{2}',month): fail('Invalid month')
@@ -98,10 +113,13 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
     import hashlib
     digest=hashlib.sha256(raw).hexdigest(); bid=uid()
     if await db.energy_bills.find_one({'audit_id':id,'$or':[{'sha256':digest},{'month':month}]}): fail('Bill or month already exists',409)
+    # Reserve the selected period before potentially slow extraction. A concurrent
+    # period edit predicates on this flag; either it wins first or the upload does.
+    reserved=await db.energy_audits.update_one({'id':id,'start':a.get('start'),'expected':a.get('expected',[])},
+        {'$set':{'bill_period_locked':True}})
+    if not reserved.matched_count: fail('The audit period changed while this upload was starting. Reload the monthly bill list.',409)
     data=None; status='manual entry required'
     if consent:
-        block_demo_external(u, 'External AI extraction')
-        block_demo_external(a, 'External AI extraction for demonstration data')
         try: data=await extract_pdf(raw); status='review extraction' if data else 'AI not configured'
         except Exception: status='AI extraction failed; manual entry required'
     if data is None:
@@ -113,11 +131,13 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
     if not isinstance(data,dict): data=normalize({})
     if data.get('month') and data['month']!=month: status='Billing month mismatch; verify before confirming'
     file_id=await bucket.upload_from_stream(bid,raw,metadata={'audit_id':id,**demo_tags(a)})
-    b={**demo_tags(a),'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'sha256':digest,'file_id':str(file_id),'extraction_status':status,'created_at':now()}
+    b={**demo_tags(a),'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'revision':0,'sha256':digest,'file_id':str(file_id),'filename':(file.filename or 'electricity-bill.pdf')[:200],'extraction_status':status,'created_at':now()}
     try: await db.energy_bills.insert_one(b.copy())
     except DuplicateKeyError:
         await bucket.delete(file_id); fail('Bill or month already exists',409)
-    await log(id,u,'bill uploaded'); await notify(a,u,'New electricity bill uploaded'); return b
+    from .workflow import mark_inputs_changed
+    await mark_inputs_changed(id,u)
+    await log(id,u,'Electricity bill uploaded',month=month,bill_id=bid); await notify(a,u,'New electricity bill uploaded'); return b
 @router.get('/audits/{id}/bills/{bid}/file')
 async def original(id:str,bid:str,u=Depends(read)):
     await access(id,u); b=await db.energy_bills.find_one({'audit_id':id,'id':bid})
@@ -126,19 +146,39 @@ async def original(id:str,bid:str,u=Depends(read)):
     f=await bucket.open_download_stream(ObjectId(b['file_id'])); return StreamingResponse(io.BytesIO(await f.read()),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="electricity-bill.pdf"','X-Content-Type-Options':'nosniff'})
 @router.put('/audits/{id}/bills/{bid}')
 async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
-    await access(id,u)
+    audit=await access(id,u)
     if u['role']=='admin': fail('Only assigned auditor or client may confirm',403)
     b=await db.energy_bills.find_one({'id':bid,'audit_id':id})
     if not b: fail('Bill not found',404)
+    if (audit.get('workflow_version',1)>=2 and not p.sha256) or (p.sha256 and p.sha256!=b.get('sha256')):
+        fail('The uploaded bill changed. Reload its current extracted values before confirming.',409)
+    if (audit.get('workflow_version',1)>=2 and p.revision is None) or (p.revision is not None and p.revision!=b.get('revision',0)):
+        fail('This bill was edited in another window. Reload and review the latest saved values before confirming.',409)
     try: data=normalize(p.data)
     except (TypeError,ValueError): fail('Invalid bill data')
-    if data['month']!=b['month'] or not data['provider']: fail('Confirm provider and matching consumption month')
-    await db.energy_bills.update_one({'id':bid,'audit_id':id},{'$set':{'data':data,'confirmed':True,'confirmed_by':u['id'],'confirmed_at':now()}}); await log(id,u,'bill confirmed'); return {'ok':True}
+    if data['month']!=b['month'] or not data['provider'] or not data['provider'].strip(): fail('Confirm provider and matching consumption month')
+    if audit.get('workflow_version',1)>=2 and (not data.get('account') or not data['account'].strip() or data.get('kwh') is None or data.get('payable') is None):
+        fail('Confirm the consumer account, energy (kWh) and bill amount; use zero only when the bill explicitly shows zero')
+    query={'id':bid,'audit_id':id,'sha256':b['sha256']}
+    if 'revision' in b: query['revision']=b['revision']
+    else: query['revision']={'$exists':False}
+    changed=await db.energy_bills.update_one(query,{'$set':{'data':data,'confirmed':True,'confirmed_by':u['id'],'confirmed_at':now()},'$inc':{'revision':1}})
+    if not changed.matched_count: fail('The uploaded bill changed. Reload before confirming.',409)
+    from .workflow import mark_inputs_changed
+    if not b.get('confirmed') or b.get('data')!=data:
+        await mark_inputs_changed(id,u)
+    await log(id,u,'Electricity bill confirmed',month=b['month'],bill_id=bid); return {'ok':True}
 @router.post('/audits/{id}/submit')
 async def submit(id:str,u=Depends(client_write)):
     a=await access(id,u)
     if a['status']!='draft': fail('Audit already submitted',409)
-    await db.energy_audits.update_one({'id':id,'status':'draft'},{'$set':{'status':'submitted'}}); await log(id,u,'submitted'); return {'ok':True}
+    if a.get('workflow_version',1)>=2:
+        from .workflow import assert_ready
+        bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
+        await assert_ready(a,bills)
+    changed=await db.energy_audits.update_one({'id':id,'status':'draft'},{'$set':{'status':'submitted','submitted_at':now(),'updated_at':now()}})
+    if not changed.modified_count: fail('Audit already submitted',409)
+    await log(id,u,'Audit submitted'); return {'ok':True}
 @router.get('/auditors')
 async def auditors(u=Depends(require_role('admin'))):
     return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0}).to_list(200)
@@ -161,18 +201,26 @@ async def approve(id:str,u=Depends(admin_write)):
 @router.post('/audits/{id}/assign')
 async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     a=await access(id,u)
+    if a.get('workflow_version',1)>=2 and a['status']=='draft': fail('The client must submit the completed audit before assignment',409)
     auditor=await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True})
     if not auditor: fail('Approved auditor required')
     require_same_demo_scope(a, auditor)
-    await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned'}}); await log(id,u,'auditor assigned'); await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
+    if a.get('auditor_id')==p.auditor_id: fail('This auditor is already assigned',409)
+    await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned','assigned_at':now(),'updated_at':now()}})
+    await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
+    await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
 @router.post('/audits/{id}/messages')
 async def message(id:str,p:Message,u=Depends(write)):
     a=await access(id,u); await db.energy_messages.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'text':p.text,'role':u['role'],'author_id':u['id'],'author_name':u.get('name'),'created_at':now()}); await notify(a,u,'New audit message'); return {'ok':True}
 @router.post('/audits/{id}/requests')
 async def request_docs(id:str,p:RequestDocs,u=Depends(auditor_write)):
     a=await access(id,u)
-    if not p.months or any(not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',m) for m in p.months): fail('Choose valid months')
-    await db.energy_requests.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'months':sorted(set(p.months)),'reason':p.reason,'created_at':now()}); await notify(a,u,'Additional bills requested'); return {'ok':True}
+    if any(not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',m) for m in p.months): fail('Choose valid months')
+    if not p.reason.strip(): fail('Describe the information you need')
+    record={**demo_tags(a),'id':uid(),'audit_id':id,'months':sorted(set(p.months)),'reason':p.reason.strip(),'created_at':now(),'status':'open','responses':[],'requested_by':u['id'],'requested_by_name':u.get('name')}
+    await db.energy_requests.insert_one(record.copy())
+    await log(id,u,'Additional information requested',request_id=record['id'],months=record['months'],message=record['reason'])
+    await notify(a,u,'Additional audit information requested'); return {'ok':True,'id':record['id']}
 @router.post('/audits/{id}/visits')
 async def visit(id:str,p:Slots,u=Depends(auditor_write)):
     a=await access(id,u)
@@ -183,7 +231,10 @@ async def visit(id:str,p:Slots,u=Depends(auditor_write)):
     except (ValueError,AssertionError,TypeError): fail('Future timezone-aware dates required')
     if not a.get('auditor_id'): fail('Assigned auditor required')
     normalized=sorted({datetime.fromisoformat(s).astimezone(timezone.utc).isoformat() for s in p.slots})
-    await db.energy_visits.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'slots':normalized,'purpose':p.purpose,'status':'proposed','created_at':now()}); await notify(a,u,'Site visit requested'); return {'ok':True}
+    visit_id=uid()
+    await db.energy_visits.insert_one({**demo_tags(a),'id':visit_id,'audit_id':id,'slots':normalized,'purpose':p.purpose,'status':'proposed','created_at':now()})
+    await log(id,u,'Site visit proposed',visit_id=visit_id,purpose=p.purpose)
+    await notify(a,u,'Site visit requested'); return {'ok':True}
 @router.post('/audits/{id}/visits/{vid}/accept')
 async def accept(id:str,vid:str,p:Choice,u=Depends(client_write)):
     a=await access(id,u)
@@ -193,10 +244,15 @@ async def accept(id:str,vid:str,p:Choice,u=Depends(client_write)):
     except ValueError: fail('Invalid slot')
     r=await db.energy_visits.update_one({'audit_id':id,'id':vid,'slots':p.slot,'status':'proposed'},{'$set':{'status':'confirmed','selected':p.slot}})
     if not r.modified_count: fail('Slot unavailable',409)
+    await log(id,u,'Site visit confirmed',visit_id=vid,selected=p.slot)
     await notify(a,u,'Site visit confirmed'); return {'ok':True}
 @router.get('/audits/{id}/report')
 async def report(id:str,u=Depends(read)):
-    a=await access(id,u); bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300); result=analyze(bills,a['expected'],a.get('area'))
+    a=await access(id,u)
+    if a.get('workflow_version',1)>=2 or a.get('analysis_report_id'):
+        from .workflow import generated_pdf
+        return await generated_pdf(id,u)
+    bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300); result=analyze(bills,a['expected'],a.get('area'))
     output=io.BytesIO(); styles=getSampleStyleSheet(); story=[Paragraph('ClimateWallah | Preliminary Energy Assessment',styles['Title']),Paragraph(escape(a['name']),styles['Heading2']),Paragraph('Not a statutory audit or official BEE certification. Confirmed input only. No payment required.',styles['Normal']),Spacer(1,12)]
     for key,val in result.items():
         if key!='findings': story.append(Paragraph(escape(f'{key}: {val if val is not None else "Not available"}'),styles['Normal']))
@@ -242,12 +298,16 @@ class WorkbookCell(BaseModel):
 @router.patch('/audits/{id}/workbook')
 async def edit_workbook(id:str,p:WorkbookCell,u=Depends(client_write)):
     a=await access(id,u); sheets=a.get('workbook',{})
+    if a.get('workflow_version',1)>=2: fail('Use the building-data steps for this audit',409)
     if p.sheet not in sheets: fail('Worksheet not found',404)
     if isinstance(p.value,str) and len(p.value)>2000: fail('Value too long')
     target=next((c for row in sheets[p.sheet] for c in row if c['cell']==p.cell and c.get('input')),None)
     if not target: fail('Not an editable input cell',400)
     target['value']=p.value; target['template_value']=False
-    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':sheets}}); await log(id,u,'workbook field edited'); return {'ok':True}
+    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':sheets}})
+    from .workflow import mark_inputs_changed
+    await mark_inputs_changed(id,u)
+    await log(id,u,'workbook field edited'); return {'ok':True}
 
 class ProfessionalReview(BaseModel):
     observations:str=Field(min_length=20,max_length=12000); scope:str=Field(min_length=10,max_length=2000); limitations:str=Field(min_length=5,max_length=2000); attested:bool=False
@@ -255,18 +315,33 @@ class ProfessionalReview(BaseModel):
 async def professional_review(id:str,p:ProfessionalReview,u=Depends(auditor_write)):
     a=await access(id,u)
     if not p.attested or not u.get('credential'): fail('Explicit attestation and verified credential required')
+    if a.get('status') not in {'assigned','under_review','changes_requested'}: fail('Start or resume the assigned audit review before issuing a professional review',409)
     bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
     result=analyze(bills,a['expected'],a.get('area'))
     if not result['complete']: fail('Confirm all 12 months and reconcile accounts first')
-    snapshot={**demo_tags(a),'id':uid(),'audit_id':id,'building':a['name'],'auditor_id':u['id'],'auditor_name':u.get('name'),'credential':u['credential'],'created_at':now(),'scope':p.scope,'limitations':p.limitations,'observations':p.observations,'analysis':result,'bills':[{'month':b['month'],'sha256':b['sha256'],'data':b['data']} for b in bills if b.get('confirmed')]}
-    await db.energy_reviews.insert_one(snapshot.copy()); await log(id,u,'professional review attested'); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
+    from .workflow import assert_ready
+    await assert_ready(a,bills)
+    if await db.energy_requests.count_documents({'audit_id':id,'status':{'$ne':'resolved'}}): fail('Resolve the outstanding information requests before completing the review',409)
+    snapshot={**demo_tags(a),'id':uid(),'audit_id':id,'building':a['name'],'auditor_id':u['id'],'auditor_name':u.get('name'),'credential':u['credential'],'created_at':now(),'scope':p.scope,'limitations':p.limitations,'observations':p.observations,'analysis':result,'status':'pending','building_form':a.get('form'),'bills':[{'month':b['month'],'sha256':b['sha256'],'data':b['data']} for b in bills if b.get('confirmed')]}
+    await db.energy_reviews.insert_one(snapshot.copy())
+    # Attestation is bound to the assignment and exact input revision inspected.
+    # A simultaneous edit/reassignment must not label a different state completed.
+    query={'id':id,'auditor_id':u['id'],'status':a['status']}
+    query['input_revision']=a['input_revision'] if 'input_revision' in a else {'$exists':False}
+    committed=await db.energy_audits.update_one(query,{'$set':{'status':'completed','review_completed_at':now(),'latest_review_id':snapshot['id'],'updated_at':now()}})
+    if not committed.modified_count:
+        await db.energy_reviews.delete_one({'id':snapshot['id'],'status':'pending'})
+        fail('The audit inputs or assignment changed while the review was being issued. Reload and review the current evidence.',409)
+    await db.energy_reviews.update_one({'id':snapshot['id'],'status':'pending'},{'$set':{'status':'issued'}})
+    await log(id,u,'Professional review completed',review_id=snapshot['id']); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
 @router.get('/audits/{id}/professional-reviews')
 async def reviews(id:str,u=Depends(read)):
-    await access(id,u); return await db.energy_reviews.find({'audit_id':id},{'_id':0,'bills':0,'analysis':0,'signature_images':0}).sort('created_at',-1).to_list(100)
+    await access(id,u); return await db.energy_reviews.find({'audit_id':id,'status':{'$ne':'pending'}},{'_id':0,'bills':0,'analysis':0,'signature_images':0,'building_form':0}).sort('created_at',-1).to_list(100)
 @router.get('/audits/{id}/professional-reviews/{rid}/pdf')
 async def review_pdf(id:str,rid:str,u=Depends(read)):
     await access(id,u); r=await db.energy_reviews.find_one({'id':rid,'audit_id':id},{'_id':0})
     if not r: fail('Review not found',404)
+    if r.get('status')=='pending': fail('This review has not been issued',409)
     if r.get('revoked_at'): fail('Review has been revoked',410)
     out=io.BytesIO(); styles=getSampleStyleSheet(); story=[Paragraph('ClimateWallah | Professional Review Record',styles['Title']),Paragraph(escape(r['building']),styles['Heading2']),Paragraph('Private professional assessment; not a statutory audit, official BEE rating or cryptographically signed certificate.',styles['Normal']),Spacer(1,12)]
     for k in ('id','created_at','auditor_name','credential','scope','observations','limitations'):
