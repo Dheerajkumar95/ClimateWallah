@@ -1,4 +1,6 @@
 import "@/App.css";
+import AISettings from "@/admin/pages/AISettings";
+import "@/enterprise.css";
 import EnergyWorkspace from "@/energy/EnergyWorkspace";
 import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
@@ -166,6 +168,7 @@ function App() {
                 />
                 <Route path="certification" element={<CertDashboard />} />
                 <Route path="energy" element={<EnergyWorkspace role="admin" />} />
+                <Route path="ai-settings" element={<AISettings />} />
                 <Route
                   path="certification/projects"
                   element={<PortalProjects />}
