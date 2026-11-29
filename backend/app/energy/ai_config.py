@@ -7,7 +7,8 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, SecretStr
 from database import db
 from auth import get_current_admin, admin_write
-from .routes import router
+from fastapi import APIRouter
+router=APIRouter(prefix='/api/energy',tags=['Energy AI settings'])
 
 def cipher():
     # Separate key preferred. Stable JWT secret fallback supports existing VPS without extra setup.
