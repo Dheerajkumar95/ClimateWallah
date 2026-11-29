@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
+import { roleHome, loginDestination } from "@/lib/sessionPolicy.mjs";
 import { Eye, EyeOff, Leaf, Loader2 } from "lucide-react";
 import { useAuth, apiError } from "@/context/AuthContext";
 
@@ -13,7 +14,7 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  if (user && user !== false) return <Navigate to={location.state?.from?.pathname || "/admin"} replace />;
+  if (user && user !== false) return <Navigate to={user.role === "admin" ? loginDestination("admin", location.state?.from?.pathname) : roleHome(user.role)} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -21,7 +22,7 @@ export default function Login() {
     setLoading(true);
     try {
       await login(identifier, password);
-      navigate(location.state?.from?.pathname || "/admin", { replace: true });
+      navigate(loginDestination("admin", location.state?.from?.pathname), { replace: true });
     } catch (err) {
       setError(apiError(err.response?.data?.detail) || "Invalid credentials");
     } finally {
