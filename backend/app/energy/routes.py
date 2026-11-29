@@ -1,0 +1,283 @@
+import io, uuid, re, os, secrets, asyncio
+from datetime import datetime, timezone
+from html import escape
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.responses import StreamingResponse, FileResponse
+from pydantic import BaseModel, Field, EmailStr
+from pymongo.errors import DuplicateKeyError
+from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+from database import db
+from portal_auth import require_role, require_role_write
+from auth import hash_password
+from email_service import send_email
+from .engine import months, normalize, analyze, parse_workbook
+from .extract import extract_pdf
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+router=APIRouter(prefix='/api/energy',tags=['Energy audit'])
+read=require_role('client','auditor','admin'); write=require_role_write('client','auditor','admin')
+client_write=require_role_write('client'); admin_write=require_role_write('admin'); auditor_write=require_role_write('auditor')
+bucket=AsyncIOMotorGridFSBucket(db,bucket_name='energy_files')
+def uid(): return str(uuid.uuid4())
+def now(): return datetime.now(timezone.utc).isoformat()
+def fail(msg,code=400): raise HTTPException(code,msg)
+async def access(id,u):
+    from .policy import audit_filter
+    try: query=audit_filter(id,u)
+    except PermissionError: fail('Audit access denied',403)
+    a=await db.energy_audits.find_one(query,{'_id':0})
+    if not a: fail('Audit not found',404)
+    return a
+async def log(id,u,event): await db.energy_events.insert_one({'id':uid(),'audit_id':id,'actor_id':u['id'],'event':event,'created_at':now()})
+async def notify(a,u,title):
+    target=a.get('auditor_id') if u['role']=='client' else a['client_id']
+    if target: await db.notifications.insert_one({'id':uid(),'key':uid(),'user_id':target,'title':title,'message':title,'read':False,'created_at':now()})
+    if target and os.getenv('ENERGY_EMAIL_NOTIFICATIONS','false').lower()=='true':
+        recipient=await db.users.find_one({'id':target},{'email':1})
+        if recipient and recipient.get('email'): await send_email(recipient['email'],'ClimateWallah: '+title,title+' — sign in to view the audit.','<p>'+escape(title)+'</p><p>Sign in to view the audit.</p>')
+class Create(BaseModel):
+    building_id:str|None=None
+    name:str=Field(min_length=2,max_length=150); city:str=Field(min_length=2,max_length=100); address:str=Field(default='',max_length=500); start:str; area:float|None=Field(default=None,gt=0)
+class Assignment(BaseModel): auditor_id:str
+class BillEdit(BaseModel): data:dict
+class Message(BaseModel): text:str=Field(min_length=1,max_length=4000)
+class RequestDocs(BaseModel): months:list[str]=Field(max_length=24); reason:str=Field(min_length=1,max_length=2000)
+class Slots(BaseModel): slots:list[str]=Field(min_length=1,max_length=10); purpose:str=Field(min_length=1,max_length=1000)
+class Choice(BaseModel): slot:str
+class Auditor(BaseModel): name:str=Field(min_length=2,max_length=150); email:EmailStr; qualification:str=Field(min_length=2,max_length=500); credential:str=Field(default='',max_length=150)
+@router.get('/audits')
+async def listing(u=Depends(read)):
+    q={} if u['role']=='admin' else {'client_id' if u['role']=='client' else 'auditor_id':u['id']}
+    if u['role']=='auditor' and u.get('auditor_status')!='approved': return []
+    return await db.energy_audits.find(q,{'_id':0,'workbook':0}).sort('created_at',-1).to_list(200)
+@router.post('/audits')
+async def create(p:Create,u=Depends(client_write)):
+    try: expected=months(p.start)
+    except ValueError: fail('Choose a valid starting month')
+    values=p.model_dump()
+    if p.building_id:
+        b=await db.energy_buildings.find_one({'id':p.building_id,'client_id':u['id']},{'_id':0})
+        if not b: fail('Building not found',404)
+        for k in ('name','city','address','area'): values[k]=b.get(k)
+    a={**values,'id':uid(),'client_id':u['id'],'auditor_id':None,'expected':expected,'created_at':now(),'status':'draft'}
+    await db.energy_audits.insert_one(a.copy()); return a
+@router.get('/audits/{id}')
+async def detail(id:str,u=Depends(read)):
+    a=await access(id,u)
+    for name,col in [('bills',db.energy_bills),('requests',db.energy_requests),('messages',db.energy_messages),('visits',db.energy_visits)]:
+        a[name]=await col.find({'audit_id':id},{'_id':0}).sort('created_at',1).to_list(300)
+    a['analysis']=analyze(a['bills'],a['expected'],a.get('area'))
+    rules=await db.energy_tariffs.find({'approved':True},{'_id':0}).to_list(1000)
+    for b in a['bills']:
+        if b.get('confirmed'): b['demand_verification']=verify_demand(b['data'],rules)
+    return a
+@router.get('/template')
+async def template(u=Depends(read)):
+    return FileResponse(__import__('pathlib').Path(__file__).with_name('template.xlsx'),filename='Building_Simulation_Data_Collection_Template.xlsx')
+@router.post('/audits/{id}/workbook')
+async def workbook(id:str,file:UploadFile=File(...),u=Depends(client_write)):
+    await access(id,u); raw=await file.read(5_000_001)
+    if len(raw)>5_000_000: fail('Workbook exceeds 5 MB',413)
+    try: data=await asyncio.to_thread(parse_workbook,raw)
+    except Exception: fail('Invalid workbook or template')
+    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':data}}); await log(id,u,'workbook imported'); return {'sheets':len(data)}
+@router.post('/audits/{id}/bills')
+async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:UploadFile=File(...),u=Depends(client_write)):
+    a=await access(id,u)
+    try: months(month,1)
+    except ValueError: fail('Invalid month')
+    if not re.fullmatch(r'\d{4}-\d{2}',month): fail('Invalid month')
+    if month not in a['expected'] and not await db.energy_requests.find_one({'audit_id':id,'months':month}): fail('Month is outside audit or requested period')
+    raw=await file.read(10_000_001)
+    if len(raw)>10_000_000: fail('Bill exceeds 10 MB',413)
+    if not raw.startswith(b'%PDF-'): fail('Only PDF files supported')
+    import hashlib
+    digest=hashlib.sha256(raw).hexdigest(); bid=uid()
+    if await db.energy_bills.find_one({'audit_id':id,'$or':[{'sha256':digest},{'month':month}]}): fail('Bill or month already exists',409)
+    data=None; status='manual entry required'
+    if consent:
+        try: data=await extract_pdf(raw); status='review extraction' if data else 'AI not configured'
+        except Exception: status='AI extraction failed; manual entry required'
+    if data is None:
+        try:
+            from .local_extract import extract_local
+            data=await asyncio.to_thread(extract_local,raw)
+            if data.get('provider'): status='Local extraction — review required'
+        except Exception: data=normalize({})
+    if not isinstance(data,dict): data=normalize({})
+    if data.get('month') and data['month']!=month: status='Billing month mismatch; verify before confirming'
+    file_id=await bucket.upload_from_stream(bid,raw,metadata={'audit_id':id})
+    b={'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'sha256':digest,'file_id':str(file_id),'extraction_status':status,'created_at':now()}
+    try: await db.energy_bills.insert_one(b.copy())
+    except DuplicateKeyError:
+        await bucket.delete(file_id); fail('Bill or month already exists',409)
+    await log(id,u,'bill uploaded'); await notify(a,u,'New electricity bill uploaded'); return b
+@router.get('/audits/{id}/bills/{bid}/file')
+async def original(id:str,bid:str,u=Depends(read)):
+    await access(id,u); b=await db.energy_bills.find_one({'audit_id':id,'id':bid})
+    if not b: fail('Bill not found',404)
+    from bson import ObjectId
+    f=await bucket.open_download_stream(ObjectId(b['file_id'])); return StreamingResponse(io.BytesIO(await f.read()),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="electricity-bill.pdf"','X-Content-Type-Options':'nosniff'})
+@router.put('/audits/{id}/bills/{bid}')
+async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
+    await access(id,u)
+    if u['role']=='admin': fail('Only assigned auditor or client may confirm',403)
+    b=await db.energy_bills.find_one({'id':bid,'audit_id':id})
+    if not b: fail('Bill not found',404)
+    try: data=normalize(p.data)
+    except (TypeError,ValueError): fail('Invalid bill data')
+    if data['month']!=b['month'] or not data['provider']: fail('Confirm provider and matching consumption month')
+    await db.energy_bills.update_one({'id':bid,'audit_id':id},{'$set':{'data':data,'confirmed':True,'confirmed_by':u['id'],'confirmed_at':now()}}); await log(id,u,'bill confirmed'); return {'ok':True}
+@router.post('/audits/{id}/submit')
+async def submit(id:str,u=Depends(client_write)):
+    a=await access(id,u)
+    if a['status']!='draft': fail('Audit already submitted',409)
+    await db.energy_audits.update_one({'id':id,'status':'draft'},{'$set':{'status':'submitted'}}); await log(id,u,'submitted'); return {'ok':True}
+@router.get('/auditors')
+async def auditors(u=Depends(require_role('admin'))):
+    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0}).to_list(200)
+@router.post('/auditors')
+async def add_auditor(p:Auditor,u=Depends(admin_write)):
+    email=str(p.email).lower()
+    if await db.admins.find_one({'email':email}) or await db.users.find_one({'email':email}): fail('Email already registered',409)
+    a={**p.model_dump(),'email':email,'id':uid(),'public_id':'AUD-'+secrets.token_hex(5).upper(),'role':'auditor','active':True,'auditor_status':'pending','email_verified':False,'password_hash':hash_password(secrets.token_urlsafe(32)),'created_at':now()}
+    try: await db.users.insert_one(a)
+    except DuplicateKeyError: fail('Email already registered',409)
+    return {'id':a['id'],'public_id':a['public_id'],'note':'Verify credentials before approval. Use existing password recovery to set password.'}
+@router.post('/auditors/{id}/approve')
+async def approve(id:str,u=Depends(admin_write)):
+    a=await db.users.find_one({'id':id,'role':'auditor'})
+    if not a: fail('Auditor not found',404)
+    if not a.get('credential'): fail('Professional credential required before approval')
+    if a.get('registration_source')=='self' and (not a.get('email_verified') or not await db.energy_credentials.find_one({'auditor_id':id,'kind':{'$in':['qualification','accreditation']}})): fail('Verified email and qualification/accreditation document required')
+    await db.users.update_one({'id':id},{'$set':{'auditor_status':'approved','approved_by':u['id'],'approved_at':now()}})
+    sent=await send_email(a['email'],'ClimateWallah auditor account approved','Use the portal Forgot password option to set your password. Auditor ID: '+a['public_id'],'<p>Use the portal Forgot password option to set your password.</p>'); return {'email_sent':sent}
+@router.post('/audits/{id}/assign')
+async def assign(id:str,p:Assignment,u=Depends(admin_write)):
+    a=await access(id,u)
+    if not await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True}): fail('Approved auditor required')
+    await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned'}}); await log(id,u,'auditor assigned'); await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
+@router.post('/audits/{id}/messages')
+async def message(id:str,p:Message,u=Depends(write)):
+    a=await access(id,u); await db.energy_messages.insert_one({'id':uid(),'audit_id':id,'text':p.text,'role':u['role'],'created_at':now()}); await notify(a,u,'New audit message'); return {'ok':True}
+@router.post('/audits/{id}/requests')
+async def request_docs(id:str,p:RequestDocs,u=Depends(auditor_write)):
+    a=await access(id,u)
+    if not p.months or any(not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',m) for m in p.months): fail('Choose valid months')
+    await db.energy_requests.insert_one({'id':uid(),'audit_id':id,'months':sorted(set(p.months)),'reason':p.reason,'created_at':now()}); await notify(a,u,'Additional bills requested'); return {'ok':True}
+@router.post('/audits/{id}/visits')
+async def visit(id:str,p:Slots,u=Depends(auditor_write)):
+    a=await access(id,u)
+    try:
+        for s in p.slots:
+            d=datetime.fromisoformat(s)
+            if not d.tzinfo or d<=datetime.now(timezone.utc): raise ValueError('Invalid slot')
+    except (ValueError,AssertionError,TypeError): fail('Future timezone-aware dates required')
+    if not a.get('auditor_id'): fail('Assigned auditor required')
+    normalized=sorted({datetime.fromisoformat(s).astimezone(timezone.utc).isoformat() for s in p.slots})
+    await db.energy_visits.insert_one({'id':uid(),'audit_id':id,'slots':normalized,'purpose':p.purpose,'status':'proposed','created_at':now()}); await notify(a,u,'Site visit requested'); return {'ok':True}
+@router.post('/audits/{id}/visits/{vid}/accept')
+async def accept(id:str,vid:str,p:Choice,u=Depends(client_write)):
+    a=await access(id,u)
+    try:
+        d=datetime.fromisoformat(p.slot)
+        if not d.tzinfo or d<=datetime.now(timezone.utc): fail('Slot has expired',409)
+    except ValueError: fail('Invalid slot')
+    r=await db.energy_visits.update_one({'audit_id':id,'id':vid,'slots':p.slot,'status':'proposed'},{'$set':{'status':'confirmed','selected':p.slot}})
+    if not r.modified_count: fail('Slot unavailable',409)
+    await notify(a,u,'Site visit confirmed'); return {'ok':True}
+@router.get('/audits/{id}/report')
+async def report(id:str,u=Depends(read)):
+    a=await access(id,u); bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300); result=analyze(bills,a['expected'],a.get('area'))
+    output=io.BytesIO(); styles=getSampleStyleSheet(); story=[Paragraph('ClimateWallah | Preliminary Energy Assessment',styles['Title']),Paragraph(escape(a['name']),styles['Heading2']),Paragraph('Not a statutory audit or official BEE certification. Confirmed input only. No payment required.',styles['Normal']),Spacer(1,12)]
+    for key,val in result.items():
+        if key!='findings': story.append(Paragraph(escape(f'{key}: {val if val is not None else "Not available"}'),styles['Normal']))
+    rows=[['Month','kWh','Demand','Payable (INR)']]
+    for b in sorted(bills,key=lambda x:x['month']):
+        if b.get('confirmed') and b['month'] in a['expected']:
+            d=b['data']; rows.append([b['month'],str(d.get('kwh') if d.get('kwh') is not None else '—'),str(d.get('recorded_demand') if d.get('recorded_demand') is not None else '—')+' '+str(d.get('demand_unit') or ''),str(d.get('payable') if d.get('payable') is not None else '—')])
+    table=Table(rows,repeatRows=1); table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#142033')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eff5f3')]),('BOTTOMPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7)])); story.extend([Spacer(1,12),table,Spacer(1,12)])
+    for item in result['findings']: story.append(Paragraph(escape(f"{item['month']} | {item['type']}: {item['detail']}"),styles['Normal']))
+    SimpleDocTemplate(output).build(story); output.seek(0); return StreamingResponse(output,media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="energy-assessment.pdf"'})
+@router.get('/auditor/notifications')
+async def notices(u=Depends(require_role('auditor'))):
+    return await db.notifications.find({'user_id':u['id']},{'_id':0}).sort('created_at',-1).to_list(100)
+@router.post('/auditor/notifications/{id}/read')
+async def mark_notice(id:str,u=Depends(auditor_write)):
+    await db.notifications.update_one({'id':id,'user_id':u['id']},{'$set':{'read':True}}); return {'ok':True}
+
+# Tariff versions are explicitly approved by administrator; no sample rates are pre-approved.
+from typing import Literal
+from .tariffs import verify_demand
+class TariffRule(BaseModel):
+    provider:str=Field(min_length=2,max_length=120); tariff:str=Field(min_length=1,max_length=120)
+    unit:Literal['kW','kVA']; start:str; end:str; rate:float=Field(ge=0); floor:float=Field(ge=0,le=1)
+    absolute_floor:float=Field(default=0,ge=0); historical_required:bool=False; source:str=Field(min_length=5,max_length=1000)
+@router.get('/tariffs')
+async def tariff_list(u=Depends(require_role('admin','auditor'))):
+    return await db.energy_tariffs.find({}, {'_id':0}).sort('created_at',-1).to_list(300)
+@router.post('/tariffs')
+async def tariff_create(p:TariffRule,u=Depends(admin_write)):
+    try: months(p.start,1); months(p.end,1)
+    except ValueError: fail('Invalid effective period')
+    if p.end<p.start: fail('Invalid effective period')
+    r={**p.model_dump(),'id':uid(),'approved':True,'approved_by':u['id'],'created_at':now()}
+    r['provider']=r['provider'].strip(); r['tariff']=r['tariff'].strip()
+    if not r['provider'] or not r['tariff']: fail('Provider and tariff required')
+    # Overlaps fail closed during matching, including concurrent inserts.
+    for old in await db.energy_tariffs.find({'unit':p.unit,'approved':True}).to_list(1000):
+        if old['provider'].casefold()==r['provider'].casefold() and old['tariff'].casefold()==r['tariff'].casefold() and old['start']<=r['end'] and r['start']<=old['end']: fail('Overlapping approved tariff period',409)
+    await db.energy_tariffs.insert_one(r.copy()); return r
+
+class WorkbookCell(BaseModel):
+    sheet:str; cell:str; value:str|float|None
+@router.patch('/audits/{id}/workbook')
+async def edit_workbook(id:str,p:WorkbookCell,u=Depends(client_write)):
+    a=await access(id,u); sheets=a.get('workbook',{})
+    if p.sheet not in sheets: fail('Worksheet not found',404)
+    if isinstance(p.value,str) and len(p.value)>2000: fail('Value too long')
+    target=next((c for row in sheets[p.sheet] for c in row if c['cell']==p.cell and c.get('input')),None)
+    if not target: fail('Not an editable input cell',400)
+    target['value']=p.value; target['template_value']=False
+    await db.energy_audits.update_one({'id':id},{'$set':{'workbook':sheets}}); await log(id,u,'workbook field edited'); return {'ok':True}
+
+class ProfessionalReview(BaseModel):
+    observations:str=Field(min_length=20,max_length=12000); scope:str=Field(min_length=10,max_length=2000); limitations:str=Field(min_length=5,max_length=2000); attested:bool=False
+@router.post('/audits/{id}/professional-review')
+async def professional_review(id:str,p:ProfessionalReview,u=Depends(auditor_write)):
+    a=await access(id,u)
+    if not p.attested or not u.get('credential'): fail('Explicit attestation and verified credential required')
+    bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
+    result=analyze(bills,a['expected'],a.get('area'))
+    if not result['complete']: fail('Confirm all 12 months and reconcile accounts first')
+    snapshot={'id':uid(),'audit_id':id,'building':a['name'],'auditor_id':u['id'],'auditor_name':u.get('name'),'credential':u['credential'],'created_at':now(),'scope':p.scope,'limitations':p.limitations,'observations':p.observations,'analysis':result,'bills':[{'month':b['month'],'sha256':b['sha256'],'data':b['data']} for b in bills if b.get('confirmed')]}
+    await db.energy_reviews.insert_one(snapshot.copy()); await log(id,u,'professional review attested'); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
+@router.get('/audits/{id}/professional-reviews')
+async def reviews(id:str,u=Depends(read)):
+    await access(id,u); return await db.energy_reviews.find({'audit_id':id},{'_id':0,'bills':0,'analysis':0,'signature_images':0}).sort('created_at',-1).to_list(100)
+@router.get('/audits/{id}/professional-reviews/{rid}/pdf')
+async def review_pdf(id:str,rid:str,u=Depends(read)):
+    await access(id,u); r=await db.energy_reviews.find_one({'id':rid,'audit_id':id},{'_id':0})
+    if not r: fail('Review not found',404)
+    if r.get('revoked_at'): fail('Review has been revoked',410)
+    out=io.BytesIO(); styles=getSampleStyleSheet(); story=[Paragraph('ClimateWallah | Professional Review Record',styles['Title']),Paragraph(escape(r['building']),styles['Heading2']),Paragraph('Private professional assessment; not a statutory audit, official BEE rating or cryptographically signed certificate.',styles['Normal']),Spacer(1,12)]
+    for k in ('id','created_at','auditor_name','credential','scope','observations','limitations'):
+        story.append(Paragraph(escape(k.replace('_',' ').title()+': '+str(r.get(k,''))),styles['Normal'])); story.append(Spacer(1,7))
+    for k,v in r['analysis'].items():
+        if k!='findings': story.append(Paragraph(escape(f'{k}: {v}'),styles['Normal']))
+    from reportlab.platypus import Image as PDFImage
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    import base64
+    if r.get('signature_images'):
+        story.append(Paragraph('Auditor-authorized signature and seal images (not a cryptographic digital signature).',styles['Normal']))
+        imgs=[]
+        for label in ('signature','seal'):
+            im=PDFImage(io.BytesIO(base64.b64decode(r['signature_images'][label])),width=100,height=65,kind='proportional'); imgs.append(im)
+        story.append(Table([imgs])); story.append(Paragraph(escape('Signed at: '+str(r.get('signed_at',''))),styles['Normal']))
+    origin=os.getenv('FRONTEND_URL','').rstrip('/')
+    if origin.startswith(('https://','http://')):
+        url=origin+'/energy/verify/'+r['id']; qr=QrCodeWidget(url); bounds=qr.getBounds(); width=bounds[2]-bounds[0]; height=bounds[3]-bounds[1]
+        d=Drawing(85,85,transform=[85/width,0,0,85/height,0,0]); d.add(qr); story.extend([Spacer(1,12),Paragraph('Verify record (status only)',styles['Heading3']),d,Paragraph(escape(url),styles['Normal'])])
+    SimpleDocTemplate(out).build(story); out.seek(0); return StreamingResponse(out,media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="professional-review.pdf"','Cache-Control':'no-store'})

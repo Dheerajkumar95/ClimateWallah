@@ -966,6 +966,9 @@ async def sitemap():
     return Response(content=xml, media_type="application/xml")
 
 
+from app.energy.routes import router as energy_router
+from app.energy import advanced as _energy_advanced  # registers additional routes
+app.include_router(energy_router)
 app.include_router(api)
 from portal import portal as portal_router
 app.include_router(portal_router)

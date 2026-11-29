@@ -32,9 +32,10 @@ export default function ClientDashboard() {
     <div data-testid="client-dashboard">
       <PageHeader
         title={`Welcome, ${user?.name?.split(" ")[0] || "there"}`}
-        subtitle="Track and manage your green building certification projects."
+        subtitle="Manage your green building projects and energy assessments."
         action={<Link to="/portal/projects/new" data-testid="dash-create-btn" className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><PlusCircle className="h-4 w-4" /> New Project</Link>}
       />
+      <Link to="/portal/energy" className="block rounded-xl bg-emerald-50 border border-emerald-200 p-5 mb-5 text-emerald-900"><strong>Energy intelligence</strong><p className="text-sm mt-1">Upload electricity bills, review demand and request a professional audit →</p></Link>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <Stat Icon={FolderKanban} label="Projects" value={projects.length} />
         <Stat Icon={ClipboardCheck} label="Drafts" value={drafts} />
@@ -61,8 +62,8 @@ export default function ClientDashboard() {
               </div>
               <div className="flex items-center gap-3">
                 {!p.under_configuration && <span className="text-sm text-charcoal/70">{p.claimed_total}/{p.total_max}</span>}
-                {p.under_configuration ? <span className="text-xs text-amber-600">Checklist under configuration</span> : <BandBadge band={p.band} />}
-                <StatusBadge status={p.status} />
+                {p.under_configuration ? <span className="text-xs text-amber-600">Checklist under configuration</span> : <span title="Preliminary assessment band"><span className="text-[10px] text-charcoal/50 mr-1">Rating</span><BandBadge band={p.band} /></span>}
+                <span title="Project workflow status"><span className="text-[10px] text-charcoal/50 mr-1">Status</span><StatusBadge status={p.status} /></span>
                 <ArrowRight className="h-4 w-4 text-charcoal/30 group-hover:text-natural-green transition-colors" />
               </div>
             </Link>

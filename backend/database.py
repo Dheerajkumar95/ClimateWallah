@@ -51,3 +51,19 @@ async def create_indexes():
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.audit_logs.create_index([("created_at", -1)])
     await db.audit_logs.create_index([("actor_id", 1), ("created_at", -1)])
+
+    await db.energy_audits.create_index("id", unique=True)
+    await db.energy_audits.create_index("client_id")
+    await db.energy_audits.create_index("auditor_id")
+    await db.energy_bills.create_index([("audit_id",1),("month",1)], unique=True)
+    await db.energy_bills.create_index([("audit_id",1),("sha256",1)], unique=True)
+
+    await db.energy_assets.create_index([("audit_id",1),("tag",1)], unique=True)
+    await db.energy_scenarios.create_index([("audit_id",1),("created_at",-1)])
+
+    await db.energy_auditor_applications.create_index("email", unique=True)
+    await db.energy_signup_limits.create_index("until", expireAfterSeconds=0)
+    await db.energy_credentials.create_index("auditor_id")
+    await db.energy_buildings.create_index("client_id")
+    await db.energy_actions.create_index("audit_id")
+    await db.energy_reviews.create_index("id", unique=True)

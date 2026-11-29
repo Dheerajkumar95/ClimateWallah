@@ -4,7 +4,7 @@ export function PageHeader({ title, subtitle, action }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
-        <h1 className="text-2xl lg:text-3xl font-serif text-deep-forest-green" data-testid="page-title">{title}</h1>
+        <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-[#142033]" data-testid="page-title">{title}</h1>
         {subtitle && <p className="text-sm text-charcoal/60 mt-1">{subtitle}</p>}
       </div>
       {action}
@@ -13,7 +13,7 @@ export function PageHeader({ title, subtitle, action }) {
 }
 
 export function Card({ children, className = "" }) {
-  return <div className={`bg-white border border-border rounded-2xl p-5 ${className}`}>{children}</div>;
+  return <div className={`bg-white border border-border rounded-xl p-5 shadow-sm ${className}`}>{children}</div>;
 }
 
 const STATUS_STYLE = {

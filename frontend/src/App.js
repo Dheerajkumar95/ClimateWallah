@@ -1,4 +1,6 @@
 import "@/App.css";
+import EnergyWorkspace from "@/energy/EnergyWorkspace";
+import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "sonner";
@@ -163,6 +165,7 @@ function App() {
                   element={<CertificationResults />}
                 />
                 <Route path="certification" element={<CertDashboard />} />
+                <Route path="energy" element={<EnergyWorkspace role="admin" />} />
                 <Route
                   path="certification/projects"
                   element={<PortalProjects />}
@@ -203,6 +206,8 @@ function App() {
               <Route path="/portal/forgot-password" element={<ForgotPassword />} />
               <Route path="/portal/register" element={<Register />} />
               <Route path="/portal/reviewer-register" element={<ReviewerRegister />} />
+              <Route path="/portal/auditor-register" element={<AuditorApply />} />
+              <Route path="/energy/verify/:rid" element={<VerifyEnergyReview />} />
               <Route
                 path="/portal"
                 element={
@@ -216,6 +221,7 @@ function App() {
                   element={<Navigate to="/portal/dashboard" replace />}
                 />
                 <Route path="dashboard" element={<ClientDashboard />} />
+                <Route path="energy" element={<EnergyWorkspace role="client" />} />
                 <Route path="projects" element={<MyProjects />} />
                 <Route path="projects/new" element={<CertificationTypeSelection />} />
                 <Route path="projects/new/:certificationCode" element={<CreateProject />} />
@@ -226,6 +232,7 @@ function App() {
                   element={<AssessmentSection />}
                 />
               </Route>
+              <Route path="/auditor" element={<PortalProtectedRoute roles={["auditor"]}><PortalLayout role="auditor" /></PortalProtectedRoute>}><Route index element={<EnergyWorkspace role="auditor" />} /></Route>
               <Route
                 path="/reviewer"
                 element={

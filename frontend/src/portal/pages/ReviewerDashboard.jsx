@@ -32,6 +32,7 @@ export default function ReviewerDashboard() {
         <ShieldCheck className="h-4 w-4 text-natural-green" /> Reviewers recommend points — final certification is issued by RES Admin only.
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">{[["Assignments",items.length],["Awaiting review",items.filter(p=>["submitted","under_review","assigned"].includes(p.status)).length],["Completed",items.filter(p=>["certified","completed","approved"].includes(p.status)).length]].map(([label,value])=><Card key={label}><div className="text-xs text-charcoal/60">{label}</div><div className="text-3xl font-semibold text-[#172033] mt-2">{value}</div></Card>)}</div>
       <h2 className="text-lg font-medium text-charcoal mb-3 flex items-center gap-2"><ClipboardList className="h-5 w-5 text-natural-green" /> My assignments</h2>
       {items.length === 0 ? (
         <Card className="text-center py-12"><p className="text-charcoal/60">No projects assigned yet.</p></Card>

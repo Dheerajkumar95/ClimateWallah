@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 
 const WEBSITE_NAV = [
+  { to: "/admin/energy", label: "Energy Audits", Icon: Gauge },
   { to: "/admin/dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { to: "/admin/leads", label: "Leads", Icon: UserSquare },
   { to: "/admin/bookings", label: "Bookings", Icon: CalendarCheck },
@@ -38,6 +39,7 @@ const WEBSITE_NAV = [
 ];
 
 const CERT_NAV = [
+  { to: "/admin/energy", label: "Energy Audits", Icon: Gauge },
   { to: "/admin/certification", label: "Portal Overview", Icon: Gauge, end: true },
   { to: "/admin/certification/projects", label: "All Projects", Icon: Award },
   { to: "/admin/certification/clients", label: "Clients", Icon: UserCog },
@@ -58,7 +60,7 @@ export function AdminLayout() {
   const NAV = isCert ? CERT_NAV : WEBSITE_NAV;
   const current = [...NAV].reverse().find((n) => location.pathname.startsWith(n.to));
 
-  const doLogout = async () => { await logout(); toast.success("Logged out"); navigate("/admin/login"); };
+  const doLogout = async () => { try { await logout(); toast.success("Logged out"); navigate("/admin/login"); } catch (_) { toast.error("Logout failed. Please retry."); } };
 
   return (
     <div className="min-h-screen bg-off-white flex">
@@ -68,14 +70,14 @@ export function AdminLayout() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <span className="h-9 w-9 rounded-full bg-off-white/15 flex items-center justify-center"><Leaf className="h-5 w-5" /></span>
-              <div><div className="font-serif text-xl leading-none">RES Admin</div><div className="text-[11px] text-light-mint/60 mt-0.5">{isCert ? "Certification Portal" : "Website Management"}</div></div>
+              <div><div className="font-semibold text-lg leading-none">ClimateWallah Admin</div><div className="text-[11px] text-light-mint/60 mt-0.5">{isCert ? "Certification Portal" : "Website Management"}</div></div>
             </div>
             <button className="lg:hidden" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
           </div>
         </div>
         <div className="px-3 pt-3">
           <NavLink to="/admin" end onClick={() => setOpen(false)} data-testid="admin-switch-workspace"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#27F580] text-[#172033] hover:bg-[#20DB72] transition-colors">
+            className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#047857] text-white hover:bg-emerald-700 transition-colors">
             <Workflow className="h-4 w-4" /> Switch Workspace
           </NavLink>
         </div>

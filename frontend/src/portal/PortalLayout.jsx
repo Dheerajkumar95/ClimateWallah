@@ -11,6 +11,7 @@ const CLIENT_NAV = [
   { to: "/portal/dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { to: "/portal/projects", label: "My Projects", Icon: FolderKanban },
   { to: "/portal/projects/new", label: "Create Project", Icon: PlusCircle },
+  { to: "/portal/energy", label: "Energy Audits", Icon: ClipboardList },
   { to: "/portal/invoices", label: "Invoices & Receipts", Icon: ReceiptIndianRupee },
 ];
 
@@ -27,16 +28,17 @@ export function PortalLayout({ role }) {
   const [notifications, setNotifications] = useState([]);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const navigate = useNavigate();
-  const NAV = role === "reviewer" ? REVIEWER_NAV : CLIENT_NAV;
+  const NAV = role === "auditor" ? [{to:"/auditor",label:"Energy Audits",Icon:ClipboardList}] : role === "reviewer" ? REVIEWER_NAV : CLIENT_NAV;
 
   useEffect(() => {
-    const base = role === "reviewer" ? "/reviewer" : "/client";
-    api.get(`${base}/notifications`).then(({ data }) => setNotifications(data || [])).catch(() => setNotifications([]));
+    const base = role === "auditor" ? "/energy/auditor" : role === "reviewer" ? "/reviewer" : "/client";
+    const refresh = () => api.get(`${base}/notifications`).then(({ data }) => setNotifications(data || [])).catch(() => {});
+    refresh(); const timer = setInterval(refresh, 30000); return () => clearInterval(timer);
   }, [role]);
 
   const markRead = async (notice) => {
     if (notice.read) return;
-    const base = role === "reviewer" ? "/reviewer" : "/client";
+    const base = role === "auditor" ? "/energy/auditor" : role === "reviewer" ? "/reviewer" : "/client";
     try {
       await api.post(`${base}/notifications/${notice.id}/read`);
       setNotifications((items) => items.map((item) => item.id === notice.id ? { ...item, read: true } : item));
@@ -44,9 +46,7 @@ export function PortalLayout({ role }) {
   };
 
   const doLogout = async () => {
-    await logout();
-    toast.success("Logged out");
-    navigate("/portal/login");
+    try { await logout(); toast.success("Logged out"); navigate("/portal/login"); } catch (_) { toast.error("Logout failed. Please retry."); }
   };
 
   return (
@@ -54,10 +54,10 @@ export function PortalLayout({ role }) {
       {/* Sidebar */}
       <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-[#172033] text-white border-r border-white/10 flex flex-col transition-transform ${open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex items-center justify-between px-5 h-[72px] border-b border-white/10">
-          <Link to={role === "reviewer" ? "/reviewer/dashboard" : "/portal/dashboard"} className="flex items-center gap-2.5">
+          <Link to={role === "auditor" ? "/auditor" : role === "reviewer" ? "/reviewer/dashboard" : "/portal/dashboard"} className="flex items-center gap-2.5">
             <span className="h-9 w-9 rounded-lg bg-[#27F580]/15 flex items-center justify-center"><Leaf className="h-5 w-5 text-[#27F580]" /></span>
             <div>
-              <div className="font-serif text-lg leading-none text-white">ClimateWallah</div>
+              <div className="font-semibold text-lg leading-none text-white">ClimateWallah</div>
               <div className="text-[11px] text-white/55 mt-0.5 capitalize">{role} workspace</div>
             </div>
           </Link>
@@ -73,7 +73,7 @@ export function PortalLayout({ role }) {
               data-testid={`portal-nav-${label.toLowerCase().replace(/\s+/g, "-")}`}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                  isActive ? "bg-[#27F580] text-[#172033] font-semibold" : "text-white/70 hover:bg-white/10 hover:text-white"
+                  isActive ? "bg-[#047857] text-white font-semibold" : "text-white/70 hover:bg-white/10 hover:text-white"
                 }`
               }
             >
@@ -82,7 +82,7 @@ export function PortalLayout({ role }) {
           ))}
         </nav>
         <div className="px-3 pb-4">
-          <Link to={role === "reviewer" ? "/reviewer/account" : "/portal/dashboard"} onClick={() => setOpen(false)} className="block rounded-lg bg-white/5 border border-white/10 p-3 mb-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#27F580]">
+          <Link to={role === "auditor" ? "/auditor" : role === "reviewer" ? "/reviewer/account" : "/portal/dashboard"} onClick={() => setOpen(false)} className="block rounded-lg bg-white/5 border border-white/10 p-3 mb-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#27F580]">
             <div className="text-sm font-medium text-white truncate">{user?.name}</div>
             <div className="text-xs text-white/50 truncate">{user?.public_id ? `${user.public_id} · ` : ""}{user?.email}</div>
             {role === "reviewer" && <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${user?.reviewer_status === "approved" ? "bg-[#27F580] text-[#172033]" : user?.reviewer_status === "suspended" ? "bg-purple-300 text-[#172033]" : "bg-amber-400 text-[#172033]"}`}>{(user?.reviewer_status || "pending").replace(/_/g, " ")}</span>}
@@ -105,7 +105,7 @@ export function PortalLayout({ role }) {
           <button className="lg:hidden text-charcoal/70" onClick={() => setOpen(true)}><Menu className="h-6 w-6" /></button>
           <div className="hidden lg:flex items-center gap-2 text-xs text-charcoal/60">
             <ShieldCheck className="h-4 w-4 text-natural-green" />
-            RES Internal / Preliminary Assessment — not an official IGBC certification.
+            {role === "auditor" ? "Energy assessment workspace — professional verification required." : "RES Internal / Preliminary Assessment — not an official IGBC certification."}
           </div>
           <div className="ml-auto flex items-center gap-3">
             <div className="relative">
@@ -127,7 +127,7 @@ export function PortalLayout({ role }) {
             <Link to="/" className="text-sm text-deep-forest-green hover:underline">← Back to website</Link>
           </div>
         </header>
-        <main className="flex-1 p-5 lg:p-8 max-w-[1200px] w-full mx-auto">
+        <main className="flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>

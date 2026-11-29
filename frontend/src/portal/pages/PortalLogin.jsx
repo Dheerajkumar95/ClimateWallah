@@ -3,10 +3,9 @@ import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { Leaf, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePortalAuth, apiError } from "../PortalAuthContext";
+import { loginDestination } from "@/lib/sessionPolicy.mjs";
 
 const inpCls = "w-full bg-white border border-[#E4E7EC] rounded-lg px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#27F580] transition-shadow";
-
-import { loginDestination } from "@/lib/sessionPolicy.mjs";
 
 export default function PortalLogin() {
   const { login, user } = usePortalAuth();
@@ -41,10 +40,10 @@ export default function PortalLogin() {
         </Link>
         <div className="bg-white border border-border rounded-2xl shadow-sm p-8">
           <h1 className="text-2xl font-serif text-[#172033]">Sign in</h1>
-          <p className="text-sm text-charcoal/60 mt-1 mb-6">Access your certification workspace.</p>
+          <p className="text-sm text-charcoal/60 mt-1 mb-6">Access your sustainability workspace.</p>
           <form onSubmit={submit} className="space-y-4" data-testid="portal-login-form">
             <div>
-              <label className="block text-sm font-medium text-charcoal/80 mb-1.5">Email / Client ID / Reviewer ID</label>
+              <label className="block text-sm font-medium text-charcoal/80 mb-1.5">Email / Client ID / Reviewer ID / Auditor ID</label>
               <input className={inpCls} type="text" value={identifier} onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="you@company.com, CLI-000001 or REV-000001" required data-testid="login-email-input" />
             </div>
@@ -65,6 +64,7 @@ export default function PortalLogin() {
           </p>
           <div className="my-5 flex items-center gap-3 text-xs text-[#667085]"><span className="h-px flex-1 bg-[#E4E7EC]" />OR<span className="h-px flex-1 bg-[#E4E7EC]" /></div>
           <Link to="/portal/reviewer-register" className="flex w-full items-center justify-center rounded-lg border border-[#27F580] bg-[#E9FFF2] px-4 py-3 text-sm font-semibold text-[#172033] hover:bg-[#27F580]">Become a Reviewer</Link>
+          <Link to="/portal/auditor-register" className="mt-3 flex w-full items-center justify-center rounded-lg border border-[#047857] px-4 py-3 text-sm font-semibold text-[#047857]">Become an Energy Auditor</Link>
         </div>
         <p className="text-xs text-[#667085] text-center mt-6">Admin access is invitation-only. Reviewer profiles require verification.</p>
       </div>
