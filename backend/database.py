@@ -67,3 +67,8 @@ async def create_indexes():
     await db.energy_buildings.create_index("client_id")
     await db.energy_actions.create_index("audit_id")
     await db.energy_reviews.create_index("id", unique=True)
+    await db.profile_avatars.create_index([("user_id", 1), ("role", 1)], unique=True)
+    await db.notifications.create_index([("user_id", 1), ("read", 1), ("created_at", -1)])
+    await db.energy_bills.create_index([("month", 1), ("confirmed", 1)])
+    await db.energy_reviews.create_index("audit_id")
+    await db.energy_visits.create_index([("audit_id", 1), ("created_at", -1)])

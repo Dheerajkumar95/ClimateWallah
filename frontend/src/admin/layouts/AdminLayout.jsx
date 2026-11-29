@@ -1,17 +1,18 @@
-import React, { useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Home, Info, Wrench, FolderKanban, Users, FileText, Mail,
   Image, FileDown, Settings, Search, Scale, KeyRound, LogOut, Menu, X, Leaf, ChevronRight,
   Building2, Workflow, Compass, Gauge, BookOpen, Handshake, CalendarDays, CalendarCheck, UserSquare,
   Award, UserCog, ListChecks, Layers3, UserCheck, BadgeIndianRupee, ClipboardList, History,
+  Globe, PanelsTopLeft, UserRound, ArrowUpRight, ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import WorkspaceActions from "@/workspace/WorkspaceActions";
 import { toast } from "sonner";
+import "@/workspace/workspace.css";
 
 const WEBSITE_NAV = [
-  { to: "/admin/energy", label: "Energy Audits", Icon: Gauge },
-  { to: "/admin/ai-settings", label: "AI Settings", Icon: Settings },
   { to: "/admin/dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { to: "/admin/leads", label: "Leads", Icon: UserSquare },
   { to: "/admin/bookings", label: "Bookings", Icon: CalendarCheck },
@@ -39,7 +40,8 @@ const WEBSITE_NAV = [
   { to: "/admin/change-password", label: "Change Password", Icon: KeyRound },
 ];
 
-const CERT_NAV = [
+const SOFTWARE_NAV = [
+  { to: "/admin", label: "Enterprise overview", Icon: LayoutDashboard, end: true },
   { to: "/admin/energy", label: "Energy Audits", Icon: Gauge },
   { to: "/admin/ai-settings", label: "AI Settings", Icon: Settings },
   { to: "/admin/certification", label: "Portal Overview", Icon: Gauge, end: true },
@@ -58,63 +60,68 @@ export function AdminLayout() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const isCert = location.pathname.startsWith("/admin/certification");
-  const NAV = isCert ? CERT_NAV : WEBSITE_NAV;
-  const current = [...NAV].reverse().find((n) => location.pathname.startsWith(n.to));
-
-  const doLogout = async () => { try { await logout(); toast.success("Logged out"); navigate("/admin/login"); } catch (_) { toast.error("Logout failed. Please retry."); } };
-
-  return (
-    <div className="cw-enterprise min-h-screen bg-off-white flex">
-      {/* Sidebar */}
-      <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-[#172033] text-white flex flex-col transition-transform ${open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        <div className="px-6 h-20 border-b border-off-white/10 flex flex-col justify-center">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="h-9 w-9 rounded-full bg-off-white/15 flex items-center justify-center"><Leaf className="h-5 w-5" /></span>
-              <div><div className="font-semibold text-lg leading-none">ClimateWallah Admin</div><div className="text-[11px] text-light-mint/60 mt-0.5">{isCert ? "Certification Portal" : "Website Management"}</div></div>
-            </div>
-            <button aria-label="Close navigation" className="lg:hidden" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
-          </div>
-        </div>
-        <div className="px-3 pt-3">
-          <NavLink to="/admin" end onClick={() => setOpen(false)} data-testid="admin-switch-workspace"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#047857] text-white hover:bg-emerald-700 transition-colors">
-            <Workflow className="h-4 w-4" /> Switch Workspace
-          </NavLink>
-        </div>
-        <nav className="flex-1 overflow-y-auto no-scrollbar py-4 px-3">
-          {NAV.map(({ to, label, Icon, end }) => (
-            <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)} data-testid={`admin-nav-${label.toLowerCase().replace(/ /g, "-")}`}
-              className={({ isActive }) => `flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm mb-1 transition-colors ${isActive ? "bg-[#047857] text-white" : "text-light-mint/70 hover:bg-off-white/10 hover:text-off-white"}`}>
-              <Icon className="h-5 w-5" strokeWidth={1.5} />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="p-3 border-t border-off-white/10">
-          <button onClick={doLogout} data-testid="admin-logout" className="flex w-full items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm text-light-mint/70 hover:bg-off-white/10 hover:text-off-white transition-colors">
-            <LogOut className="h-5 w-5" strokeWidth={1.5} /> Logout
-          </button>
-        </div>
-      </aside>
-
-      {open && <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
-
-      {/* Main */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-off-white/90 backdrop-blur-xl border-b border-border h-16 flex items-center px-4 md:px-8 gap-4">
-          <button aria-label="Open navigation" className="lg:hidden text-charcoal" onClick={() => setOpen(true)}><Menu className="h-6 w-6" /></button>
-          <div className="flex items-center gap-2 text-sm text-charcoal/60">
-            <span>Admin</span>
-            {current && <><ChevronRight className="h-4 w-4" /><span className="text-charcoal font-medium">{current.label}</span></>}
-          </div>
-          <div className="ml-auto text-sm text-charcoal/70 hidden sm:block">{user?.email}</div>
-        </header>
-        <main className="cw-main flex-1 p-4 md:p-8 max-w-full">
-          <Outlet />
-        </main>
+  const softwarePage = location.pathname === "/admin" || (location.pathname === "/admin/certification" || location.pathname.startsWith("/admin/certification/")) || location.pathname.startsWith("/admin/energy") || location.pathname.startsWith("/admin/ai-settings");
+  const neutralPage = location.pathname === "/admin/profile" || location.pathname === "/admin/change-password";
+  const [lastWorkspace, setLastWorkspace] = useState(() => {
+    try { return sessionStorage.getItem("cw-admin-workspace") || "software"; } catch (_) { return "software"; }
+  });
+  const workspace = neutralPage ? lastWorkspace : softwarePage ? "software" : "website";
+  const NAV = workspace === "software" ? SOFTWARE_NAV : WEBSITE_NAV;
+  const current = [...NAV].reverse().find((n) => n.end ? location.pathname === n.to : location.pathname.startsWith(n.to));
+  const title = location.pathname === "/admin/profile" ? "My profile" : current?.label || "Administration";
+  useEffect(() => {
+    setOpen(false);
+    if (!neutralPage) {
+      const selected = softwarePage ? "software" : "website";
+      setLastWorkspace(selected);
+      try { sessionStorage.setItem("cw-admin-workspace", selected); } catch (_) { /* storage is optional */ }
+    }
+  }, [location.pathname, neutralPage, softwarePage]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+  const doLogout = async () => {
+    try { await logout(); toast.success("Logged out"); navigate("/admin/login"); }
+    catch (_) { toast.error("Logout failed. Please retry."); }
+  };
+  return <div className="cw-enterprise cw-shell" data-testid="admin-shell">
+    <aside className={`cw-sidebar ${open ? "is-open" : ""}`} aria-label="Administration navigation">
+      <div className="cw-brand-row">
+        <Link to="/admin" className="cw-brand" aria-label="ClimateWallah enterprise overview">
+          <span className="cw-brand-mark"><Leaf size={23} strokeWidth={1.8} /></span>
+          <span><strong>ClimateWallah<span className="cw-brand-dot">.</span></strong><small>BUILDINGS. ENERGY. IMPACT.</small></span>
+        </Link>
+        <button className="cw-sidebar-close" aria-label="Close navigation" onClick={() => setOpen(false)}><X size={20} /></button>
       </div>
+      <div className="cw-workspace-toggle" role="group" aria-label="Administration workspace">
+        <Link to="/admin/dashboard" className={workspace === "website" ? "is-active" : ""} aria-current={workspace === "website" ? "true" : undefined} data-testid="workspace-website"><Globe size={16} />Website</Link>
+        <Link to="/admin" className={workspace === "software" ? "is-active" : ""} aria-current={workspace === "software" ? "true" : undefined} data-testid="workspace-software"><PanelsTopLeft size={16} />Software</Link>
+      </div>
+      <nav className="cw-sidebar-nav">
+        <span className="cw-nav-heading">{workspace === "software" ? "ENTERPRISE SOFTWARE" : "WEBSITE MANAGEMENT"}</span>
+        {NAV.map(({ to, label, Icon, end }) => <NavLink key={to} to={to} end={end} data-testid={`admin-nav-${label.toLowerCase().replace(/ /g, "-")}`} className={({ isActive }) => `cw-nav-link ${isActive ? "is-active" : ""}`}><Icon size={18} strokeWidth={1.7} /><span>{label}</span></NavLink>)}
+        <span className="cw-nav-heading cw-nav-heading-spaced">ACCOUNT</span>
+        <NavLink to="/admin/profile" className={({ isActive }) => `cw-nav-link ${isActive ? "is-active" : ""}`}><UserRound size={18} /><span>My profile</span></NavLink>
+        <Link to="/" className="cw-nav-link"><ArrowUpRight size={18} /><span>Visit website</span></Link>
+      </nav>
+      <div className="cw-sidebar-bottom">
+        <div className="cw-workspace-note"><ShieldCheck size={18} /><p>Administrator workspace<span>One account. Connected operations.</span></p></div>
+        <Link to="/admin/profile" className="cw-sidebar-person"><span className="cw-initial-avatar">{(user?.name || "Admin").split(" ").filter(Boolean).slice(0, 2).map((s) => s[0]).join("")}</span><span><strong>{user?.name || "Administrator"}</strong><small>{user?.email}</small></span><ChevronRight size={16} /></Link>
+        <button onClick={doLogout} data-testid="admin-logout" className="cw-nav-link cw-logout"><LogOut size={17} /><span>Log out</span></button>
+      </div>
+    </aside>
+    {open && <button className="cw-sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
+    <div className="cw-shell-body">
+      <header className="cw-topbar">
+        <button className="cw-mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
+        <div className="cw-breadcrumb"><span>{workspace === "software" ? "Enterprise software" : "Website management"}</span><ChevronRight size={14} /><strong>{title}</strong></div>
+        <WorkspaceActions role="admin" />
+      </header>
+      <main className="cw-main cw-shell-main"><Outlet /></main>
+      <footer className="cw-shell-footer"><span>© {new Date().getFullYear()} ClimateWallah</span><span>Building a more efficient tomorrow.</span></footer>
     </div>
-  );
+  </div>;
 }

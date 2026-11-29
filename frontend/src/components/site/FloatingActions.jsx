@@ -6,10 +6,10 @@ import { useSettings } from "@/context/SettingsContext";
 export function FloatingActions() {
   const { settings } = useSettings();
   const { pathname } = useLocation();
-  if (pathname.startsWith("/admin")) return null;
+  if (["/admin", "/portal", "/auditor", "/reviewer"].some((prefix) => pathname.startsWith(prefix))) return null;
 
   const phone = (settings?.primary_phone || "").replace(/[^0-9]/g, "");
-  const waUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent("Hello RES, I'd like to know more about your sustainability services.")}` : null;
+  const waUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent("Hello ClimateWallah, I'd like to know more about your sustainability services.")}` : null;
 
   return (
     <div className="fixed z-[60] bottom-5 right-5 flex flex-col items-end gap-3">

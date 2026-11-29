@@ -974,6 +974,8 @@ app.include_router(energy_router)
 app.include_router(api)
 from portal import portal as portal_router
 app.include_router(portal_router)
+from workspace import router as workspace_router
+app.include_router(workspace_router)
 app.include_router(files_router)
 from app.api.ghg import router as ghg_router
 app.include_router(ghg_router)

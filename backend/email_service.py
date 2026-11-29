@@ -165,7 +165,7 @@ def branded_email(body: str) -> str:
     # Existing transactional templates are trusted HTML generated server-side.
     # Strip document wrappers where older templates already include them.
     import re
-    match=re.search(r'<body\\b[^>]*>([\\s\\S]*?)</body\\s*>',body,re.I)
+    match=re.search(r'<body\b[^>]*>([\s\S]*?)</body\s*>',body,re.I)
     if match: body=match.group(1)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
     <body style="margin:0;padding:0;background:#f1f5f7;font-family:Arial,Helvetica,sans-serif;color:#243447">
@@ -184,6 +184,10 @@ def send_email_sync(
     html_body: str,
     attachments: list[dict] | None = None,
 ) -> None:
+    from demo_guard import is_demo_email
+    if is_demo_email(to_email):
+        logger.info("Demonstration email suppressed.")
+        return
     if SMTP_USE_TLS and SMTP_USE_SSL:
         raise RuntimeError(
             "SMTP_USE_TLS and SMTP_USE_SSL cannot both be true."
@@ -247,6 +251,14 @@ async def send_email(
     html_body: str,
     attachments: list[dict] | None = None,
 ) -> bool:
+    from demo_guard import suppress_demo_email
+    try:
+        if await suppress_demo_email(to_email):
+            logger.info("Demonstration email suppressed.")
+            return False
+    except Exception:
+        logger.error("Email recipient policy could not be checked; delivery postponed.")
+        return False
     missing = missing_email_settings()
 
     if missing:

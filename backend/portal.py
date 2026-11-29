@@ -33,6 +33,7 @@ from app.services.pricing_service import area_in_sqft, billing_settings
 from app.services.account_ids import next_public_id
 from app.services.audit_service import record_audit
 from marketplace import _subscription_state, reviewer_is_eligible
+from demo_guard import demo_tags, is_demo_principal, demo_review_waiver, require_same_demo_scope, block_demo_external
 from email_service import send_otp_email, send_email
 from seed import now_iso
 
@@ -68,9 +69,10 @@ def _now():
 async def _portal_notify(user_id: str | None, key: str, title: str, message: str, level: str = "info") -> None:
     if not user_id:
         return
+    notification_owner = await db.users.find_one({"id": user_id}, {"is_demo": 1, "demo_batch_id": 1})
     await db.notifications.update_one(
         {"user_id": user_id, "key": key},
-        {"$setOnInsert": {"id": str(uuid.uuid4()), "user_id": user_id, "key": key, "title": title, "message": message, "level": level, "read": False, "created_at": now_iso()}},
+        {"$setOnInsert": {**demo_tags(notification_owner), "id": str(uuid.uuid4()), "user_id": user_id, "key": key, "title": title, "message": message, "level": level, "read": False, "created_at": now_iso()}},
         upsert=True,
     )
 
@@ -276,6 +278,7 @@ def _public_user(u: dict) -> dict:
     result = {
         "id": u["id"], "public_id": u.get("public_id"), "name": u.get("name"), "email": u["email"],
         "role": u.get("role"), "phone": u.get("phone"), "organization": u.get("organization"),
+        "is_demo": bool(u.get("is_demo")),
     }
     if u.get("role") == "auditor":
         result["auditor_status"] = u.get("auditor_status", "pending")
@@ -585,6 +588,7 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
         raise HTTPException(status_code=400, detail="A valid target certification or built-up area is required.")
     tpl = await published_template(certification_type, data.project_type, occ)
     project = {
+        **demo_tags(user),
         "id": str(uuid.uuid4()),
         "client_id": user["id"],
         "name": data.name.strip(),
@@ -612,6 +616,8 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
         "updated_at": now_iso(),
         "timeline": [{"event": "Project Created", "from": None, "to": "draft", "actor": user.get("name") or "Client", "at": now_iso()}],
     }
+    if is_demo_principal(user):
+        project["review_payment"] = {"status": "demo_waived", "provider": "demonstration", "amount_paise": 0}
     await db.certification_projects.insert_one(project)
     return _project_summary(project)
 
@@ -763,7 +769,7 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
     return {"saved": True, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
 
 
-async def _save_upload(project_id: str, up: UploadFile, content: bytes) -> dict:
+async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_scope: dict | None = None) -> dict:
     ext = os.path.splitext(up.filename or "")[1].lower()
     if ext not in ALLOWED_UPLOAD_EXT:
         raise HTTPException(status_code=400, detail=f"File type {ext or '?'} not allowed.")
@@ -773,8 +779,9 @@ async def _save_upload(project_id: str, up: UploadFile, content: bytes) -> dict:
     fname = f"{fid}{ext}"
     content_type = storage.safe_content_type(fname, up.content_type)
     await storage.save_bytes(f"evidence/{project_id}/{fname}", content,
-                             content_type, original_name=up.filename)
+                             content_type, original_name=up.filename, metadata={"project_id": project_id, **demo_tags(demo_scope)})
     return {
+        **demo_tags(demo_scope),
         "id": fid, "filename": fname, "original_name": up.filename,
         "url": f"/api/uploads/evidence/{project_id}/{fname}",
         "size": len(content), "content_type": content_type,
@@ -789,7 +796,7 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(status_code=409, detail="Files can only be uploaded while the project is editable.")
     content = await file.read()
-    rec = await _save_upload(project_id, file, content)
+    rec = await _save_upload(project_id, file, content, p)
     rec["scope"] = scope
     if scope == "evidence" and criterion_id:
         rec["criterion_id"] = criterion_id
@@ -873,7 +880,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     score = score_project(p)
     if not score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="All mandatory criteria must be marked as met before submitting.")
-    if (p.get("review_payment") or {}).get("status") != "paid":
+    demo_waiver = demo_review_waiver(user, p)
+    if (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
         raise HTTPException(
             status_code=402,
             detail="Complete and verify the review fee payment before submitting this project.",
@@ -1322,6 +1330,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
     if not reviewer:
         raise HTTPException(status_code=404, detail="Reviewer not found")
+    require_same_demo_scope(project, reviewer)
     if not reviewer.get("active", True):
         raise HTTPException(status_code=409, detail="Reviewer account is inactive.")
     eligible, reason = await reviewer_is_eligible(reviewer)
@@ -1352,6 +1361,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
          "$push": {"assignment_history": hist}},
     )
     await db.review_assignments.insert_one({
+        **demo_tags(project),
         "id": hist["id"], "project_id": data.project_id, "reviewer_id": data.reviewer_id,
         "assigned_by": user["id"], "assigned_at": now_iso(),
     })
@@ -1466,6 +1476,7 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     p = await db.certification_projects.find_one({"id": project_id}, {"_id": 0})
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
+    block_demo_external(p, "Final certification and financial completion")
     if p.get("under_configuration"):
         raise HTTPException(status_code=409, detail="This project type has no configured checklist.")
     final_resp = data.final or {}

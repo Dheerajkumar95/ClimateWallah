@@ -1,4 +1,12 @@
-# ClimateWallah Enterprise — staging foundation (0.1)
+# ClimateWallah Enterprise releases
+
+Current release: [0.4 — enterprise workspaces](RELEASE_0.4.md).
+See [presentation accounts and cleanup](DEMO_DATA.md) for the optional nine-account dataset.
+See [validation results](VALIDATION_0.4.md) for the current build evidence.
+
+The material below records the original 0.1 staging foundation and its historical test limitations. It does not describe the current release status.
+
+## Historical 0.1 staging notes
 
 This is a modified copy of the supplied `ClimateWallah-main.zip`, not a deployment or a GitHub commit. Existing routes, existing payment workflows and database collections were retained; new energy routes are additive. No production data was accessed. No customer sample bill is bundled. The provided Excel template is bundled unchanged.
 
