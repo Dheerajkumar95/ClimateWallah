@@ -50,25 +50,25 @@ export function PortalLayout({ role }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] flex" data-testid="portal-shell">
+    <div className="cw-enterprise min-h-screen bg-[#F6F8FA] flex" data-testid="portal-shell">
       {/* Sidebar */}
       <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-[#172033] text-white border-r border-white/10 flex flex-col transition-transform ${open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex items-center justify-between px-5 h-[72px] border-b border-white/10">
           <Link to={role === "auditor" ? "/auditor" : role === "reviewer" ? "/reviewer/dashboard" : "/portal/dashboard"} className="flex items-center gap-2.5">
-            <span className="h-9 w-9 rounded-lg bg-[#27F580]/15 flex items-center justify-center"><Leaf className="h-5 w-5 text-[#27F580]" /></span>
+            <span className="h-9 w-9 rounded-lg bg-[#43C89A]/15 flex items-center justify-center"><Leaf className="h-5 w-5 text-[#43C89A]" /></span>
             <div>
               <div className="font-semibold text-lg leading-none text-white">ClimateWallah</div>
               <div className="text-[11px] text-white/55 mt-0.5 capitalize">{role} workspace</div>
             </div>
           </Link>
-          <button className="lg:hidden text-white/70" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
+          <button aria-label="Close navigation" className="lg:hidden text-white/70" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
         </div>
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
           {NAV.map(({ to, label, Icon }) => (
             <NavLink
               key={to}
               to={to}
-              end={to.endsWith("/projects")}
+              end={true}
               onClick={() => setOpen(false)}
               data-testid={`portal-nav-${label.toLowerCase().replace(/\s+/g, "-")}`}
               className={({ isActive }) =>
@@ -82,10 +82,10 @@ export function PortalLayout({ role }) {
           ))}
         </nav>
         <div className="px-3 pb-4">
-          <Link to={role === "auditor" ? "/auditor" : role === "reviewer" ? "/reviewer/account" : "/portal/dashboard"} onClick={() => setOpen(false)} className="block rounded-lg bg-white/5 border border-white/10 p-3 mb-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#27F580]">
+          <Link to={role === "auditor" ? "/auditor" : role === "reviewer" ? "/reviewer/account" : "/portal/dashboard"} onClick={() => setOpen(false)} className="block rounded-lg bg-white/5 border border-white/10 p-3 mb-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43C89A]">
             <div className="text-sm font-medium text-white truncate">{user?.name}</div>
             <div className="text-xs text-white/50 truncate">{user?.public_id ? `${user.public_id} · ` : ""}{user?.email}</div>
-            {role === "reviewer" && <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${user?.reviewer_status === "approved" ? "bg-[#27F580] text-[#172033]" : user?.reviewer_status === "suspended" ? "bg-purple-300 text-[#172033]" : "bg-amber-400 text-[#172033]"}`}>{(user?.reviewer_status || "pending").replace(/_/g, " ")}</span>}
+            {role === "reviewer" && <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${user?.reviewer_status === "approved" ? "bg-[#43C89A] text-[#172033]" : user?.reviewer_status === "suspended" ? "bg-purple-300 text-[#172033]" : "bg-amber-400 text-[#172033]"}`}>{(user?.reviewer_status || "pending").replace(/_/g, " ")}</span>}
           </Link>
           <button
             onClick={doLogout}
@@ -102,7 +102,7 @@ export function PortalLayout({ role }) {
       {/* Main */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 h-[72px] bg-white/90 backdrop-blur border-b border-border flex items-center justify-between px-5">
-          <button className="lg:hidden text-charcoal/70" onClick={() => setOpen(true)}><Menu className="h-6 w-6" /></button>
+          <button aria-label="Open navigation" className="lg:hidden text-charcoal/70" onClick={() => setOpen(true)}><Menu className="h-6 w-6" /></button>
           <div className="hidden lg:flex items-center gap-2 text-xs text-charcoal/60">
             <ShieldCheck className="h-4 w-4 text-natural-green" />
             {role === "auditor" ? "Energy assessment workspace — professional verification required." : "RES Internal / Preliminary Assessment — not an official IGBC certification."}
@@ -127,7 +127,7 @@ export function PortalLayout({ role }) {
             <Link to="/" className="text-sm text-deep-forest-green hover:underline">← Back to website</Link>
           </div>
         </header>
-        <main className="flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="cw-main flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>
