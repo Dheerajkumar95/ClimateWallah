@@ -7,11 +7,11 @@ import pytest
 def test_energy_workflow():
     assert os.environ.get('DB_NAME','').startswith('cw_ci_'), 'Refusing to test a non-CI database'
     import httpx
-    from server import app
-    from database import db,create_indexes
-    from auth import hash_password
-    from reportlab.pdfgen import canvas
     async def check():
+        from server import app
+        from database import db,create_indexes
+        from auth import hash_password
+        from reportlab.pdfgen import canvas
         await create_indexes()
         suffix=uuid.uuid4().hex[:12]; password='CiTestOnly12!'
         ids={role:uuid.uuid4().hex for role in ('admin','client','auditor','other')}
