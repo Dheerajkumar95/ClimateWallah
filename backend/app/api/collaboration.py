@@ -34,7 +34,7 @@ def access(project, user):
 async def room(pid, user, *, access_only=False):
     projection={"_id":0}
     if access_only:
-        projection.update(client_id=1,reviewer_id=1,members=1,status=1)
+        projection.update(client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if not role:
@@ -154,15 +154,16 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
 
 
 @router.get("/{pid}")
-async def details(pid:str,user=Depends(read)):
-    p,role=await room(pid,user)
-    sections=project_view_template(p).get("categories",[])
+async def details(pid:str,user=Depends(read),view:Literal["summary","checklist","activity","full"]="full"):
+    lite=view=="summary"
+    p,role=await room(pid,user,access_only=lite)
+    sections=project_view_template(p).get("categories",[]) if view in ("checklist","full") else []
     events=[h for h in p.get("room_history",[]) if "criterion" not in h and
             (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
     return {"stage":p.get("evidence_stage"),"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
         "editable":bool(edit_allowed(p,role)), "members":p.get("members",[]) if role=="owner" else [],
-        "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")),
-        "responses":p.get("responses",{}),"evidence":p.get("evidence",{}),
+        "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")) if view in ("activity","full") else [],
+        "responses":p.get("responses",{}) if sections else {},"evidence":p.get("evidence",{}) if sections else {},
         "sections":[c for c in sections if c["order"]<=p.get("current_category_index",0)]}
 
 
@@ -562,3 +563,15 @@ async def screen_document(pid:str,fid:str,data:ScreeningConsent,user=Depends(cur
     except Exception:
         raise HTTPException(503,"AI review unavailable. Ask your reviewer to check the file manually.") from None
     return report
+
+
+@router.get("/{pid}/agenda")
+async def agenda(pid:str,closed:bool=False,offset:int=0,user=Depends(read)):
+    await room(pid,user,access_only=True)
+    query={"project":pid,"kind":{"$in":["Action","Inspection","Meeting"]},
+           "done":True if closed else {"$ne":True}}
+    if offset<0:
+        raise HTTPException(422,"Invalid page.")
+    fields={"_id":0,"key":0,"delivered":0,"seen":0,"updates":0}
+    rows=await db.room_messages.find(query,fields).sort([("due",1),("id",1)]).skip(offset).to_list(26)
+    return {"items":rows[:25],"more":len(rows)>25}

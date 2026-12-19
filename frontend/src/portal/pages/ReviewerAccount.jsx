@@ -44,12 +44,15 @@ export default function ReviewerAccount() {
         gstin: data.payout_profile?.gstin || "",
         gst_registered: !!data.payout_profile?.gst_registered,
       }));
+      setQuote(null);setPaymentMethods(null);
       if (data.profile?.reviewer_status === "approved" && data.profile?.requires_subscription) {
+        try {
         const [response, methodsResponse] = await Promise.all([api.get("/reviewer/plan-quote"), api.get("/payments/methods")]);
         setQuote(response.data);
         const methods = methodsResponse.data || {};
         setPaymentMethods(methods);
         setPaymentMethod(methods.razorpay_enabled ? "razorpay" : "qr");
+        } catch { toast.error("Payment options unavailable. Refresh to retry."); }
       }
     } catch (error) {
       toast.error(apiError(error.response?.data?.detail));
@@ -179,7 +182,7 @@ export default function ReviewerAccount() {
           {!approved && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Plan purchase becomes available after admin approval.</div>}
           {!profile.complimentary && quote && <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><PriceRow label={`Plan (${quote.plan_days} days)`} value={money(quote.subtotal_paise)} /><PriceRow label={`GST (${quote.gst_rate}%)`} value={money(quote.gst_paise)} /><PriceRow label="Total payable" value={money(quote.total_paise)} strong /></div>}
           {approved && profile?.requires_subscription && paymentMethods && <div className="mt-4"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">Payment method</div><div className="grid grid-cols-2 gap-2">{paymentMethods.razorpay_enabled && <button type="button" onClick={() => setPaymentMethod("razorpay")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "razorpay" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>Razorpay</button>}{paymentMethods.qr_enabled && <button type="button" onClick={() => setPaymentMethod("qr")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "qr" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>QR / UPI</button>}</div></div>}
-          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
+          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!(paymentMethods?.razorpay_enabled||paymentMethods?.qr_enabled)} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
         </section>
 
         {auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">

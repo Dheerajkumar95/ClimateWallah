@@ -92,9 +92,22 @@ export default function EnergyWorkspace({role}) {
   }, [schemaRetry]);
   useEffect(() => {
     if (audit?.report?.status !== 'generating') return undefined;
-    const timer = setInterval(() => refresh().catch(() => {}), 6000);
-    return () => clearInterval(timer);
-  }, [audit?.report?.status, refresh]);
+    let timer,active=true;
+    const controller=new AbortController();
+    async function check(){
+      try{
+        if(document.hidden)return;
+        const {data}=await api.get("/energy/audits/"+view.audit+"/generation-status",{signal:controller.signal});
+        if(active&&data.status!=="generating")await refresh();
+      }catch(e){
+        if(active&&[401,403,404].includes(e.response?.status)){
+          setAudit(null);setError(errorMessage(e));active=false;
+        }
+      }finally{if(active)timer=setTimeout(check,6000);}
+    }
+    timer=setTimeout(check,6000);
+    return ()=>{active=false;clearTimeout(timer);controller.abort();};
+  }, [audit?.report?.status, view.audit, refresh]);
 
   function navigate(next) {
     if (busyRef.current) return;

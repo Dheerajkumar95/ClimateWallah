@@ -68,8 +68,16 @@ export default function Room({pid,expanded=false}){
   const [kind,choose]=useState("Message");
   const [file,name]=useState("");
   const list=useRef(null);
-  const refresh=useCallback(()=>api.get(base).then(r=>{set(r.data);report("");}).catch(e=>{report(apiError(e.response?.data?.detail));set(null);}),[base]);
-  useEffect(()=>{if(open)refresh();},[open,refresh]);
+  const view=tab==="Checklist"?"checklist":tab==="Activity"?"activity":"summary";
+  const sequence=useRef(0);
+  const refresh=useCallback(async()=>{
+    const token=++sequence.current;
+    try{
+      const r=await api.get(base,{params:{view}});
+      if(token===sequence.current){set({...r.data,view});report("");}
+    }catch(e){if(token===sequence.current){report(apiError(e.response?.data?.detail));set(null);}}
+  },[base,view]);
+  useEffect(()=>{if(open)refresh();return()=>{sequence.current+=1;};},[open,refresh]);
   const me=data?.me;
   const [more,setMore]=useState(false);
   const [older,loadingOlder]=useState(false);
@@ -151,14 +159,14 @@ export default function Room({pid,expanded=false}){
     try{await fn();if(form){form.reset();name("");}if(refreshDetails)await refresh();}
     catch(e){failed(e);}finally{lock(false);}
   }
-  const tabs=["Discussion","Checklist","Readiness","Activity"];
+  const tabs=["Discussion","Checklist","Readiness","Agenda","Activity"];
   if(["owner","admin","reviewer"].includes(data?.role))tabs.push("Building passport");
   if(data?.role==="owner")tabs.push("Access");
   return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
     <summary><MessagesSquare size={19}/> {expanded&&data?data.name:"Project collaboration"} <span>⌄</span></summary>
     {error&&<p role="alert">{error}</p>}
     {open&&data&&<>
-      <div className="cr-line">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{select(t);refresh();}}>{t}</button>)}</div>
+      <div className="cr-line">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</div>
       {tab==="Access"&&<>
         <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow assigned reviewer to edit checklist responses during review</label>
         <form className="cr-line" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;run(()=>api.post(base+"/invite",Object.fromEntries(new FormData(f))),f);}}>
@@ -170,9 +178,11 @@ export default function Room({pid,expanded=false}){
           <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
       </>}
       {tab==="Building passport"&&<Passport base={base}/>}
-      {tab==="Checklist"&&<Contribution data={data} base={base} refresh={refresh}/>}
+      {view!==data.view&&<p role="status">Updating…</p>}
+      {tab==="Agenda"&&<Agenda base={base} data={data}/>}
+      {tab==="Checklist"&&data.view===view&&<Contribution data={data} base={base} refresh={refresh}/>}
       {tab==="Readiness"&&<Readiness base={base} data={data} refresh={refresh}/> }
-      {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
+      {tab==="Activity"&&data.view===view&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
         {(h.before||h.after)&&<details><summary>View changes</summary><pre className="whitespace-pre-wrap">Before {JSON.stringify(h.before??null,null,2)}<br/>After {JSON.stringify(h.after??null,null,2)}</pre></details>}</li>)}</ol>}
       {tab==="Discussion"&&<>
         {offline&&<p role="status">Connection interrupted. Retrying…</p>}
@@ -212,4 +222,52 @@ export default function Room({pid,expanded=false}){
       </>}
     </>}
   </details>;
+}
+
+
+function Agenda({base,data}){
+  const [closed,toggle]=useState(false);
+  const [offset,page]=useState(0);
+  const [result,set]=useState(null);
+  const [busy,lock]=useState(false);
+  const [revision,reload]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();
+    set(null);
+    api.get(base+"/agenda",{params:{closed,offset},signal:c.signal}).then(r=>set(r.data))
+      .catch(e=>{if(!c.signal.aborted){failed(e);set(false);}});
+    return ()=>c.abort();
+  },[base,closed,offset,revision]);
+  async function resolve(m){
+    lock(true);
+    try{
+      await api.put(base+"/tasks/"+m.id+"?done="+!closed);
+      if(offset&&result.items.length===1)page(offset-25);
+      else reload(x=>x+1);
+    }catch(e){failed(e);}finally{lock(false);}
+  }
+  return <section>
+    <div className="cr-line">
+      <h3 className="mr-auto font-semibold">Meetings, inspections and actions</h3>
+      {[false,true].map(value=><button key={String(value)} aria-pressed={closed===value} onClick={()=>{toggle(value);page(0);}}>{value?"Completed":"Open"}</button>)}
+    </div>
+    {result===null?<p role="status">Loading agenda…</p>:!result?<button onClick={()=>reload(x=>x+1)}>Retry</button>:<>
+      {!result.items.length&&<p>No entries here. Schedule a meeting, inspection or action under Discussion.</p>}
+      {result.items.map(m=><article key={m.id} className="border-t py-3">
+        <div className="cr-line"><strong>{m.kind}</strong>
+          {m.due&&<time dateTime={m.due} className={!closed&&Date.parse(m.due)<Date.now()?"text-amber-800":""}>{new Date(m.due).toLocaleString()}</time>}
+          <span>{m.name}</span>
+          {!data.locked&&data.role!=="viewer"&&(data.role!=="editor"||m.sender===data.me)&&
+            <button disabled={busy} className="ml-auto" onClick={()=>resolve(m)}>{closed?"Reopen":"Mark complete"}</button>}
+        </div>
+        <p>{m.body}</p>
+        {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
+        {m.last_update&&<small className="block">{m.last_update.kind} · {m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
+      </article>)}
+      <div className="cr-line">
+        {offset>0&&<button onClick={()=>page(offset-25)}>Previous</button>}
+        {result.more&&<button onClick={()=>page(offset+25)}>Next</button>}
+      </div>
+    </>}
+  </section>;
 }

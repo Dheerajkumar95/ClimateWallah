@@ -794,7 +794,8 @@ async def _reviewer_account(user: dict) -> dict:
     if full.get("role") == "auditor":
         full["reviewer_status"] = full.get("auditor_status")
         full["requires_subscription"] = full.get("requires_subscription",False)
-    if not paid(await billing_settings()):
+    policy=await billing_settings()
+    if not paid(policy):
         full["requires_subscription"] = False
         full["complimentary"] = True
     subscription = _subscription_state(full)
@@ -839,7 +840,7 @@ async def _reviewer_account(user: dict) -> dict:
     return {
         "portfolio":portfolio,
         "usage":len(usage.get("projects",[])),
-        "limit":(await billing_settings()).get(full["role"]+"_monthly_limit",0),
+        "limit":policy.get(full["role"]+"_monthly_limit",0),
         "profile": full,
         "documents": docs,
         "subscription": subscription,

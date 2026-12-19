@@ -50,6 +50,10 @@ def test_credit_review_flow(monkeypatch):
             assert sum(item["gain"] for item in report["options"]) == 98
             task = await room.send(project_id,"Check site","Inspection","",None,reviewer)
             assert (await room.resolve(project_id,task["id"],True,client))["done"]
+            assert not (await room.agenda(project_id,user=client))["items"]
+            assert (await room.agenda(project_id,closed=True,user=client))["items"][0]["id"]==task["id"]
+            summary=await room.details(project_id,client,"summary")
+            assert summary["role"]=="owner" and not summary["responses"] and not summary["sections"]
             msg = await room.send(project_id,"Check plan","Message","",None,reviewer)
             with pytest.raises(HTTPException) as denied:
                 await room.messages(project_id,user={"id":"other","role":"client"})

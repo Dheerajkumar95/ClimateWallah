@@ -24,11 +24,11 @@ bucket=AsyncIOMotorGridFSBucket(db,bucket_name='energy_files')
 def uid(): return str(uuid.uuid4())
 def now(): return datetime.now(timezone.utc).isoformat()
 def fail(msg,code=400): raise HTTPException(code,msg)
-async def access(id,u):
+async def access(id,u,projection=None):
     from .policy import audit_filter
     try: query=audit_filter(id,u)
     except PermissionError: fail('Audit access denied',403)
-    a=await db.energy_audits.find_one(query,{'_id':0})
+    a=await db.energy_audits.find_one(query,projection or {'_id':0})
     if not a: fail('Audit not found',404)
     return a
 async def log(id,u,event,**details):
@@ -82,7 +82,7 @@ async def detail(id:str,u=Depends(read)):
         b.setdefault('revision',0)
         if b.get('confirmed'): b['demand_verification']=verify_demand(b['data'],rules)
     from .workflow import enrich_detail
-    result=await enrich_detail(a)
+    result=await enrich_detail(a,rules)
     result.pop('analysis_generation',None)
     return result
 @router.get('/template')
