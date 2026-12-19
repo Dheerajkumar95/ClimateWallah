@@ -179,3 +179,19 @@ def test_session_csrf_recovery_and_enforcement():
                     await verify_csrf(write)
                 assert rejected.value.status_code == 403
     asyncio.run(exercise())
+
+
+def test_delegation_boundaries():
+    from app.services.access import enforce, root
+    from fastapi import Request
+    account = {"delegated":True, "login_id":"admin","permissions":{"energy":"view","billing":"manage"}}
+    assert not root(account)
+    def check(path, method):
+        enforce(Request({"type":"http","path":path,"method":method,"headers":[],"query_string":b""}), account)
+    check("/api/energy/audits","GET")
+    check("/api/admin/portal/payment-settings","PUT")
+    for path, method in [("/api/energy/audits","POST"), ("/api/access/admins","GET"),
+                         ("/api/admin/portal/assign","POST"),("/api/admin/settings","PUT")]:
+        with pytest.raises(HTTPException) as exc:
+            check(path,method)
+        assert exc.value.status_code == 403

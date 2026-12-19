@@ -88,6 +88,8 @@ async def get_current_admin(request: Request) -> dict:
         admin = await db.admins.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
         if not admin or not admin.get("active", True):
             raise HTTPException(status_code=401, detail="Not authenticated")
+        from app.services.access import enforce
+        enforce(request, admin)
         return admin
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Session expired")

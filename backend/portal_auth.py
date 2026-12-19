@@ -32,6 +32,8 @@ async def get_current_user(request: Request) -> dict:
             if not doc or not doc.get("active", True):
                 raise HTTPException(status_code=401, detail="Not authenticated")
             doc["role"] = "admin"
+            from app.services.access import enforce
+            enforce(request, doc)
             return doc
         doc = await db.users.find_one({"id": sub}, {"_id": 0, "password_hash": 0})
         if not doc or not doc.get("active", True) or doc.get("role") != role:

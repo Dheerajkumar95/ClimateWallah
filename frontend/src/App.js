@@ -89,6 +89,7 @@ import PortalClients from "@/admin/pages/certification/PortalClients";
 import PortalReviewers from "@/admin/pages/certification/PortalReviewers";
 import WorkspaceSwitcher from "@/admin/pages/WorkspaceSwitcher";
 import CertDashboard from "@/admin/pages/CertDashboard";
+import Access from "@/admin/pages/Access";
 import ChecklistBuilder from "@/admin/pages/ChecklistBuilder";
 import CertificationTypes from "@/admin/pages/CertificationTypes";
 import ReviewerApplications from "@/admin/pages/ReviewerApplications";
@@ -145,6 +146,7 @@ function App() {
                 }
               >
                 <Route index element={<WorkspaceSwitcher />} />
+                <Route path="certification/access" element={<Access />} />
                 <Route path="dashboard" element={<Dashboard />} />
                 <Route path="homepage" element={<Homepage />} />
                 <Route path="about" element={<AboutAdmin />} />

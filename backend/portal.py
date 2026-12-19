@@ -12,6 +12,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter,BackgroundTasks, HTTPException, Depends, Request, Response, UploadFile, File, Form
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.services.access import admin_view
 from database import db
 from app.services import storage
 from auth import (
@@ -528,7 +529,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
     if admin and admin.get("active", True) and verify_password(data.password, admin["password_hash"]):
         await clear_attempts(key)
         _issue_session(response, admin["id"], "admin")
-        return {"id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
+        return {**admin_view(admin), "id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
     # Client / reviewer by email or generated CLI-/REV- ID.
     user = await db.users.find_one({"$or": [
         {"email": ident},
@@ -561,7 +562,7 @@ async def session_csrf(request: Request, response: Response, user: dict = Depend
 @portal.get("/auth/me")
 async def portal_me(user: dict = Depends(get_current_user)):
     if user.get("role") == "admin":
-        return {"id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
+        return {**admin_view(user), "id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
     return _public_user(user)
 
 

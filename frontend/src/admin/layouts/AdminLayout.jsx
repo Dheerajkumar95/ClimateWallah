@@ -68,7 +68,10 @@ export function AdminLayout() {
     try { return sessionStorage.getItem("cw-admin-workspace") || "software"; } catch (_) { return "software"; }
   });
   const workspace = neutralPage ? lastWorkspace : softwarePage ? "software" : "website";
-  const NAV = workspace === "software" ? SOFTWARE_NAV : WEBSITE_NAV;
+  const modules = {energy:"energy",projects:"certification",clients:"people",reviewers:"people",
+    "reviewer-applications":"people",types:"checklists",checklists:"checklists",billing:"billing",audit:"audit"};
+  const NAV = user?.delegated ? SOFTWARE_NAV.filter(n=>user.permissions?.[modules[n.to.split("/").pop()]]) :
+    workspace === "software" ? [...SOFTWARE_NAV,...(user?.super_admin?[{to:"/admin/certification/access",label:"Administrator access",Icon:UserCog}]:[])] : WEBSITE_NAV;
   const current = [...NAV].reverse().find((n) => n.end ? location.pathname === n.to : location.pathname.startsWith(n.to));
   const title = location.pathname === "/admin/profile" ? "My profile" : current?.label || "Administration";
   useEffect(() => {
@@ -99,7 +102,7 @@ export function AdminLayout() {
         <button className="cw-sidebar-close" aria-label="Close navigation" onClick={() => setOpen(false)}><X size={20} /></button>
       </div>
       <div className="cw-workspace-toggle" role="group" aria-label="Administration workspace">
-        <Link to="/admin/dashboard" className={workspace === "website" ? "is-active" : ""} aria-current={workspace === "website" ? "true" : undefined} data-testid="workspace-website"><Globe size={16} />Website</Link>
+        {!user?.delegated && <Link to="/admin/dashboard" className={workspace === "website" ? "is-active" : ""} aria-current={workspace === "website" ? "true" : undefined} data-testid="workspace-website"><Globe size={16} />Website</Link>}
         <Link to="/admin" className={workspace === "software" ? "is-active" : ""} aria-current={workspace === "software" ? "true" : undefined} data-testid="workspace-software"><PanelsTopLeft size={16} />Software</Link>
       </div>
       <nav className="cw-sidebar-nav">
@@ -122,7 +125,8 @@ export function AdminLayout() {
         <div className="cw-breadcrumb"><span>{workspace === "software" ? "Enterprise software" : "Website management"}</span><ChevronRight size={14} /><strong>{title}</strong></div>
         <WorkspaceActions role="admin" />
       </header>
-      <main className="cw-main cw-shell-main"><Outlet /></main>
+      <main className="cw-main cw-shell-main">{user?.delegated && !neutralPage && !current ? <div className="p-6"><h1 className="text-2xl font-semibold">Assigned workspaces</h1>
+        {NAV.length ? NAV.map(n=><Link key={n.to} to={n.to} className="mt-3 block rounded-xl border bg-white p-4">{n.label} →</Link>) : <p>Ask the Super Admin for module access.</p>}</div> : <Outlet />}</main>
       <footer className="cw-shell-footer"><span>© {new Date().getFullYear()} ClimateWallah</span><span>Building a more efficient tomorrow.</span></footer>
     </div>
   </div>;
