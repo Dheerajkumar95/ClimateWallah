@@ -75,3 +75,17 @@ class PortableCopyTests(unittest.IsolatedAsyncioTestCase):
         loader.return_value = None
         with self.assertRaises(ValueError):
             await build_package(project, template, loader)
+
+
+class StageTests(unittest.TestCase):
+    def test_stage_rules(self):
+        from app.services.gnb_v4 import missing_evidence
+        row = dict(id="a",code="A",mandatory=True,evidence_required=True,
+                   documents={"Certification":["! Plan","? Receipt"]})
+        tpl = {"categories":[{"criteria":[row]}]}
+        p = dict(evidence_stage="Certification",evidence={"a":[{"stage":"Precertification"}]})
+        self.assertTrue(missing_evidence(p,tpl))
+        p["evidence"]["a"].append({"stage":"Certification","document":"! Plan"})
+        self.assertEqual(missing_evidence(p,tpl),["A · Receipt"])
+        p.update(responses={"a":{"exceptions":{"? Receipt":"Not installed"}}})
+        self.assertEqual(missing_evidence(p,tpl),[])

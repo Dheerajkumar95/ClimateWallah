@@ -450,6 +450,7 @@ function GuideEditor({ item, onChange }) {
         <a className="underline" href={API+"/checklist-guides/"+item.guide_id} target="_blank" rel="noopener noreferrer">View PDF ↗</a>
         <button type="button" className="ml-4" onClick={() => onChange(item.id,{guide_id:""})}>Detach</button>
       </div>}
+      <p>Start a document line with ! followed by a space to require it, or ? and a space to allow a written exemption. Unmarked lines are guidance.</p>
       {["Precertification","Certification"].map(stage =>
         <label key={stage}>{stage} documents · one per line
           <textarea rows={3} className="mt-1 block w-full rounded-lg border p-2"

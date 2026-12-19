@@ -1,3 +1,4 @@
+import Worksheet from "./Worksheet";
 import React, {
   useCallback,
   useEffect,
@@ -609,6 +610,7 @@ export default function AssessmentSection() {
                           </li>)}</ol>
                       </details>}
                       {item.description && <p className="mb-3 text-sm">{item.description}</p>}
+                      <Worksheet item={item} response={response} patch={patch} tenant={data.summary.occupancy_type==="tenant"} disabled={!editable||busy}/>
                       {item.mandatory ? (
                         <label className="flex items-center gap-3 text-sm">
                           <input type="checkbox" className="w-4 h-4 accent-[#226345]" disabled={!editable || busy}
@@ -633,7 +635,7 @@ export default function AssessmentSection() {
                         value={response.notes ?? ""} onChange={e => patch({notes:e.target.value})}/>
                       <details className="cw-evidence">
                         <summary>Supporting evidence ({files.length})</summary>
-                        <div><EvidenceUploader projectId={id} criterionId={item.id} documents={item.documents} files={files}
+                        <div><EvidenceUploader projectId={id} criterionId={item.id} documents={item.documents} initialStage={data.evidence_stage} response={response} patch={patch} files={files}
                           editable={editable && !busy} onChange={updated => setEvidence(current => ({...current, [item.id]: updated}))}/></div>
                       </details>
                     </div>

@@ -29,7 +29,7 @@ from rating_template import (
     score_project,
     score_project_responses,
 )
-from app.services.gnb_v4 import validate_claim, checked_scores, review_result
+from app.services.gnb_v4 import missing_evidence, validate_claim, checked_scores, review_result
 from app.services.certification_service import normalise_code, published_template
 from app.services.pricing_service import area_in_sqft, billing_settings
 from app.services.account_ids import next_public_id
@@ -622,6 +622,8 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
         "location": data.location,
         "privacy": data.privacy,
         "settings": data.settings,
+        "evidence_stage": ("Certification" if data.settings.get("stage") == "Certification" else "Precertification")
+        if certification_type=="IGBC" and any(r["id"].startswith("gnb4-") for c in tpl.get("categories", []) for r in c["criteria"]) else None,
         "team": data.team,
         "media": [],
         "evidence": {},
@@ -763,6 +765,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
         "score": score,
         "sections": _section_states(p, tpl),
         "team": p.get("team", []), "media": p.get("media", []),
+        "missing_evidence": missing_evidence(p,tpl), "evidence_stage": p.get("evidence_stage"),
         "timeline": p.get("timeline", []),
         "reviewer_comment": p.get("reviewer_comment") if p.get("status") == "changes_requested" else None,
         "official_record": p.get("official_record"),
@@ -803,6 +806,7 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
         "editable": p.get("status") in ("draft", "changes_requested"),
         "score": score_project(p),
         "sections": _section_states(p, tpl),
+        "evidence_stage": p.get("evidence_stage"),
         "summary": {"name": p["name"], "project_type": p["project_type"], "status": p.get("status"), "occupancy_type": p.get("occupancy_type", "owner")},
     }
 
@@ -899,7 +903,7 @@ async def _discard_attachment(project_id, record):
 
 @portal.post("/client/projects/{project_id}/files")
 async def upload_client_file(project_id: str, file: UploadFile = File(...), scope: str = Form("evidence"),
-                             criterion_id: str = Form(None), replace_id: str = Form(None), stage: str = Form(None),
+                             criterion_id: str = Form(None), replace_id: str = Form(None), stage: str = Form(None), document: str = Form(""),
                              user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
@@ -909,6 +913,10 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
     if stage and stage not in ("Precertification", "Certification"):
         raise HTTPException(422, "Unknown document stage.")
     path, records = _attachment_field(p, criterion_id)
+    if criterion_id and document:
+        row = next(r for c in project_view_template(p)["categories"] for r in c["criteria"] if r["id"]==criterion_id)
+        if document not in (row.get("documents") or {}).get(stage,[]):
+            raise HTTPException(422,"Unknown evidence label.")
     previous = next((f for f in records if f["id"] == replace_id), None)
     if replace_id and not previous:
         raise HTTPException(409, "Attachment changed. Refresh to continue.")
@@ -919,6 +927,7 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
     rec["scope"] = scope
     if criterion_id:
         rec["criterion_id"] = criterion_id
+        rec["document"] = previous.get("document") if previous else document
         rec["stage"] = previous.get("stage") if previous and previous.get("stage") else stage
     query = {"id": project_id, "status": p["status"]}
     update = {"$set": {"updated_at": now_iso()}}
@@ -1036,6 +1045,9 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     score = score_project(p)
     if not score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="All mandatory criteria must be marked as met before submitting.")
+    missing = missing_evidence(p,project_view_template(p))
+    if missing:
+        raise HTTPException(422, f"Missing {p['evidence_stage']} evidence: " + ", ".join(missing))
     demo_waiver = demo_review_waiver(user, p)
     if (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
         raise HTTPException(

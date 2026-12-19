@@ -17,6 +17,8 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo import ReturnDocument
 
 from app.services import storage
+from app.services.gnb_v4 import missing_evidence
+from rating_template import project_view_template
 from app.services.certification_service import (
     DEFAULT_THRESHOLDS,
     normalise_code,
@@ -1021,6 +1023,8 @@ async def client_payment_order(project_id: str, data: PaymentOrderInput, user: d
         raise HTTPException(404, "Project not found")
     if project.get("status") not in {"draft", "changes_requested"}:
         raise HTTPException(409, "This project is not ready for a new payment.")
+    if missing_evidence(project,project_view_template(project)):
+        raise HTTPException(409, "Complete evidence requirements before paying.")
     return await _make_payment_order("client_review_fee", user["id"], await project_review_quote(project), project_id, data.method)
 
 

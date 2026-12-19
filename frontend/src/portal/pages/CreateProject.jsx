@@ -28,7 +28,7 @@ export default function CreateProject() {
     },
     location: { address1: "", address2: "", city: "", state: "", country: "India", pincode: "", geo: null },
     privacy: { confidential: false, owner_developer: "", organization: "", architect: "", main_contact: "" },
-    settings: { target_rating: "Gold" },
+    settings: { stage:"Precertification", target_rating: "Gold" },
     team: [],
   });
 
@@ -111,6 +111,7 @@ export default function CreateProject() {
       <Card className="space-y-5">
         {step === 0 && (
           <>
+            {certification.code==="IGBC"&&<label>Submission stage<select className={inpCls} value={form.settings.stage} onChange={e=>set("settings.stage",e.target.value)}><option>Precertification</option><option>Certification</option></select></label>}
             <div>
               <label className="block text-sm font-medium text-charcoal/80 mb-1.5">Project name *</label>
               <input className={inpCls} value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Green HQ Tower" data-testid="cp-name" />

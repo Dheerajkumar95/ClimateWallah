@@ -64,7 +64,15 @@ def validate_claim(criterion, response):
         raise ValueError("Claim whole points for this checklist.")
     if not isinstance(response.get("notes", ""), str):
         raise ValueError("Invalid notes.")
-    return {k: response[k] for k in ("met", "claimed_points", "notes") if k in response}
+    values = response.get("inputs", [])
+    exclusions = response.get("exceptions", {})
+    if not isinstance(values, list) or len(values) > 20 or any(
+            v is not None and type(v) is not bool and (not isinstance(v,str) or len(v)>40) for v in values):
+        raise ValueError("Invalid worksheet values.")
+    if not isinstance(exclusions, dict) or len(exclusions)>100 or any(
+            k.startswith("$") or not isinstance(v,str) or len(v)>500 for k,v in exclusions.items()):
+        raise ValueError("Invalid applicability notes.")
+    return {k: response[k] for k in ("met", "claimed_points", "notes", "inputs", "exceptions") if k in response}
 
 
 def checked_scores(template, values, field):
@@ -104,3 +112,27 @@ def review_result(criterion, claim, recommendation):
         else:
             status = "Accepted"
     return {"status": status, **recommendation}
+
+
+def missing_evidence(project, template):
+    stage = project.get("evidence_stage")
+    if not stage:
+        return []
+    missing = []
+    for section in template.get("categories", []):
+        for row in section["criteria"]:
+            key = row["id"]
+            response = (project.get("responses") or {}).get(key) or {}
+            if not row.get("evidence_required") or not (row["mandatory"] or response.get("claimed_points")):
+                continue
+            files = [f for f in (project.get("evidence") or {}).get(key, [])
+                     if f.get("stage") == stage and f.get("status") != "rejected"]
+            labels = (row.get("documents") or {}).get(stage, [])
+            required = [label for label in labels if label.startswith("! ") or
+                        (label.startswith("? ") and not response.get("exceptions", {}).get(label,"").strip())]
+            if not files and (not labels or any(not label.startswith("? ") for label in labels)):
+                missing.append(row["code"])
+            else:
+                missing.extend(row["code"]+" · "+label[2:] for label in required if not any(
+                    f.get("document") == label for f in files))
+    return missing

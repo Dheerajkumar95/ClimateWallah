@@ -92,6 +92,7 @@ export default function ProjectOverview() {
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
       <Room key={id} pid={id}/>
       <ProjectTools key={project.id} data={d} />
+      {!!d.missing_evidence?.length && <details className="cw-room"><summary>{d.evidence_stage} · {d.missing_evidence.length} evidence gaps</summary><ul>{d.missing_evidence.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
 
       {d.review_payment?.status === "paid" && (
         <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700" data-testid="review-payment-status">
@@ -190,7 +191,7 @@ export default function ProjectOverview() {
                     {doneCount === 0 ? "Start assessment" : "Continue assessment"} <ArrowRight className="h-4 w-4" />
                   </button>
                   {allComplete && (
-                    <button onClick={prepareSubmit} disabled={submitting} data-testid="overview-submit-btn"
+                    <button onClick={prepareSubmit} disabled={submitting || !!d.missing_evidence?.length} data-testid="overview-submit-btn"
                       className="inline-flex items-center gap-2 rounded-lg bg-turquoise text-deep-forest-green px-5 py-2.5 text-sm font-semibold hover:brightness-95 transition-all">
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Submit for review
                     </button>

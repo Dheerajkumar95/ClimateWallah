@@ -53,11 +53,12 @@ export function EvidenceUploader({
   projectId,
   criterionId,
   files = [],
-  documents,
+  documents, initialStage, response, patch,
   editable = true,
   onChange,
 }) {
-  const [stage, setStage] = useState("Precertification");
+  const [stage, setStage] = useState(initialStage || "Precertification");
+  const [label,setLabel]=useState("");
   const stages = ["Precertification", "Certification"];
   const hasStages = stages.some(name => documents?.[name]?.length);
   const inputRef = useRef(null);
@@ -91,7 +92,8 @@ export function EvidenceUploader({
         form.append("file", file);
         form.append("scope", criterionId ? "evidence" : "media");
         if (criterionId) form.append("criterion_id", criterionId);
-        if (hasStages) form.append("stage", stage);
+        if (hasStages || initialStage) form.append("stage", stage);
+        if (label && !replaceId) form.append("document",label);
         if (replaceId) form.append("replace_id", replaceId);
         const {data} = await api.post(`/client/projects/${projectId}/files`, form);
         saved = replaceId ? saved.map(f => f.id === replaceId ? data : f) : [...saved, data];
@@ -141,14 +143,17 @@ export function EvidenceUploader({
         <div className="mb-3 rounded-lg bg-[#f5f8f6] p-3">
           <div className="flex flex-wrap gap-2">
             {stages.map(name => <button key={name} type="button" aria-pressed={stage===name}
-              disabled={busy || pending.length > 0} onClick={() => setStage(name)}
+              disabled={busy || pending.length > 0} onClick={() => {setStage(name);setLabel("");}}
               className={`rounded-lg border px-3 py-2 text-xs font-semibold ${stage===name ? "bg-[#20523e] text-white" : "bg-white"}`}>
               {name} ({files.filter(file => file.stage===name).length})</button>)}
           </div>
-          <p className="mt-3 text-xs font-medium">Suggested documents · check the guideline for applicability</p>
-          <ul className="mt-2 list-disc pl-5 text-sm">{(documents[stage] || []).map((title,i) => <li key={i}>{title}</li>)}</ul>
+          <p className="mt-3 text-xs font-medium">{initialStage ? "Submission stage · "+initialStage+" · Attach applicable evidence" : "Suggested documents"}</p>
+          <ul className="mt-2 list-disc pl-5 text-sm">{(documents[stage] || []).map((title,i) => <li key={i}>{title.startsWith("! ")?"Required · "+title.slice(2):title.startsWith("? ")?"Conditional · "+title.slice(2):title}
+            {title.startsWith("? ")&&patch&&<input disabled={!editable} className="block w-full rounded-lg border p-2" placeholder="If inapplicable, explain why" maxLength={500} value={response.exceptions?.[title]||""} onChange={e=>patch({exceptions:{...response.exceptions,[title]:e.target.value}})}/>}</li>)}</ul>
         </div>
       )}
+      {editable&&hasStages&&<select className="mb-2 w-full rounded-lg border p-2 text-sm" disabled={busy||!!pending.length} aria-label="Evidence type" value={label} onChange={e=>setLabel(e.target.value)}>
+        <option value="">Additional evidence</option>{(documents[stage]||[]).map(t=><option key={t}>{t}</option>)}</select>}
       {(files || []).length > 0 && (
         <div className="mb-3 space-y-2">
           {files.map((file) => {
@@ -174,7 +179,7 @@ export function EvidenceUploader({
                   className="flex min-w-0 flex-1 items-center gap-2 text-sm text-[#172033] hover:text-[#246447]"
                   title="Open evidence"
                 >
-                  {file.stage && <span className="text-xs">{file.stage}</span>}
+                  {file.stage && <span className="text-xs">{file.stage} {file.document}</span>}
                   <FileText className="h-4 w-4 shrink-0" />
 
                   <span className="truncate">
