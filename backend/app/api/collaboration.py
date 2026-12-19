@@ -8,6 +8,7 @@ from portal_auth import require_role, require_role_write, current_client_write, 
 from database import db
 from seed import now_iso
 from app.services import storage
+from app.services.filing import FilingUpdate, filing_state, next_event
 from app.services.gnb_v4 import validate_claim
 from rating_template import project_view_template
 from demo_guard import require_same_demo_scope
@@ -246,7 +247,7 @@ async def award_status(pid:str,user=Depends(read)):
     if role not in ("admin","owner"):
         raise HTTPException(403,"Owner or administrator required.")
     award=p.get("authority_award") or {}
-    return {"eligible":p.get("status")=="certified", "award":award if role=="admin" or award.get("verified") else {}}
+    return {"filing":filing_state(p),"eligible":p.get("status")=="certified", "award":award if role=="admin" or award.get("verified") else {}}
 
 
 @router.post("/{pid}/award/upload")
@@ -254,7 +255,7 @@ async def upload_award(pid:str,number:str=Form(...),level:Literal["Certified","S
                        file:UploadFile=File(...),user=Depends(write)):
     from demo_guard import block_demo_external
     p,role=await room(pid,user)
-    if role!="admin" or p["status"]!="certified" or p.get("certification_type")!="IGBC":
+    if role!="admin" or p["status"]!="certified" or p.get("certification_type")!="IGBC" or filing_state(p)["status"]=="Declined":
         raise HTTPException(403,"Internal assessment and administrator access required.")
     block_demo_external(p,"Official certificate")
     content=await file.read(8388609)
@@ -264,7 +265,7 @@ async def upload_award(pid:str,number:str=Form(...),level:Literal["Certified","S
     key=f"awards/{pid}/{aid}.pdf"
     await storage.save_bytes(key,content,"application/pdf","IGBC-certificate.pdf",{"uploaded_by":user["id"]})
     award={"id":aid,"number":number.strip(),"level":level,"uploaded_by":user["id"],"uploaded_at":now_iso(),"verified":False}
-    result=await db.certification_projects.update_one({"id":pid,"status":"certified","authority_award.verified":{"$ne":True}},
+    result=await db.certification_projects.update_one({"id":pid,"status":"certified","filing_revision":p.get("filing_revision"),"authority_award.verified":{"$ne":True}},
         {"$set":{"authority_award":award},"$push":{"room_history":history(user,"Authority PDF uploaded",award=aid)}})
     if not result.matched_count:
         await storage.delete_by_key(key)
@@ -301,14 +302,14 @@ async def publish(pid:str,aid:str,confirmation:Confirmation,user=Depends(write))
     from email_service import send_email
     p,role=await room(pid,user)
     award=p.get("authority_award") or {}
-    if role!="admin" or not award or award["id"]!=aid or confirmation.number.strip()!=award["number"]:
+    if role!="admin" or filing_state(p)["status"]=="Declined" or not award or award["id"]!=aid or confirmation.number.strip()!=award["number"]:
         raise HTTPException(403,"Check administrator rights and certificate reference.")
     block_demo_external(p,"Official certificate delivery")
     owner=await db.users.find_one({"id":p["client_id"],"active":True,"email_verified":True},{"email":1})
     if not owner:
         raise HTTPException(409,"Verified recipient required.")
     content=await award_bytes(pid,award)
-    result=await db.certification_projects.update_one({"id":pid,"status":"certified","authority_award.id":aid,
+    result=await db.certification_projects.update_one({"id":pid,"status":"certified","authority_award.id":aid,"filing_revision":p.get("filing_revision"),
         "authority_award.delivery":{"$nin":["sending","sent"]}},
         {"$set":{"authority_award.verified":True,"authority_award.verified_at":now_iso(),
                   "authority_award.verified_by":user["id"],"authority_award.delivery":"sending"},
@@ -575,3 +576,29 @@ async def agenda(pid:str,closed:bool=False,offset:int=0,user=Depends(read)):
     fields={"_id":0,"key":0,"delivered":0,"seen":0,"updates":0}
     rows=await db.room_messages.find(query,fields).sort([("due",1),("id",1)]).skip(offset).to_list(26)
     return {"items":rows[:25],"more":len(rows)>25}
+
+
+@router.post("/{pid}/award/filing")
+async def record_filing(pid:str,data:FilingUpdate,user=Depends(write)):
+    from demo_guard import block_demo_external
+    p,role=await room(pid,user)
+    if role!="admin" or p.get("status")!="certified" or p.get("certification_type")!="IGBC":
+        raise HTTPException(403,"An approved IGBC assessment and administrator access are required.")
+    block_demo_external(p,"Authority filing record")
+    try:
+        event=next_event(p,data,user,now_iso())
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from exc
+    query={"id":pid,"status":"certified","filing_revision":p.get("filing_revision"),
+           "authority_award.verified":{"$ne":True},"authority_award.id":(p.get("authority_award") or {}).get("id")}
+    patch={"$inc":{"filing_revision":1},"$push":{"filing_events":event,
+           "room_history":history(user,"External filing · "+event["status"],private=True)}}
+    if data.status=="Declined" and p.get("authority_award"):
+        patch["$push"]["superseded_awards"]=p["authority_award"]
+        patch["$unset"]={"authority_award":""}
+    saved=await db.certification_projects.update_one(query,patch)
+    if not saved.matched_count:
+        raise HTTPException(409,"Filing changed. Refresh and review the latest record.")
+    await notify(p["client_id"],pid,"IGBC filing · "+event["status"],f"/portal/projects/{pid}",
+                 f"filing-{pid}-{data.expected_revision+1}")
+    return {"recorded":True}

@@ -133,6 +133,20 @@ def test_credit_review_flow(monkeypatch):
             assert report["gaps"]==["Missing date"] and ai.call_args.kwargs["raw"]==pdf
             ai.assert_awaited_once()
             assert (await projects.find_one({"id":project_id}))["status"]=="certified"
+            filing=room.FilingUpdate(status="Filed",reference="EXT-TEST",expected_revision=0,occurred="2026-01-01")
+            with pytest.raises(HTTPException) as wrong_role:
+                await room.record_filing(project_id,filing,client)
+            assert wrong_role.value.status_code==403
+            await room.record_filing(project_id,filing,admin)
+            with pytest.raises(HTTPException) as stale:
+                await room.record_filing(project_id,filing,admin)
+            assert stale.value.status_code==409
+            for n,status in enumerate(["Clarification requested","Response filed","Under review"],1):
+                change=filing.model_copy(update={"expected_revision":n,"status":status,"note":"Plan confirmed"})
+                await room.record_filing(project_id,change,admin)
+            assert (await room.award_status(project_id,client))["filing"]["revision"]==4
+            locked=await projects.find_one({"id":project_id})
+            assert locked["responses"]==doc["responses"] and locked["status"]=="certified"
             award=await room.upload_award(project_id,"CI-reference","Silver",
                                           UploadFile(file=BytesIO(pdf),filename="certificate.pdf"),admin)
             assert not (await room.award_status(project_id,client))["award"]
@@ -146,6 +160,9 @@ def test_credit_review_flow(monkeypatch):
             with pytest.raises(HTTPException) as duplicate:
                 await room.publish(project_id,award["id"],confirmation,admin)
             assert duplicate.value.status_code==409
+            assert (await room.award_status(project_id,client))["filing"]["status"]=="Verified"
+            with pytest.raises(HTTPException):
+                await room.record_filing(project_id,filing,admin)
             mail.assert_awaited_once()
             assert mail.call_args.kwargs["attachments"][0]["content"]==pdf
         finally:

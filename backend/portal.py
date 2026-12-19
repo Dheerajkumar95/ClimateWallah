@@ -740,6 +740,7 @@ async def get_client_project(project_id: str, user: dict = Depends(current_clien
     # Reviewer's internal per-criterion recommendations are confidential — never expose to the client.
     p.pop("reviewer_recommendations", None)
     p.pop("authority_award", None)
+    p.pop("superseded_awards", None)
     p.pop("recommended_score", None)
     if p.get("status") in ("certified", "rejected") and p.get("official_record"):
         p["final_score"] = score_project_responses(p, p.get("final_responses") or {}, "final_points")
@@ -1137,6 +1138,8 @@ async def reviewer_project(project_id: str, user: dict = Depends(current_reviewe
         raise HTTPException(status_code=404, detail="Assignment not found")
     p["score"] = score_project(p)
     p.pop("authority_award", None)
+    p.pop("superseded_awards", None)
+    p.pop("filing_events", None)
     p["template"] = project_view_template(p)
     rec = p.get("reviewer_recommendations") or {}
     p["recommended_score"] = score_project_responses(p, rec, "recommended_points")
