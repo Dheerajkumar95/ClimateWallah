@@ -1779,3 +1779,20 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
         await _portal_email(p.get("reviewer_id"), "ClimateWallah review finalized", f"The project <b>{p.get('name') or 'project'}</b> you reviewed has been finalized as <b>{outcome}</b> internally.")
     await record_audit(user, "project_finalized", "certification_project", project_id, f"Project {data.decision}", {"decision": data.decision, "certificate_number": official.get("certificate_number"), "final_total": official.get("final_total")})
     return {"status": official["decision"], "official_record": official, "final_score": final_score}
+
+
+@portal.get("/client/projects/{project_id}/handoff")
+async def client_submission_copy(project_id: str, user: dict = Depends(current_client)):
+    from fastapi.responses import StreamingResponse
+    from starlette.background import BackgroundTask
+    from app.services.handoff import build_package
+
+    project = await _get_owned_project(project_id, user)
+    try:
+        archive = await build_package(project, project_view_template(project), storage.open_by_key)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return StreamingResponse(iter(lambda: archive.read(65536), b""), media_type="application/zip",
+                             headers={"Cache-Control": "private, no-store",
+                                      "Content-Disposition": 'attachment; filename="ClimateWallah-assessment.zip"'},
+                             background=BackgroundTask(archive.close))

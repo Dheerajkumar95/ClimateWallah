@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { Loader2, Lock, Check, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { API, api } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
 import QrPaymentDialog from "@/components/payment/QrPaymentDialog";
 import { apiError } from "../PortalAuthContext";
@@ -114,11 +114,18 @@ export default function ProjectOverview() {
             {d.official_record.decision === "certified" ? <Award className="h-5 w-5 text-deep-forest-green" /> : <AlertCircle className="h-5 w-5 text-red-500" />}
             <span className="font-medium text-charcoal">{d.official_record.decision === "certified" ? `Internal assessment approved · ${d.official_record.band}` : "Internal assessment declined"}</span>
           </div>
-          <div className="text-sm text-charcoal/70 mt-1.5">Final score <strong>{d.official_record.final_total}/{d.official_record.total_max}</strong>{d.official_record.certificate_number && <> · Certificate <strong>{d.official_record.certificate_number}</strong></>}</div>
+          <div className="text-sm text-charcoal/70 mt-1.5">Final score <strong>{d.official_record.final_total}/{d.official_record.total_max}</strong>{d.official_record.certificate_number && <> · Internal reference <strong>{d.official_record.certificate_number}</strong></>}</div>
+          {d.official_record.decision === "certified" &&
+            <div className="mt-3 text-sm">
+              <a className="inline-flex items-center gap-2 font-semibold underline" href={API+`/client/projects/${id}/handoff`} target="_blank" rel="noopener noreferrer">
+                <Download size={16}/> Download submission package (ZIP)
+              </a>
+              <p>Includes private site details and current evidence. Check files before manual submission to the rating authority.</p>
+            </div>}
           {d.official_record.decision === "certified" && (d.official_record.certificate_pdf_url || d.official_record.docket_pdf_url || d.official_record.review_report_pdf_url) && (
             <div className="flex flex-wrap gap-2.5 mt-3">
               {d.official_record.certificate_pdf_url && (
-                <a href={d.official_record.certificate_pdf_url} target="_blank" rel="noreferrer" data-testid="download-certificate" className="inline-flex items-center gap-1.5 rounded-lg bg-natural-green text-deep-forest-green px-4 py-2 text-sm font-semibold hover:bg-deep-forest-green hover:text-off-white transition-colors"><Download className="h-4 w-4" /> Certificate (PDF)</a>
+                <a href={d.official_record.certificate_pdf_url} target="_blank" rel="noreferrer" data-testid="download-certificate" className="inline-flex items-center gap-1.5 rounded-lg bg-natural-green text-deep-forest-green px-4 py-2 text-sm font-semibold hover:bg-deep-forest-green hover:text-off-white transition-colors"><Download className="h-4 w-4" /> Internal assessment (PDF)</a>
               )}
               {d.official_record.docket_pdf_url && (
                 <a href={d.official_record.docket_pdf_url} target="_blank" rel="noreferrer" data-testid="download-docket" className="inline-flex items-center gap-1.5 rounded-lg border border-deep-forest-green/40 text-deep-forest-green px-4 py-2 text-sm font-medium hover:bg-deep-forest-green/5 transition-colors"><Download className="h-4 w-4" /> Assessment docket</a>

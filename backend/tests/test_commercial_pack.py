@@ -51,3 +51,27 @@ class CommercialTests(unittest.TestCase):
             self.assertEqual(review_result(row, {"claimed_points":2}, rec)["status"], status)
         with self.assertRaises(ValueError):
             checked_scores(tpl, {row["id"]: {"final_points": 3}}, "final_points")
+
+
+class PortableCopyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_export(self):
+        from app.services.handoff import build_package
+        from zipfile import ZipFile
+        from unittest.mock import AsyncMock
+
+        project = dict(id="p", status="assigned", team=["private-contact"], evidence={
+            "a": [{"filename":"abc.pdf","original_name":"../../name.pdf","stage":"Certification"}]})
+        template = {"categories":[{"name":"SSP","criteria":[dict(
+            id="a",code="MR 1",name="Plan",mandatory=True,max_points=0)]}]}
+        loader = AsyncMock(return_value=(b"test-file", {}))
+        with self.assertRaises(ValueError):
+            await build_package(project, template, loader)
+        loader.assert_not_called()
+        project.update(status="certified", official_record={"decision":"certified"})
+        with await build_package(project, template, loader) as stream:
+            with ZipFile(stream) as archive:
+                self.assertEqual(archive.read("section-01/item-01/Certification/001-abc.pdf"), b"test-file")
+                self.assertNotIn(b"private-contact", archive.read("assessment.json"))
+        loader.return_value = None
+        with self.assertRaises(ValueError):
+            await build_package(project, template, loader)
