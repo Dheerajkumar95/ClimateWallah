@@ -1,3 +1,4 @@
+import { CookiePreferences } from "./CookiePreferences";
 import React from "react";
 import { Link } from "react-router-dom";
 import { Leaf, Linkedin, Facebook, Instagram, Youtube, Mail, Phone, MapPin } from "lucide-react";
@@ -73,10 +74,11 @@ export function Footer() {
 
         <div className="mt-8 flex flex-col md:flex-row justify-between gap-4 text-xs text-light-mint/50">
           <span>{settings?.copyright_text || "© 2026 Resilient Earth Solutions Pvt. Ltd."}</span>
-          <div className="flex gap-6">
+          <div className="flex flex-wrap gap-6">
             <Link to="/legal/privacy-policy" className="hover:text-off-white">Privacy Policy</Link>
             <Link to="/legal/terms-and-conditions" className="hover:text-off-white">Terms</Link>
             <Link to="/legal/cookie-policy" className="hover:text-off-white">Cookies</Link>
+            <CookiePreferences />
           </div>
         </div>
       </div>

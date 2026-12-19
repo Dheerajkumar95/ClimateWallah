@@ -96,6 +96,8 @@ def shape_template(template: dict, occupancy: str = "owner") -> dict:
                 "code": criterion.get("code") or "Criterion",
                 "name": criterion.get("name") or "Untitled criterion",
                 "description": criterion.get("description") or "",
+                "guide_id": criterion.get("guide_id") or "",
+                "tutorial_url": criterion.get("tutorial_url") or "",
                 "mandatory": bool(criterion.get("mandatory")),
                 "max_points": 0 if criterion.get("mandatory") else float(
                     criterion.get("max_owner", 0) if occ == "owner" else criterion.get("max_tenant", 0)

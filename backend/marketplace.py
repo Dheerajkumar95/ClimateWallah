@@ -42,7 +42,7 @@ from app.services.audit_service import record_audit
 from auth import create_access_token, hash_password, new_csrf_token, set_auth_cookies, verify_password
 from database import db
 from email_service import send_email, send_otp_email
-from portal_auth import current_admin_portal, current_admin_portal_write, current_client, current_client_write, current_reviewer, current_reviewer_write
+from portal_auth import get_current_user, current_admin_portal, current_admin_portal_write, current_client, current_client_write, current_reviewer, current_reviewer_write
 from seed import now_iso
 
 
@@ -471,6 +471,31 @@ def _nonnegative_number(value, label: str) -> float:
     return number
 
 
+@marketplace.post("/admin/portal/checklist-guides")
+async def upload_guide(file: UploadFile = File(...), user: dict = Depends(current_admin_portal_write)):
+    content = await file.read(MAX_DOC_BYTES + 1)
+    if len(content) > MAX_DOC_BYTES or not content.startswith(b"%PDF-") or not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(422, "Choose a valid PDF within the document size limit.")
+    guide_id = uuid.uuid4().hex
+    await storage.save_bytes(f"checklist-guides/{guide_id}.pdf", content, "application/pdf",
+                             file.filename, {"uploaded_by": user["id"]})
+    return {"guide_id": guide_id}
+
+
+@marketplace.get("/checklist-guides/{guide_id}")
+async def read_guide(guide_id: str, user: dict = Depends(get_current_user)):
+    if not re.fullmatch("[a-f0-9]{32}", guide_id):
+        raise HTTPException(404, "Guide not found.")
+    result = await storage.open_by_key(f"checklist-guides/{guide_id}.pdf")
+    if not result:
+        raise HTTPException(404, "Guide not found.")
+    return FileResponse(content=result[0], media_type="application/pdf", headers={
+        "Content-Disposition": 'inline; filename="guideline.pdf"',
+        "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    })
+
+
 def _validate_template(template: dict) -> None:
     if not (template.get("name") or "").strip():
         raise HTTPException(400, "Template name is required.")
@@ -497,6 +522,12 @@ def _validate_template(template: dict) -> None:
         if not criteria:
             raise HTTPException(400, "Every section requires at least one checklist item.")
         for criterion in criteria:
+            if criterion.get("guide_id") and not re.fullmatch("[a-f0-9]{32}", str(criterion["guide_id"])):
+                raise HTTPException(422, "Invalid PDF reference.")
+            if criterion.get("tutorial_url") and not re.fullmatch(
+                    r"https://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)[a-zA-Z0-9_-]{11}(?:[?&][^\s]*)?",
+                    str(criterion["tutorial_url"])):
+                raise HTTPException(422, "Use a YouTube video link or leave the tutorial blank.")
             cid = criterion.get("id")
             if not cid or cid in ids:
                 raise HTTPException(400, "Every checklist item requires a unique ID.")

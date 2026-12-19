@@ -26,7 +26,7 @@ import {
 } from "react-router-dom";
 
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { API, api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
 
 import {
@@ -547,6 +547,8 @@ export default function AssessmentSection() {
               {rows.map((item) => {
                 const response = responses[item.id] || {};
                 const files = evidence[item.id] || [];
+                const guide = item.guide_id ? API+"/checklist-guides/"+item.guide_id :
+                  item.id.startsWith("gnb4-") ? "https://d1yox9jz2qmsla.cloudfront.net/website-assets/frontend-assets/images/65b4e86a-eed4-4261-8970-172a4cb011d6_IGBC_Green_New_Buildings_Raiting_System_Version_4.0_November_25.pdf" : "";
                 const patch = (value) => setCriterion(item.id, value);
                 return (
                   <details key={item.id} className="cw-requirement" data-testid={`criterion-${item.id}`}>
@@ -556,6 +558,11 @@ export default function AssessmentSection() {
                       <span className="text-xs">{item.mandatory ? (response.met ? "Met" : "Pending") : `${response.claimed_points || 0} / ${item.max_points} pts`}</span>
                     </summary>
                     <div className="px-4 pb-4">
+                      <div className="mb-3 flex flex-wrap justify-end gap-4 text-xs font-semibold text-[#236143]">
+                        {guide && <a href={guide} target="_blank" rel="noopener noreferrer">Guideline{item.id.startsWith("gnb4-") ? " v4.0" : ""} · PDF ↗</a>}
+                        {/^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be)\//.test(item.tutorial_url || "") &&
+                          <a href={item.tutorial_url} target="_blank" rel="noopener noreferrer">Watch tutorial ↗</a>}
+                      </div>
                       {item.description && <p className="mb-3 text-sm">{item.description}</p>}
                       {item.mandatory ? (
                         <label className="flex items-center gap-3 text-sm">
