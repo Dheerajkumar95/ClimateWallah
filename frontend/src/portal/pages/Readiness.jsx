@@ -36,8 +36,11 @@ export default function Readiness({base,data,refresh}){
         onChange={e=>pick(e.target.checked?[...selected,o.id]:selected.filter(id=>id!==o.id))}/>{o.label} · +{o.gain}</label>)}
     </details>
     <details><summary>Evidence checks · {files.length} files</summary>
-      <p className="my-2">Basic file format and duplicate checks only. A reviewer must confirm the contents.</p>
-      {files.map((f,i)=><p key={i} className="border-t py-2">{f.code} · {f.file} · {f.status} · {f.flags.join(" · ")||"No file warnings"}</p>)}
+      <p className="my-2">Automatic checks cover format and duplicates. A reviewer must confirm the contents.</p>
+      {files.map(f=><div key={f.id} className="border-t py-2">
+        <p>{f.code} · {f.file} · {f.status} · {f.flags.join(" · ")||"No file warnings"}</p>
+        {data.role==="owner"&&<DocumentReview base={base} file={f}/>}
+      </div>)}
     </details>
     {owner&&<details><summary>Reuse evidence from another project</summary>
       <p className="my-2">Only matching requirements and stages are shown. Copies require fresh review.</p>
@@ -54,4 +57,30 @@ export default function Readiness({base,data,refresh}){
         {answer&&<p className="whitespace-pre-wrap" role="status">AI suggestion · {answer}</p>}
       </form></details>}
   </section>;
+}
+
+function DocumentReview({base,file}){
+  const [result,set]=useState(null);
+  const [busy,lock]=useState(false);
+  async function review(e){
+    e.preventDefault();
+    if(busy)return;
+    e.currentTarget.reset();lock(true);set(null);
+    try{
+      const response=await api.post(base+"/v1/evidence/"+file.id+"/screen",{consent:true},{timeout:70000});
+      set(response.data);
+    }catch(err){toast.error(apiError(err.response?.data?.detail));}finally{lock(false);}
+  }
+  return <details className="mt-2">
+    <summary>Optional AI document check</summary>
+    <form onSubmit={review} className="grid gap-3 rounded-xl bg-slate-50 p-3">
+      <p>PDF, JPEG or PNG · up to 5 MB. Check for confidential information before sharing. Suggestions do not affect your score.</p>
+      <label><input type="checkbox" required disabled={busy}/> I authorize sending {file.file} and its requirement to Gemini.</label>
+      <button disabled={busy}>{busy?"Checking file…":"Check this file"}</button>
+    </form>
+    {result&&<section role="status" className="p-3"><p>{result.summary}</p>
+      {["observations","gaps"].map(k=>result[k].length>0&&<div key={k}><strong className="capitalize">{k}</strong>
+        <ul className="list-disc pl-5">{result[k].map((v,i)=><li key={i}>{v}</li>)}</ul></div>)}
+    </section>}
+  </details>;
 }

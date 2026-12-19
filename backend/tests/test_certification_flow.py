@@ -106,6 +106,22 @@ def test_credit_review_flow(monkeypatch):
             monkeypatch.setattr(email_service,"send_email",mail)
             monkeypatch.setattr(room.storage,"save_bytes",AsyncMock())
             monkeypatch.setattr(room.storage,"open_by_key",AsyncMock(return_value=(pdf,{})))
+            from app.energy import ai_config
+            from pydantic import ValidationError
+            ai=AsyncMock(return_value={"summary":"Check drawing","observations":["Plan"],"gaps":["Missing date"]})
+            monkeypatch.setattr(ai_config,"generate_json",ai)
+            with pytest.raises(ValidationError):
+                room.ScreeningConsent(consent=False)
+            consent=room.ScreeningConsent(consent=True)
+            await projects.update_one({"id":project_id},{"$set":{"evidence":{credit:[{"id":"plan","filename":"site.pdf"}]}}})
+            with pytest.raises(HTTPException) as denied_ai:
+                await room.screen_document(project_id,"plan",consent,reviewer)
+            assert denied_ai.value.status_code==403
+            ai.assert_not_awaited()
+            report=await room.screen_document(project_id,"plan",consent,client)
+            assert report["gaps"]==["Missing date"] and ai.call_args.kwargs["raw"]==pdf
+            ai.assert_awaited_once()
+            assert (await projects.find_one({"id":project_id}))["status"]=="certified"
             award=await room.upload_award(project_id,"CI-reference","Silver",
                                           UploadFile(file=BytesIO(pdf),filename="certificate.pdf"),admin)
             assert not (await room.award_status(project_id,client))["award"]

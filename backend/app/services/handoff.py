@@ -1,4 +1,5 @@
 """Build an owner-only working copy for manual submission, without account data."""
+import asyncio
 import json
 import re
 from tempfile import SpooledTemporaryFile
@@ -14,6 +15,9 @@ async def build_package(project, template, load):
     total = 0
     try:
         with ZipFile(stream, "w") as archive:
+            from app.services.passport import passport
+            if project.get("template_snapshot"):
+                archive.writestr("passport-v1.json",json.dumps(passport(project),indent=2,ensure_ascii=False))
             overview = {k: project.get(k) for k in (
                 "name", "project_type", "certification_type", "occupancy_type", "building_info",
                 "location", "version", "submitted_at", "final_score")}
@@ -32,6 +36,8 @@ async def build_package(project, template, load):
                                  "internal_result": final.get("met" if row["mandatory"] else "final_points"),
                                  "files": files})
                     for n, file in enumerate((project.get("evidence") or {}).get(key, []), 1):
+                        if file.get("status")=="rejected":
+                            continue
                         filename = file["filename"]
                         if not re.fullmatch(r"[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+", filename):
                             raise ValueError("Invalid stored document name.")
@@ -46,7 +52,7 @@ async def build_package(project, template, load):
                         if stage not in ("Precertification", "Certification"):
                             stage = "Unclassified"
                         path = f"section-{i:02}/item-{j:02}/{stage}/{n:03}-{filename}"
-                        archive.writestr(path, content)
+                        await asyncio.to_thread(archive.writestr,path,content)
                         files.append({"path": path, "original_name": file.get("original_name"), "review": file.get("status")})
             lines = ["ClimateWallah  |  Internal assessment", str(overview.get("name") or "Project"),
                      f"Checklist {template.get('version', '')}  |  {project.get('occupancy_type', '')} occupied",
@@ -67,8 +73,8 @@ async def build_package(project, template, load):
             archive.writestr("assessment.json", json.dumps(overview, indent=2, ensure_ascii=False, default=str))
             archive.writestr("README.txt", "ClimateWallah internal assessment. No official award or filing.\n"
                              "Use assessment.json to match each document to its criterion.\n"
-                             "This private copy includes site details and all current checklist evidence, including unverified files. "
-                             "Check applicability and remove rejected or confidential material before manual submission.")
+                             "This private copy includes site details and current evidence excluding rejected files, including unverified files. "
+                             "Check applicability and remove confidential material before manual submission.")
         stream.seek(0)
         return stream
     except BaseException:

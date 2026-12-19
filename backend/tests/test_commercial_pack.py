@@ -118,3 +118,18 @@ class PortfolioTests(unittest.TestCase):
         r=metrics([{"status":"completed","assigned_at":"unknown"}],True,local("2026-01-02T12:00:00Z"))
         self.assertEqual(r["completed"],1)
         self.assertIsNone(r["median_hours"])
+
+
+class PassportTests(unittest.TestCase):
+    def test_version_changes_and_visibility(self):
+        from app.services.passport import changed_keys,passport
+        one={"version":1,"responses":{"x":{"met":True}},"evidence":{"y":[{"id":"old"}]}}
+        two={"version":2,"responses":{"x":{"met":True}},"evidence":{"y":[{"id":"new"}]}}
+        self.assertEqual(changed_keys(one,two),["y"])
+        project={"id":"project","name":"HQ","status":"assigned","snapshots":[one,two],
+                 "template_snapshot":{"categories":[],"total_max":100},"team":["hidden"],
+                 "authority_award":{"number":"hidden","verified":False}}
+        result=passport(project)
+        self.assertNotIn("hidden",str(result))
+        self.assertIsNone(result["authority"])
+        self.assertEqual(result["submissions"][1]["changed"],["y"])

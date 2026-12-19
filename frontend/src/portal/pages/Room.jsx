@@ -1,3 +1,4 @@
+import Passport from "./Passport";
 import Readiness from "./Readiness";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {Link,useParams} from "react-router-dom";
@@ -151,6 +152,7 @@ export default function Room({pid,expanded=false}){
     catch(e){failed(e);}finally{lock(false);}
   }
   const tabs=["Discussion","Checklist","Readiness","Activity"];
+  if(["owner","admin","reviewer"].includes(data?.role))tabs.push("Building passport");
   if(data?.role==="owner")tabs.push("Access");
   return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
     <summary><MessagesSquare size={19}/> {expanded&&data?data.name:"Project collaboration"} <span>⌄</span></summary>
@@ -167,6 +169,7 @@ export default function Room({pid,expanded=false}){
         {data.members.map(m=><div key={m.id} className="cr-line">{m.name} · {m.level} · {m.accepted?"Active":"Invited"}
           <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
       </>}
+      {tab==="Building passport"&&<Passport base={base}/>}
       {tab==="Checklist"&&<Contribution data={data} base={base} refresh={refresh}/>}
       {tab==="Readiness"&&<Readiness base={base} data={data} refresh={refresh}/> }
       {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
