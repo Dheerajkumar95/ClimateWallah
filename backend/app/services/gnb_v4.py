@@ -119,7 +119,7 @@ def review_result(criterion, claim, recommendation):
     return {"status": status, **recommendation}
 
 
-def missing_evidence(project, template):
+def missing_evidence(project, template, scores=None, field='claimed_points'):
     stage = project.get("evidence_stage")
     if not stage:
         return []
@@ -128,7 +128,8 @@ def missing_evidence(project, template):
         for row in section["criteria"]:
             key = row["id"]
             response = (project.get("responses") or {}).get(key) or {}
-            if not row.get("evidence_required") or not (row["mandatory"] or response.get("claimed_points")):
+            decision = response if scores is None else scores.get(key, {})
+            if not row.get("evidence_required") or not (row["mandatory"] or decision.get(field)):
                 continue
             files = [f for f in (project.get("evidence") or {}).get(key, [])
                      if f.get("stage") == stage and f.get("status") != "rejected"]

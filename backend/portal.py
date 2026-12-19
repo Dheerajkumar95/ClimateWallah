@@ -1228,7 +1228,7 @@ async def reviewer_forward(project_id: str, data: CommentInput, user: dict = Dep
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project cannot be forwarded from its current state.")
     rec = p.get("reviewer_recommendations") or {}
-    gaps=missing_evidence(p,project_view_template(p))
+    gaps=missing_evidence(p, project_view_template(p), rec, "recommended_points")
     if gaps:
         raise HTTPException(409,"Complete missing or rejected evidence before forwarding: "+", ".join(gaps[:6]))
     rec_score = score_project_responses(p, rec, "recommended_points")
@@ -1744,6 +1744,9 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     final_resp = _validated_scores(p, data.final or {}, "final_points")
     final_score = score_project_responses(p, final_resp, "final_points")
     if data.decision == "certified":
+        gaps = missing_evidence(p, project_view_template(p), final_resp, "final_points")
+        if gaps:
+            raise HTTPException(409, "Evidence missing for final points: " + ", ".join(gaps[:6]))
         if final_score.get("band") in ("Uncertified", "Pending"):
             raise HTTPException(422, "The minimum rating threshold has not been met.")
         if not final_score.get("mandatory_ok", False):

@@ -78,6 +78,19 @@ class PortableCopyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StageTests(unittest.TestCase):
+    def test_decision_evidence_follows_awarded_credits(self):
+        from app.services.gnb_v4 import missing_evidence
+        row = dict(id="c", code="C", mandatory=False, evidence_required=True)
+        tpl = {"categories":[{"criteria":[row]}]}
+        project = dict(evidence_stage="Certification", responses={"c":{"claimed_points":2}},
+                       evidence={"c":[{"stage":"Certification","status":"rejected"}]})
+        self.assertEqual(missing_evidence(project, tpl), ["C"])
+        for field in ("recommended_points", "final_points"):
+            self.assertEqual(missing_evidence(project, tpl, {"c":{field:0}}, field), [])
+            self.assertEqual(missing_evidence(project, tpl, {"c":{field:1}}, field), ["C"])
+        row["mandatory"] = True
+        self.assertEqual(missing_evidence(project, tpl, {}, "final_points"), ["C"])
+
     def test_stage_rules(self):
         from app.services.gnb_v4 import missing_evidence
         row = dict(id="a",code="A",mandatory=True,evidence_required=True,
