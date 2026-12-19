@@ -194,6 +194,8 @@ async def ensure_marketplace_seed() -> None:
         {"id": "billing"},
         {"$setOnInsert": {
             "id": "billing",
+            "paid_mode": False, "auditor_project_earning_paise": 0,
+            "auditor_monthly_limit": 0, "reviewer_monthly_limit": 0,
             "gst_rate": 18,
             "reviewer_monthly_plan_paise": 29900,
             "reviewer_project_earning_paise": 29900,

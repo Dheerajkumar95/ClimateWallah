@@ -24,6 +24,7 @@ const REVIEWER_NAV = [
   { to: "/reviewer/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 const AUDITOR_NAV = [
+  { to: "/auditor/account", label: "Plan & earnings", Icon: WalletCards },
   { to: "/auditor", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/auditor/energy", label: "AI Energy Audit", Icon: Building2 },
 ];

@@ -13,6 +13,7 @@ from fastapi import APIRouter,BackgroundTasks, HTTPException, Depends, Request, 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.services.access import admin_view
+from app.services.plans import paid, reserve
 from database import db
 from app.services import storage
 from auth import (
@@ -765,6 +766,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
         "score": score,
         "sections": _section_states(p, tpl),
         "team": p.get("team", []), "media": p.get("media", []),
+        "complimentary": not paid(await billing_settings()),
         "missing_evidence": missing_evidence(p,tpl), "evidence_stage": p.get("evidence_stage"),
         "timeline": p.get("timeline", []),
         "reviewer_comment": p.get("reviewer_comment") if p.get("status") == "changes_requested" else None,
@@ -1049,7 +1051,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     if missing:
         raise HTTPException(422, f"Missing {p['evidence_stage']} evidence: " + ", ".join(missing))
     demo_waiver = demo_review_waiver(user, p)
-    if (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
+    fee_required = paid(await billing_settings())
+    if fee_required and (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
         raise HTTPException(
             status_code=402,
             detail="Complete and verify the review fee payment before submitting this project.",
@@ -1068,6 +1071,7 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
         {"$set": {
             "status": new_status,
             "version": snapshot["version"],
+            "complimentary_submission": not fee_required,
             "submitted_at": snapshot["submitted_at"],
             "updated_at": now_iso(),
         }, "$push": {"snapshots": snapshot}},
@@ -1551,6 +1555,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         raise HTTPException(status_code=409, detail="Reviewer has reached the maximum active workload.")
     if project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
         raise HTTPException(status_code=409, detail="Only submitted/under-review projects can be assigned.")
+    await reserve(reviewer,data.project_id,await billing_settings())
     is_reassign = bool(project.get("reviewer_id")) and project.get("reviewer_id") != data.reviewer_id
     hist = {
         "id": str(uuid.uuid4()),
@@ -1755,7 +1760,7 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     )
     if not result.matched_count:
         raise HTTPException(409, "Final review already recorded.")
-    if p.get("reviewer_id"):
+    if p.get("reviewer_id") and not p.get("complimentary_submission") and paid(await billing_settings()):
         settings = await billing_settings()
         reviewer = await db.users.find_one({"id": p["reviewer_id"], "role": "reviewer"}, {"_id": 0}) or {}
         base_paise = int(settings.get("reviewer_project_earning_paise", 29900))

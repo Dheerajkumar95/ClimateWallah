@@ -73,7 +73,7 @@ api.interceptors.request.use(async (config) => {
     const url = new URL(config.url, API + "/");
     if (url.origin !== new URL(API).origin) return config;
     let token = getCookie("csrf_token");
-    if (/^\/(access|collaboration|energy|client|reviewer|admin\/portal)\//.test(config.url) &&
+    if (/^\/(professional|access|collaboration|energy|client|reviewer|admin\/portal)\//.test(config.url) &&
         (!token || url.origin !== window.location.origin) &&
         !/\/(register|apply|login|verify|verify-otp|resend-otp)$/.test(config.url)) {
       token = await csrfForSession();

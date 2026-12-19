@@ -214,3 +214,17 @@ def test_collaboration_scope_and_lock():
     assert not any(edit_allowed(project,level) for level in ["editor","owner","reviewer"])
     project["members"]=[]
     assert access(project,user) is None
+
+
+def test_plan_modes(monkeypatch):
+    import asyncio
+    import marketplace
+    from unittest.mock import AsyncMock
+    from app.services.plans import paid
+    assert paid({}) and not paid({"paid_mode":False})
+    reviewer={"role":"reviewer","reviewer_status":"approved","requires_subscription":True}
+    monkeypatch.setattr(marketplace,"billing_settings",AsyncMock(return_value={"paid_mode":False}))
+    assert asyncio.run(marketplace.reviewer_is_eligible(reviewer))[0]
+    assert not asyncio.run(marketplace.reviewer_is_eligible({**reviewer,"reviewer_status":"pending"}))[0]
+    monkeypatch.setattr(marketplace,"billing_settings",AsyncMock(return_value={"paid_mode":True}))
+    assert not asyncio.run(marketplace.reviewer_is_eligible(reviewer))[0]

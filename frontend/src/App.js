@@ -246,6 +246,7 @@ function App() {
               </Route>
               <Route path="/auditor" element={<PortalProtectedRoute roles={["auditor"]}><PortalLayout role="auditor" /></PortalProtectedRoute>}>
                 <Route index element={<WorkspaceDashboard role="auditor" />} />
+                <Route path="account" element={<ReviewerAccount />} />
                 <Route path="energy" element={<EnergyWorkspace role="auditor" />} />
                 <Route path="profile" element={<ProfilePage />} />
               </Route>

@@ -16,6 +16,7 @@ def test_credit_review_flow(monkeypatch):
     from app.services.certification_service import shape_template
     from app.services.gnb_v4 import commercial_pack
 
+    monkeypatch.setattr(api, "billing_settings", AsyncMock(return_value={"paid_mode":True}))
     monkeypatch.setattr(api, "_portal_notify", AsyncMock())
     monkeypatch.setattr(api, "_portal_email", AsyncMock())
 

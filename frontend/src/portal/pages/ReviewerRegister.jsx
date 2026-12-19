@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, FileCheck2, Leaf, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { FileCheck2, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
+import ProfessionalHeader from "./ProfessionalHeader";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { apiError, usePortalAuth } from "../PortalAuthContext";
@@ -103,20 +104,7 @@ export default function ReviewerRegister() {
   return (
     <div className="cw-auth-page min-h-screen bg-[var(--cw-canvas)] px-4 py-10">
       <div className="mx-auto w-full max-w-3xl">
-        <Link to="/portal/login" className="mb-6 inline-flex items-center gap-2 text-sm text-[var(--cw-muted)] hover:text-[var(--cw-ink)]">Back to sign in</Link>
-        <div className="mb-7 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--cw-primary-soft)]"><Leaf className="h-6 w-6 text-[var(--cw-ink)]" /></span>
-          <div><div className="text-xl font-semibold text-[var(--cw-ink)]">Become a Reviewer</div><div className="text-sm text-[var(--cw-muted)]">Join the ClimateWallah professional review network</div></div>
-        </div>
-
-        <div className="mb-5 grid grid-cols-3 gap-2">
-          {["Profile & email", "Verification", "Documents & declaration"].map((label, index) => (
-            <div key={label} className={`min-w-0 break-words rounded-xl border px-3 py-3 text-center text-sm font-semibold ${index <= step ? "border-[var(--cw-primary)] bg-[var(--cw-primary-soft)] text-[var(--cw-ink)]" : "border-[var(--cw-line)] bg-white text-[var(--cw-muted)]"}`}>
-              <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white">{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}
-            </div>
-          ))}
-        </div>
-
+        <ProfessionalHeader role="Reviewer" step={step}/>
         <div className="cw-auth-card p-6 md:p-8">
           {step === 0 && (
             <form onSubmit={register} className="space-y-5">
