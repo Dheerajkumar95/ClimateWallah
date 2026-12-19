@@ -228,3 +228,23 @@ def test_plan_modes(monkeypatch):
     assert not asyncio.run(marketplace.reviewer_is_eligible({**reviewer,"reviewer_status":"pending"}))[0]
     monkeypatch.setattr(marketplace,"billing_settings",AsyncMock(return_value={"paid_mode":True}))
     assert not asyncio.run(marketplace.reviewer_is_eligible(reviewer))[0]
+
+
+def test_portfolio_batches_people(monkeypatch):
+    import asyncio
+    import portal
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    async def people():
+        yield {"id":"owner","name":"Client","organization":"Test"}
+        yield {"id":"reviewer","name":"Reviewer","organization":"Private"}
+
+    find=Mock(return_value=people())
+    monkeypatch.setattr(portal,"db",SimpleNamespace(users=SimpleNamespace(find=find)))
+    monkeypatch.setattr(portal,"_project_summary",lambda p:{"id":p["id"]})
+    docs=[{"id":str(n),"client_id":"owner","reviewer_id":"reviewer"} for n in range(1000)]
+    rows=asyncio.run(portal._project_rows(docs,True))
+    assert len(rows)==1000 and find.call_count==1
+    assert rows[0]["client"]["organization"]=="Test"
+    assert rows[-1]["reviewer"]=={"name":"Reviewer"}

@@ -72,10 +72,12 @@ async def create(p:Create,u=Depends(client_write)):
 @router.get('/audits/{id}')
 async def detail(id:str,u=Depends(read)):
     a=await access(id,u)
-    for name,col in [('bills',db.energy_bills),('requests',db.energy_requests),('messages',db.energy_messages),('visits',db.energy_visits)]:
-        a[name]=await col.find({'audit_id':id},{'_id':0}).sort('created_at',1).to_list(300)
+    collections={"bills":db.energy_bills,"requests":db.energy_requests,"messages":db.energy_messages,"visits":db.energy_visits}
+    *rows,rules=await asyncio.gather(
+        *(col.find({"audit_id":id},{"_id":0}).sort("created_at",1).to_list(300) for col in collections.values()),
+        db.energy_tariffs.find({"approved":True},{"_id":0}).to_list(1000))
+    a.update(zip(collections,rows))
     a['analysis']=analyze(a['bills'],a['expected'],a.get('area'))
-    rules=await db.energy_tariffs.find({'approved':True},{'_id':0}).to_list(1000)
     for b in a['bills']:
         b.setdefault('revision',0)
         if b.get('confirmed'): b['demand_verification']=verify_demand(b['data'],rules)

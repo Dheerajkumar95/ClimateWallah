@@ -43,6 +43,8 @@ def test_credit_review_flow(monkeypatch):
         try:
             from app.api import collaboration as room
             monkeypatch.setattr(room,"db",api.db)
+            summaries = await api.list_client_projects(client)
+            assert len(summaries)==1 and summaries[0]["claimed_total"]==2 and summaries[0]["total_max"]==100
             report = await room.readiness_report(project_id, client)
             assert report["points"] == 2 and not report["gaps"]
             assert sum(item["gain"] for item in report["options"]) == 98

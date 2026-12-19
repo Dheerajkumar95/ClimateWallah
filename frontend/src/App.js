@@ -1,8 +1,6 @@
 import {Shared} from "@/portal/pages/Room";
 import "@/App.css";
-import AISettings from "@/admin/pages/AISettings";
 import "@/enterprise.css";
-import EnergyWorkspace from "@/energy/EnergyWorkspace";
 import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
 import SoftwareTheme from "@/theme/SoftwareTheme";
@@ -14,56 +12,17 @@ import { SettingsProvider } from "@/context/SettingsContext";
 
 import { PublicLayout } from "@/components/site/PublicLayout";
 import Home from "@/pages/Home";
-import About from "@/pages/About";
-import Services from "@/pages/Services";
-import ServiceDetail from "@/pages/ServiceDetail";
-import Projects from "@/pages/Projects";
-import ProjectDetail from "@/pages/ProjectDetail";
-import Team from "@/pages/Team";
-import Blog from "@/pages/Blog";
-import BlogDetail from "@/pages/BlogDetail";
-import Contact from "@/pages/Contact";
-import Legal from "@/pages/Legal";
-import Capability from "@/pages/Capability";
-import Book from "@/pages/Book";
-import CertificationFinder from "@/pages/CertificationFinder";
-import Assessment from "@/pages/Assessment";
-import Industries from "@/pages/Industries";
-import IndustryDetail from "@/pages/IndustryDetail";
-import Resources from "@/pages/Resources";
-import Events from "@/pages/Events";
-import GHGCalculator from "@/pages/GHGCalculator";
-import NotFound from "@/pages/NotFound";
 import { FloatingActions } from "@/components/site/FloatingActions";
 
 import { ProtectedRoute } from "@/admin/components/ProtectedRoute";
 import { AdminLayout } from "@/admin/layouts/AdminLayout";
 import Login from "@/admin/pages/Login";
-import Dashboard from "@/admin/pages/Dashboard";
-import Homepage from "@/admin/pages/Homepage";
-import AboutAdmin from "@/admin/pages/AboutAdmin";
-import ServicesAdmin from "@/admin/pages/ServicesAdmin";
-import ProjectsAdmin from "@/admin/pages/ProjectsAdmin";
-import TeamAdmin from "@/admin/pages/TeamAdmin";
-import BlogAdmin from "@/admin/pages/BlogAdmin";
-import Enquiries from "@/admin/pages/Enquiries";
-import Media from "@/admin/pages/Media";
-import CapabilityAdmin from "@/admin/pages/CapabilityAdmin";
-import Settings from "@/admin/pages/Settings";
-import Seo from "@/admin/pages/Seo";
-import LegalAdmin from "@/admin/pages/LegalAdmin";
-import ChangePassword from "@/admin/pages/ChangePassword";
-import IndustriesAdmin from "@/admin/pages/IndustriesAdmin";
-import MethodologyAdmin from "@/admin/pages/MethodologyAdmin";
-import ResourcesAdmin from "@/admin/pages/ResourcesAdmin";
 import {
   PartnersAdmin,
   EventsAdmin,
   CertificationRulesAdmin,
   AssessmentQuestionsAdmin,
 } from "@/admin/pages/ContentAdmins";
-import Leads from "@/admin/pages/Leads";
-import Bookings from "@/admin/pages/Bookings";
 import { AssessmentResults, CertificationResults } from "@/admin/pages/Results";
 import { Navigate } from "react-router-dom";
 
@@ -71,31 +30,73 @@ import { PortalAuthProvider } from "@/portal/PortalAuthContext";
 import { PortalProtectedRoute } from "@/portal/PortalProtectedRoute";
 import { PortalLayout } from "@/portal/PortalLayout";
 import PortalLogin from "@/portal/pages/PortalLogin";
-import ForgotPassword from "@/portal/pages/ForgotPassword";
-import Register from "@/portal/pages/Register";
 import WorkspaceDashboard from "@/workspace/WorkspaceDashboard";
 import ProfilePage from "@/workspace/ProfilePage";
-import MyProjects from "@/portal/pages/MyProjects";
-import CreateProject from "@/portal/pages/CreateProject";
-import ProjectOverview from "@/portal/pages/ProjectOverview";
-import AssessmentSection from "@/portal/pages/AssessmentSection";
-import ReviewerDashboard from "@/portal/pages/ReviewerDashboard";
-import ReviewerProject from "@/portal/pages/ReviewerProject";
-import ReviewerRegister from "@/portal/pages/ReviewerRegister";
-import ReviewerAccount from "@/portal/pages/ReviewerAccount";
-import Invoices from "@/portal/pages/Invoices";
-import CertificationTypeSelection from "@/portal/pages/CertificationTypeSelection";
-import PortalProjects from "@/admin/pages/certification/PortalProjects";
-import PortalClients from "@/admin/pages/certification/PortalClients";
-import PortalReviewers from "@/admin/pages/certification/PortalReviewers";
-import WorkspaceSwitcher from "@/admin/pages/WorkspaceSwitcher";
-import CertDashboard from "@/admin/pages/CertDashboard";
-import Access from "@/admin/pages/Access";
-import ChecklistBuilder from "@/admin/pages/ChecklistBuilder";
-import CertificationTypes from "@/admin/pages/CertificationTypes";
-import ReviewerApplications from "@/admin/pages/ReviewerApplications";
-import BillingPayouts from "@/admin/pages/BillingPayouts";
-import AuditLogs from "@/admin/pages/AuditLogs";
+
+const AISettings = React.lazy(() => import("@/admin/pages/AISettings"));
+const EnergyWorkspace = React.lazy(() => import("@/energy/EnergyWorkspace"));
+const About = React.lazy(() => import("@/pages/About"));
+const Services = React.lazy(() => import("@/pages/Services"));
+const ServiceDetail = React.lazy(() => import("@/pages/ServiceDetail"));
+const Projects = React.lazy(() => import("@/pages/Projects"));
+const ProjectDetail = React.lazy(() => import("@/pages/ProjectDetail"));
+const Team = React.lazy(() => import("@/pages/Team"));
+const Blog = React.lazy(() => import("@/pages/Blog"));
+const BlogDetail = React.lazy(() => import("@/pages/BlogDetail"));
+const Contact = React.lazy(() => import("@/pages/Contact"));
+const Legal = React.lazy(() => import("@/pages/Legal"));
+const Capability = React.lazy(() => import("@/pages/Capability"));
+const Book = React.lazy(() => import("@/pages/Book"));
+const CertificationFinder = React.lazy(() => import("@/pages/CertificationFinder"));
+const Assessment = React.lazy(() => import("@/pages/Assessment"));
+const Industries = React.lazy(() => import("@/pages/Industries"));
+const IndustryDetail = React.lazy(() => import("@/pages/IndustryDetail"));
+const Resources = React.lazy(() => import("@/pages/Resources"));
+const Events = React.lazy(() => import("@/pages/Events"));
+const GHGCalculator = React.lazy(() => import("@/pages/GHGCalculator"));
+const NotFound = React.lazy(() => import("@/pages/NotFound"));
+const Dashboard = React.lazy(() => import("@/admin/pages/Dashboard"));
+const Homepage = React.lazy(() => import("@/admin/pages/Homepage"));
+const AboutAdmin = React.lazy(() => import("@/admin/pages/AboutAdmin"));
+const ServicesAdmin = React.lazy(() => import("@/admin/pages/ServicesAdmin"));
+const ProjectsAdmin = React.lazy(() => import("@/admin/pages/ProjectsAdmin"));
+const TeamAdmin = React.lazy(() => import("@/admin/pages/TeamAdmin"));
+const BlogAdmin = React.lazy(() => import("@/admin/pages/BlogAdmin"));
+const Enquiries = React.lazy(() => import("@/admin/pages/Enquiries"));
+const Media = React.lazy(() => import("@/admin/pages/Media"));
+const CapabilityAdmin = React.lazy(() => import("@/admin/pages/CapabilityAdmin"));
+const Settings = React.lazy(() => import("@/admin/pages/Settings"));
+const Seo = React.lazy(() => import("@/admin/pages/Seo"));
+const LegalAdmin = React.lazy(() => import("@/admin/pages/LegalAdmin"));
+const ChangePassword = React.lazy(() => import("@/admin/pages/ChangePassword"));
+const IndustriesAdmin = React.lazy(() => import("@/admin/pages/IndustriesAdmin"));
+const MethodologyAdmin = React.lazy(() => import("@/admin/pages/MethodologyAdmin"));
+const ResourcesAdmin = React.lazy(() => import("@/admin/pages/ResourcesAdmin"));
+const Leads = React.lazy(() => import("@/admin/pages/Leads"));
+const Bookings = React.lazy(() => import("@/admin/pages/Bookings"));
+const ForgotPassword = React.lazy(() => import("@/portal/pages/ForgotPassword"));
+const Register = React.lazy(() => import("@/portal/pages/Register"));
+const MyProjects = React.lazy(() => import("@/portal/pages/MyProjects"));
+const CreateProject = React.lazy(() => import("@/portal/pages/CreateProject"));
+const ProjectOverview = React.lazy(() => import("@/portal/pages/ProjectOverview"));
+const AssessmentSection = React.lazy(() => import("@/portal/pages/AssessmentSection"));
+const ReviewerDashboard = React.lazy(() => import("@/portal/pages/ReviewerDashboard"));
+const ReviewerProject = React.lazy(() => import("@/portal/pages/ReviewerProject"));
+const ReviewerRegister = React.lazy(() => import("@/portal/pages/ReviewerRegister"));
+const ReviewerAccount = React.lazy(() => import("@/portal/pages/ReviewerAccount"));
+const Invoices = React.lazy(() => import("@/portal/pages/Invoices"));
+const CertificationTypeSelection = React.lazy(() => import("@/portal/pages/CertificationTypeSelection"));
+const PortalProjects = React.lazy(() => import("@/admin/pages/certification/PortalProjects"));
+const PortalClients = React.lazy(() => import("@/admin/pages/certification/PortalClients"));
+const PortalReviewers = React.lazy(() => import("@/admin/pages/certification/PortalReviewers"));
+const WorkspaceSwitcher = React.lazy(() => import("@/admin/pages/WorkspaceSwitcher"));
+const CertDashboard = React.lazy(() => import("@/admin/pages/CertDashboard"));
+const Access = React.lazy(() => import("@/admin/pages/Access"));
+const ChecklistBuilder = React.lazy(() => import("@/admin/pages/ChecklistBuilder"));
+const CertificationTypes = React.lazy(() => import("@/admin/pages/CertificationTypes"));
+const ReviewerApplications = React.lazy(() => import("@/admin/pages/ReviewerApplications"));
+const BillingPayouts = React.lazy(() => import("@/admin/pages/BillingPayouts"));
+const AuditLogs = React.lazy(() => import("@/admin/pages/AuditLogs"));
 
 function App() {
   return (
@@ -106,6 +107,7 @@ function App() {
           <SettingsProvider>
             <Toaster position="bottom-right" richColors closeButton duration={3000} />
             <FloatingActions />
+            <React.Suspense fallback={<div role="status" className="mx-auto max-w-5xl p-8 text-emerald-900">Opening page…</div>}>
             <Routes>
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<Home />} />
@@ -270,6 +272,7 @@ function App() {
                 <Route path="projects/:id" element={<ReviewerProject />} />
               </Route>
             </Routes>
+            </React.Suspense>
           </SettingsProvider>
         </PortalAuthProvider>
       </AuthProvider>

@@ -138,10 +138,10 @@ def _subscription_state(user: dict) -> dict:
         return {"status": "expired", "active": False, "ends_at": ends_at, "days_remaining": 0}
 
 
-async def reviewer_is_eligible(user: dict) -> tuple[bool, str | None]:
+async def reviewer_is_eligible(user: dict, settings=None) -> tuple[bool, str | None]:
     if user.get("reviewer_status", "approved") != "approved":
         return False, "Reviewer KYC is not approved."
-    if not paid(await billing_settings()):
+    if not paid(settings if settings is not None else await billing_settings()):
         return True, None
     subscription = _subscription_state(user)
     if not subscription["active"]:

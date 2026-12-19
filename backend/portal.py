@@ -568,6 +568,37 @@ async def portal_me(user: dict = Depends(get_current_user)):
 
 
 # ---------------- Client: projects + wizard ----------------
+# List views only need score inputs. Avoid fetching evidence, chats and history.
+SUMMARY_FIELDS = {"_id":0, **{key:1 for key in (
+    "id","name","project_type","certification_type","occupancy_type","status","location.city",
+    "reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
+    "submitted_at","review_payment","template_snapshot.under_configuration","template_snapshot.thresholds",
+    "template_snapshot.total_max","template_snapshot.categories.id","template_snapshot.categories.max_points",
+    "template_snapshot.categories.criteria.id","template_snapshot.categories.criteria.mandatory",
+    "template_snapshot.categories.criteria.max_points")}}
+
+
+async def _people_for(docs):
+    ids={p.get(key) for p in docs for key in ("client_id","reviewer_id")} - {None}
+    if not ids:
+        return {}
+    rows=db.users.find({"id":{"$in":list(ids)}},{"_id":0,"id":1,"name":1,"email":1,"organization":1})
+    return {r.pop("id"):r async for r in rows}
+
+
+async def _project_rows(docs, include_reviewers=False):
+    people=await _people_for(docs)
+    rows=[]
+    for project in docs:
+        row=_project_summary(project)
+        row["client"]=people.get(project.get("client_id"),{})
+        if include_reviewers and project.get("reviewer_id"):
+            person=people.get(project["reviewer_id"],{})
+            row["reviewer"]={k:person[k] for k in ("name","email") if k in person}
+        rows.append(row)
+    return rows
+
+
 def _project_summary(p: dict) -> dict:
     score = score_project(p)
     return {
@@ -589,7 +620,7 @@ def _project_summary(p: dict) -> dict:
 
 @portal.get("/client/projects")
 async def list_client_projects(user: dict = Depends(current_client)):
-    docs = await db.certification_projects.find({"client_id": user["id"], "status": {"$ne": "deleted"}}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    docs = await db.certification_projects.find({"client_id": user["id"], "status": {"$ne": "deleted"}}, SUMMARY_FIELDS).sort("created_at", -1).to_list(500)
     return [_project_summary(p) for p in docs]
 
 
@@ -1095,14 +1126,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
 # ---------------- Reviewer ----------------
 @portal.get("/reviewer/assignments")
 async def reviewer_assignments(user: dict = Depends(current_reviewer)):
-    docs = await db.certification_projects.find({"reviewer_id": user["id"]}, {"_id": 0}).sort("submitted_at", -1).to_list(500)
-    out = []
-    for p in docs:
-        s = _project_summary(p)
-        client = await db.users.find_one({"id": p["client_id"]}, {"_id": 0, "name": 1, "email": 1, "organization": 1})
-        s["client"] = client or {}
-        out.append(s)
-    return out
+    docs = await db.certification_projects.find({"reviewer_id": user["id"]}, SUMMARY_FIELDS).sort("submitted_at", -1).to_list(500)
+    return await _project_rows(docs, False)
 
 
 @portal.get("/reviewer/projects/{project_id}")
@@ -1270,8 +1295,12 @@ async def admin_portal_analytics(user: dict = Depends(current_admin_portal)):
 @portal.get("/admin/portal/clients")
 async def admin_portal_clients(user: dict = Depends(current_admin_portal)):
     docs = await db.users.find({"role": "client"}, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(1000)
+    grouped=db.certification_projects.aggregate([
+        {"$match":{"client_id":{"$in":[d["id"] for d in docs]},"status":{"$ne":"deleted"}}},
+        {"$group":{"_id":"$client_id","count":{"$sum":1}}}])
+    counts={x["_id"]:x["count"] async for x in grouped}
     for d in docs:
-        d["project_count"] = await db.certification_projects.count_documents({"client_id": d["id"]})
+        d["project_count"]=counts.get(d["id"],0)
     return docs
 
 @portal.get("/admin/portal/clients/{client_id}")
@@ -1289,23 +1318,15 @@ async def admin_portal_client_detail(
 
     projects = await db.certification_projects.find(
         {"client_id": client_id},
-        {"_id": 0},
+        SUMMARY_FIELDS,
     ).sort("created_at", -1).to_list(500)
 
+    people=await _people_for(projects)
     project_rows = []
-
     for project in projects:
         row = _project_summary(project)
-
-        if project.get("reviewer_id"):
-            reviewer = await db.users.find_one(
-                {"id": project["reviewer_id"]},
-                {"_id": 0, "name": 1, "email": 1},
-            )
-            row["reviewer"] = reviewer or None
-        else:
-            row["reviewer"] = None
-
+        person=people.get(project.get("reviewer_id"))
+        row["reviewer"]={k:person[k] for k in ("name","email") if k in person} if person else None
         project_rows.append(row)
 
     client["projects"] = project_rows
@@ -1336,15 +1357,24 @@ async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
         {"role": "reviewer", "active": {"$ne": False}},
         {"_id": 0, "password_hash": 0, "payout_profile.encrypted": 0},
     ).sort("created_at", -1).to_list(1000)
+    settings=await billing_settings()
+    active=["assigned","under_review","changes_requested"]
+    complete=["forwarded","certified","rejected"]
+    groups=db.certification_projects.aggregate([
+        {"$match":{"reviewer_id":{"$in":[r["id"] for r in rows]},"status":{"$in":active+complete}}},
+        {"$group":{"_id":"$reviewer_id","active":{"$sum":{"$cond":[{"$in":["$status",active]},1,0]}},
+                   "done":{"$sum":{"$cond":[{"$in":["$status",complete]},1,0]}}}}])
+    counts={g["_id"]:g async for g in groups}
     for r in rows:
-        r["active_assignments"] = await db.certification_projects.count_documents({"reviewer_id": r["id"], "status": {"$in": ["assigned", "under_review", "changes_requested"]}})
-        r["completed_reviews"] = await db.certification_projects.count_documents({"reviewer_id": r["id"], "status": {"$in": ["forwarded", "certified", "rejected"]}})
+        count=counts.get(r["id"],{})
+        r["active_assignments"]=count.get("active",0)
+        r["completed_reviews"]=count.get("done",0)
         r.setdefault("max_workload", 5)
         r.setdefault("project_types", [])
         r.setdefault("rating_systems", [])
         r.setdefault("specialisation", None)
         r["subscription_state"] = _subscription_state(r)
-        eligible, reason = await reviewer_is_eligible(r)
+        eligible, reason = await reviewer_is_eligible(r,settings)
         r["eligible"] = eligible
         r["eligibility_reason"] = reason
         r["available"] = eligible and r["active_assignments"] < r.get("max_workload", 5)
@@ -1365,20 +1395,15 @@ async def admin_portal_reviewer_detail(
 
     projects = await db.certification_projects.find(
         {"reviewer_id": reviewer_id},
-        {"_id": 0},
+        SUMMARY_FIELDS,
     ).sort("updated_at", -1).to_list(500)
 
+    people=await _people_for(projects)
     project_rows = []
-
     for project in projects:
         row = _project_summary(project)
-
-        client = await db.users.find_one(
-            {"id": project.get("client_id")},
-            {"_id": 0, "name": 1, "email": 1},
-        )
-
-        row["client"] = client or None
+        person=people.get(project.get("client_id"))
+        row["client"]={k:person[k] for k in ("name","email") if k in person} if person else None
         project_rows.append(row)
 
     reviewer["projects"] = project_rows
@@ -1531,17 +1556,8 @@ async def admin_create_reviewer(data: CreateReviewerInput, user: dict = Depends(
 
 @portal.get("/admin/portal/certification-projects")
 async def admin_portal_projects(user: dict = Depends(current_admin_portal)):
-    docs = await db.certification_projects.find({"status": {"$ne": "deleted"}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    out = []
-    for p in docs:
-        s = _project_summary(p)
-        client = await db.users.find_one({"id": p["client_id"]}, {"_id": 0, "name": 1, "email": 1, "organization": 1})
-        s["client"] = client or {}
-        if p.get("reviewer_id"):
-            rv = await db.users.find_one({"id": p["reviewer_id"]}, {"_id": 0, "name": 1, "email": 1})
-            s["reviewer"] = rv or {}
-        out.append(s)
-    return out
+    docs = await db.certification_projects.find({"status": {"$ne": "deleted"}}, SUMMARY_FIELDS).sort("created_at", -1).to_list(1000)
+    return await _project_rows(docs, True)
 
 
 @portal.post("/admin/portal/assign")
