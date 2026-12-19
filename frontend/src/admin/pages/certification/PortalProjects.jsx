@@ -1,3 +1,4 @@
+import Room from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
 import { Download, Eye, Gavel, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -167,6 +168,7 @@ function ProjectDetailModal({ projectId, onClose }) {
             </div>
           </div>
 
+          <Room key={projectId} pid={projectId}/>
           {!!detail.timeline?.length && (
             <div>
               <h3 className="mb-3 font-semibold text-[#111827]">Activity timeline</h3>

@@ -1,0 +1,132 @@
+import React,{useCallback,useEffect,useRef,useState} from "react";
+import {Link,useParams} from "react-router-dom";
+import {api,API,apiError} from "@/lib/api";
+import {toast} from "sonner";
+import {MessagesSquare,Paperclip,Send} from "lucide-react";
+import "./room.css";
+
+const failed=e=>toast.error(apiError(e.response?.data?.detail));
+export function Invitations(){
+  const [items,set]=useState([]);
+  const load=()=>api.get("/collaboration/shared").then(r=>set(r.data)).catch(failed);
+  useEffect(()=>{load();},[]);
+  return items.length?<section className="cw-room"><strong>Shared with me</strong>
+    {items.map(item=><div className="cr-line" key={item.id}>{item.name} · {item.level}
+      {item.accepted?<Link to={"/portal/shared/"+item.id}>Open workspace →</Link>:
+      <button onClick={()=>api.post("/collaboration/"+item.id+"/accept").then(load).catch(failed)}>Accept invitation</button>}
+    </div>)}</section>:null;
+}
+export function Shared(){
+  const {id}=useParams();
+  return <Room key={id} pid={id} expanded/>;
+}
+
+function Contribution({data,base,refresh}){
+  const [key,pick]=useState("");
+  const [value,change]=useState({});
+  const choices=data.sections.flatMap(s=>s.criteria);
+  const row=choices.find(r=>r.id===key);
+  return <section>
+    <select aria-label="Requirement" value={key} onChange={e=>{pick(e.target.value);change(data.responses[e.target.value]||{});}}>
+      <option value="">Choose a requirement</option>
+      {choices.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+    </select>
+    {row&&<div className="grid gap-3 py-3">
+      {row.mandatory?<label><input type="checkbox" disabled={!data.editable} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
+        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!data.editable} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
+      <textarea placeholder="Evidence and notes" disabled={!data.editable} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
+      {(data.evidence[key]||[]).map(f=><a key={f.id} href={API+"/uploads/evidence/"+base.split("/").pop()+"/"+f.filename} target="_blank" rel="noreferrer">{f.original_name} ↗</a>)}
+      {data.editable&&<button onClick={()=>api.put(base+"/contribute",{key,response:value}).then(()=>{toast.success("Contribution saved"); refresh();}).catch(failed)}>Save contribution</button>}
+    </div>}
+  </section>;
+}
+
+export default function Room({pid,expanded=false}){
+  const base="/collaboration/"+pid;
+  const [open,show]=useState(expanded);
+  const [data,set]=useState(null);
+  const [messages,update]=useState([]);
+  const [busy,lock]=useState(false);
+  const [error,report]=useState("");
+  const [tab,select]=useState("Discussion");
+  const [kind,choose]=useState("Message");
+  const [file,name]=useState("");
+  const list=useRef(null);
+  const refresh=useCallback(()=>api.get(base).then(r=>{set(r.data);report("");}).catch(e=>{report(apiError(e.response?.data?.detail));set(null);}),[base]);
+  useEffect(()=>{if(open)refresh();},[open,refresh]);
+  const me=data?.me;
+  useEffect(()=>{
+    if(!open||!me)return;
+    let active=true, fetching=false;
+    async function poll(){
+      if(fetching || document.hidden)return;
+      fetching=true;
+      try{
+        const {data:rows}=await api.get(base+"/messages");
+        if(!active)return;
+        const bottom=list.current && list.current.scrollHeight-list.current.scrollTop-list.current.clientHeight<50;
+        update(rows);
+        const visible=tab==="Discussion" && document.hasFocus() && !!list.current &&
+          list.current.getBoundingClientRect().bottom<=window.innerHeight && list.current.getBoundingClientRect().top>=0 && bottom;
+        const ids=rows.filter(m=>m.sender!==me && !(visible?m.seen:m.delivered).includes(me)).map(m=>m.id);
+        if(ids.length) await api.put(base+"/receipts",{ids,seen:!!visible});
+        if(bottom)requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});
+      }catch(e){if(active && [403,404].includes(e.response?.status)){set(null);report("Access unavailable");}}
+      finally{fetching=false;}
+    }
+    poll();const interval=setInterval(poll,5000);return()=>{active=false;clearInterval(interval);};
+  },[open,me,base,tab]);
+  async function run(fn,form){
+    if(busy)return;
+    lock(true);
+    try{await fn();if(form){form.reset();name("");}await refresh();}
+    catch(e){failed(e);}finally{lock(false);}
+  }
+  const tabs=["Discussion","Checklist","Activity"];
+  if(data?.role==="owner")tabs.push("Access");
+  return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
+    <summary><MessagesSquare size={19}/> {expanded&&data?data.name:"Project collaboration"} <span>⌄</span></summary>
+    {error&&<p role="alert">{error}</p>}
+    {open&&data&&<>
+      <div className="cr-line">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{select(t);refresh();}}>{t}</button>)}</div>
+      {tab==="Access"&&<>
+        <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow assigned reviewer to edit checklist responses during review</label>
+        <form className="cr-line" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;run(()=>api.post(base+"/invite",Object.fromEntries(new FormData(f))),f);}}>
+          <input name="email" type="email" required placeholder="Verified client email"/>
+          <select name="level"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
+          <button disabled={busy||data.locked}>Invite</button>
+        </form>
+        {data.members.map(m=><div key={m.id} className="cr-line">{m.name} · {m.level} · {m.accepted?"Active":"Invited"}
+          <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
+      </>}
+      {tab==="Checklist"&&<Contribution data={data} base={base} refresh={refresh}/>}
+      {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}</li>)}</ol>}
+      {tab==="Discussion"&&<>
+        <div ref={list} className="cr-feed">
+          {!messages.length&&<p>Messages and project updates will appear here.</p>}
+          {messages.map(m=><article key={m.id} className={m.sender===me?"mine":""}>
+            <strong>{m.name} · {m.role}</strong> <small>{new Date(m.created_at).toLocaleString()}</small>
+            {m.kind!=="Message"&&<p><b>{m.kind}</b> {m.due&&new Date(m.due).toLocaleString()}</p>}
+            <p>{m.body}</p>
+            {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
+            {m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
+          </article>)}
+        </div>
+        {data.role!=="viewer"&&!data.locked&&<form onSubmit={e=>{
+          e.preventDefault();const form=e.currentTarget;const payload=new FormData(form);
+          if(!payload.get("file")?.name)payload.delete("file");
+          if(payload.get("due"))payload.set("due",new Date(payload.get("due")).toISOString());
+          run(async()=>{await api.post(base+"/messages",payload);update((await api.get(base+"/messages")).data);choose("Message");
+            requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form);
+        }}>
+          <div className="cr-line"><select name="kind" value={kind} onChange={e=>choose(e.target.value)}>{["Message","Meeting","Action","Inspection"].map(k=><option key={k}>{k}</option>)}</select>
+          {kind!=="Message"&&<input type="datetime-local" aria-label="Date and time" name="due" required/>}</div>
+          <textarea rows={2} name="body" maxLength={4000} placeholder="Write a project update…"/>
+          <div className="cr-line"><label className="cursor-pointer"><Paperclip size={16} className="inline"/> {file||"Attach file · 10 MB"}
+          <input type="file" name="file" className="sr-only" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv" onChange={e=>name(e.target.files[0]?.name||"")}/></label>
+          <button disabled={busy}><Send size={16} className="inline"/> Send</button></div>
+        </form>}
+      </>}
+    </>}
+  </details>;
+}

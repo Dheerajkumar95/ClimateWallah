@@ -1,3 +1,4 @@
+import Room from "@/portal/pages/Room";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Loader2, ShieldCheck, ChevronLeft, Save, Send, MessageSquareWarning, Paperclip, Check, X as XIcon, Download } from "lucide-react";
@@ -90,6 +91,7 @@ export default function ReviewerProject() {
   return (
     <div data-testid="reviewer-project">
       <Link to="/reviewer/assignments" className="inline-flex items-center gap-1 text-sm text-charcoal/60 hover:text-natural-green mb-3"><ChevronLeft className="h-4 w-4" /> Back to assignments</Link>
+      <Room key={id} pid={id}/>
       <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={<StatusBadge status={p.status} />} />
 
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">

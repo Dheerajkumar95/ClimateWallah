@@ -1,3 +1,4 @@
+import {Shared} from "@/portal/pages/Room";
 import "@/App.css";
 import AISettings from "@/admin/pages/AISettings";
 import "@/enterprise.css";
@@ -233,6 +234,7 @@ function App() {
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="energy" element={<EnergyWorkspace role="client" />} />
                 <Route path="projects" element={<MyProjects />} />
+                <Route path="shared/:id" element={<Shared />} />
                 <Route path="projects/new" element={<CertificationTypeSelection />} />
                 <Route path="projects/new/:certificationCode" element={<CreateProject />} />
                 <Route path="projects/:id" element={<ProjectOverview />} />

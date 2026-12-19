@@ -3,7 +3,9 @@
 Replaces the old ``StaticFiles`` disk mount. URL scheme is preserved so every
 image/document/evidence reference already stored in the database keeps working.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from portal_auth import get_current_user
+from app.api.collaboration import room
 from fastapi.responses import Response
 
 from app.services import storage
@@ -43,13 +45,29 @@ async def get_document(filename: str):
 
 
 @router.get("/certificates/{filename}")
-async def get_certificate(filename: str):
-    return await _serve(f"certificates/{filename}")
+async def get_certificate(filename: str, user=Depends(get_current_user)):
+    for suffix in ("-certificate.pdf", "-docket.pdf", "-review-report.pdf"):
+        if filename.endswith(suffix):
+            project, role = await room(filename[:-len(suffix)],user)
+            if role not in ("admin","owner","reviewer") or not project.get("official_record"):
+                raise HTTPException(404,"Document unavailable.")
+            response = await _serve(f"certificates/{filename}")
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+    raise HTTPException(404,"Document unavailable.")
 
 
 @router.get("/evidence/{project_id}/{filename}")
-async def get_evidence(project_id: str, filename: str):
-    return await _serve(f"evidence/{project_id}/{filename}")
+async def get_evidence(project_id: str, filename: str, user=Depends(get_current_user)):
+    project, role = await room(project_id,user)
+    groups = list((project.get("evidence") or {}).values())
+    if role in ("owner","reviewer","admin"):
+        groups.append(project.get("media",[]))
+    if not any(f.get("filename")==filename for group in groups for f in group):
+        raise HTTPException(404,"Evidence unavailable.")
+    response = await _serve(f"evidence/{project_id}/{filename}")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.get("/payment/{filename}")

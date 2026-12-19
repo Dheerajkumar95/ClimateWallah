@@ -11,6 +11,8 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
 async def create_indexes():
+    await db.room_messages.create_index([("project",1),("created_at",-1)])
+    await db.certification_projects.create_index("members.id")
     await db.admins.create_index("login_id", unique=True)
     await db.admins.create_index("email", unique=True)
     await db.services.create_index("slug", unique=True)

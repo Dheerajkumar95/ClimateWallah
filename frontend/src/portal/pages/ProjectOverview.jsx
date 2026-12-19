@@ -1,3 +1,4 @@
+import Room from "@/portal/pages/Room";
 import { DeleteDraft, ProjectTools } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
@@ -89,6 +90,7 @@ export default function ProjectOverview() {
       <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
         {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
+      <Room key={id} pid={id}/>
       <ProjectTools key={project.id} data={d} />
 
       {d.review_payment?.status === "paid" && (

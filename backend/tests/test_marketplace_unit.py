@@ -195,3 +195,22 @@ def test_delegation_boundaries():
         with pytest.raises(HTTPException) as exc:
             check(path,method)
         assert exc.value.status_code == 403
+
+
+def test_collaboration_scope_and_lock():
+    from app.api.collaboration import access, edit_allowed
+    project = {"status":"draft","client_id":"owner","members":[{"id":"a","level":"editor","accepted":False}]}
+    user = {"role":"client","id":"a"}
+    assert access(project,user) is None
+    project["members"][0]["accepted"] = True
+    assert edit_allowed(project,access(project,user))
+    assert not edit_allowed(project,"viewer")
+    project.update(status="under_review",reviewer_id="r")
+    assert access(project,{"role":"reviewer","id":"stranger"}) is None
+    assert not edit_allowed(project,"reviewer")
+    project.update(assisted=True)
+    assert edit_allowed(project,"reviewer")
+    project.update(status="forwarded")
+    assert not any(edit_allowed(project,level) for level in ["editor","owner","reviewer"])
+    project["members"]=[]
+    assert access(project,user) is None

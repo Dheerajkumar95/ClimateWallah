@@ -972,6 +972,8 @@ from app.energy import advanced as _energy_advanced  # registers additional rout
 from app.energy import workflow as _energy_workflow  # guided audit forms, reports and timeline
 from app.energy.ai_config import router as energy_ai_router
 from app.api.access import router as access_router
+from app.api.collaboration import router as room_router
+app.include_router(room_router)
 app.include_router(access_router)
 app.include_router(energy_ai_router)
 app.include_router(energy_router)
