@@ -28,6 +28,7 @@ from rating_template import (
     score_project,
     score_project_responses,
 )
+from app.services.gnb_v4 import validate_claim
 from app.services.certification_service import normalise_code, published_template
 from app.services.pricing_service import area_in_sqft, billing_settings
 from app.services.account_ids import next_public_id
@@ -805,11 +806,15 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
     c = cats[idx]
     # merge responses for this section's criteria only
     incoming = data.responses or {}
-    valid_ids = {cr["id"] for cr in c["criteria"]}
+    criteria = {cr["id"]: cr for cr in c["criteria"]}
     merged = {**(p.get("responses") or {})}
     for k, v in incoming.items():
-        if k in valid_ids:
-            merged[k] = v
+        if k not in criteria:
+            raise HTTPException(422, "Unknown criterion for this section.")
+        try:
+            merged[k] = validate_claim(criteria[k], v)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     proceed = bool(data.completed_categories)  # frontend sends completed_categories=[...] to signal Save & Continue
     update = {"responses": merged, "updated_at": now_iso()}
     if proceed:
@@ -821,7 +826,12 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         new_current = max(p.get("current_category_index", 0), min(len(cats) - 1, idx + 1))
         update["completed_categories"] = completed
         update["current_category_index"] = new_current
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "responses": p.get("responses")},
+        {"$set": update},
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "The assessment changed. Refresh before editing again.")
     next_slug = cats[idx + 1]["slug"] if (proceed and idx < len(cats) - 1) else None
     merged_p = {**p, **update}
     return {"saved": True, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}

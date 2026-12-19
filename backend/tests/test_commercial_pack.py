@@ -1,0 +1,41 @@
+import unittest
+
+from app.services.gnb_v4 import commercial_pack, validate_claim
+from rating_template import COMMERCIAL_TEMPLATE, score_project
+
+
+class CommercialTests(unittest.TestCase):
+    def test_occupancy(self):
+        for occupant, caps in [('owner', [15,20,26,13,15,11]), ('tenant', [15,20,29,13,12,11])]:
+            pack = commercial_pack()
+            sections = pack["categories"]
+            self.assertEqual([c["max_points"][occupant] for c in sections], caps)
+            answers = {}
+            for section in sections:
+                section["max_points"] = section["max_points"][occupant]
+                for row in section["criteria"]:
+                    row["max_points"] = row["max_"+occupant]
+                    answers[row["id"]] = {"met": True, "claimed_points": row["max_points"]}
+            self.assertEqual(len(answers), 45)
+            self.assertEqual(sum(a["claimed_points"] == 0 for a in answers.values()), 12)
+            project = {"template_snapshot": dict(pack, total_max=100), "responses": answers}
+            self.assertEqual(score_project(project)["claimed_total"], 100)
+            self.assertTrue(score_project(project)["mandatory_ok"])
+            project.update(responses={}, evidence={"gnb4-ssp-credit-1": [{"id": "x"}]})
+            self.assertEqual(score_project(project)["claimed_total"], 0)
+            self.assertFalse(score_project(project)["mandatory_ok"])
+
+    def test_validation(self):
+        row = dict(id="gnb4-ssp-credit-1", mandatory=False, max_points=2)
+        for bad in [-1, 3, 0.1, True, "2", float("nan")]:
+            with self.assertRaises(ValueError):
+                validate_claim(row, dict(claimed_points=bad))
+        self.assertEqual(validate_claim(row, dict(claimed_points=1, final_points=2)), {"claimed_points": 1})
+        with self.assertRaises(ValueError):
+            validate_claim(dict(row, mandatory=True), dict(claimed_points=1))
+
+    def test_independent(self):
+        pack = commercial_pack()
+        pack["categories"].clear()
+        self.assertEqual(len(commercial_pack()["categories"]), 6)
+        self.assertEqual(COMMERCIAL_TEMPLATE["version"], "4")

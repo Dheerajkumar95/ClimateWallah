@@ -7,6 +7,7 @@ import uuid
 
 from database import db
 from rating_template import PROJECT_TYPE_TEMPLATE, cat_slug
+from app.services.gnb_v4 import commercial_pack
 from seed import now_iso
 
 
@@ -62,6 +63,8 @@ def normalise_code(value: str) -> str:
 
 def raw_template(project_type: str, certification_code: str = "IGBC") -> dict:
     """Return a safe editable draft, falling back to the legacy IGBC data."""
+    if certification_code == "IGBC" and project_type == "Commercial":
+        return commercial_pack()
     source = PROJECT_TYPE_TEMPLATE.get(project_type) if certification_code == "IGBC" else None
     if source:
         return copy.deepcopy(source)
@@ -160,6 +163,14 @@ async def ensure_marketplace_seed() -> None:
         key = {"certification_code": "IGBC", "project_type": project_type}
         source = raw_template(project_type, "IGBC")
         source["certification_code"] = "IGBC"
+        if project_type == "Commercial":
+            # Upgrade only an untouched seed. Never replace an admin draft, publication or project snapshot.
+            legacy = {**PROJECT_TYPE_TEMPLATE["Commercial"], "certification_code": "IGBC"}
+            await db.certification_checklists.update_one(
+                {**key, "status": "published", "version": 1, "template": legacy, "published_template": legacy},
+                {"$set": {"template": source, "published_template": source,
+                          "published_at": now_iso(), "updated_at": now_iso()}, "$inc": {"version": 1}},
+            )
         await db.certification_checklists.update_one(
             key,
             {"$setOnInsert": {

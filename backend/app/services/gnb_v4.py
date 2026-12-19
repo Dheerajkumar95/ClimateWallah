@@ -1,0 +1,64 @@
+"""Commercial scorecard for new workspaces. Project snapshots remain independent."""
+from copy import deepcopy
+
+from rating_template import COMMERCIAL_TEMPLATE
+
+SECTIONS = (
+    ("ssp", "Site Selection and Planning",
+     ["Local Building Regulations", "Site Management During Construction", "Differently Abled Friendly Design"],
+     [("Access to Amenities and Transport", 2), ("Electric Vehicle Charging", 2),
+      ("Sustainable Landscape", 5), ("Heat Island Reduction, Roof and Non-roof", 3),
+      ("Outdoor Light Pollution Reduction", 1), ("Sustainability Initiatives", 2)]),
+    ("wc", "Water Conservation",
+     ["Rainwater Harvesting, Roof & Non-roof", "Water Efficient Plumbing Fixtures"],
+     [("Water Use Reduction for Construction", 1), ("Rainwater Harvesting, Roof & Non-roof", 4),
+      ("Water Efficient Plumbing Fixtures", 5), ("Irrigation Water Reduction", 2),
+      ("Wastewater Treatment", 2), ("Alternate Water Use", 4), ("Water Metering & Management", 2)]),
+    ("ee", "Energy Efficiency",
+     ["Eco-friendly Refrigerants", "Minimum Energy Efficiency", "Commissioning Plan for Building Equipment & Systems"],
+     [("Passive Design", 2), ("Enhanced Energy Efficiency", 10, 13), ("Renewable Energy", 10),
+      ("Enhanced Commissioning for Building Equipment & Systems", 2), ("Energy Management", 2)]),
+    ("bmr", "Building Materials and Resources",
+     ["Waste Management, Post-occupancy", "Organic Waste Management, Post-occupancy"],
+     [("Building Reuse and Sustainable Materials Procurement", 5), ("Embodied Carbon Assessment", 4),
+      ("Organic Waste Management, Post-occupancy", 2), ("Towards Zero Waste to Landfill", 2)]),
+    ("ieq", "Indoor Environmental Quality",
+     ["Minimum Fresh Air Ventilation", "Tobacco Smoke Control"],
+     [("Air Quality Management During Construction", 1), ("Low-emitting Materials", 2),
+      ("Indoor Air Quality Monitoring", 4), ("Minimise Indoor and Outdoor Pollutants", 1),
+      ("Daylighting and Controls", 5, 2), ("Outdoor Views", 1), ("Occupant Well-being Facilities", 1)]),
+    ("id", "Innovation and Decarbonisation in Buildings", [],
+     [("Innovation in Design", 4), ("GHG Inventorisation and Roadmap", 2),
+      ("Environmental and Social Impact Drivers", 4), ("IGBC Accredited Professional", 1)]),
+)
+
+
+def commercial_pack():
+    pack = deepcopy(COMMERCIAL_TEMPLATE)
+    pack.update(version="4.0", certification_code="IGBC", categories=[])
+    for order, (key, name, required, credits) in enumerate(SECTIONS):
+        rows = []
+        for kind, entries in (("MR", [(title, 0) for title in required]), ("Credit", credits)):
+            for i, entry in enumerate(entries, 1):
+                rows.append({
+                    "id": f"gnb4-{key}-{kind.lower()}-{i}", "code": f"{key.upper()} {kind} {i}",
+                    "order": len(rows), "name": entry[0], "mandatory": kind == "MR",
+                    "max_owner": entry[1], "max_tenant": entry[-1],
+                })
+        maxima = {occ: sum(row[f"max_{occ}"] for row in rows) for occ in ("owner", "tenant")}
+        pack["categories"].append(dict(id=key, name=name, order=order, max_points=maxima, criteria=rows))
+    return pack
+
+
+def validate_claim(criterion, response):
+    if not isinstance(response, dict) or type(response.get("met", False)) is not bool:
+        raise ValueError("Invalid checklist response.")
+    points = response.get("claimed_points", 0)
+    ceiling = 0 if criterion["mandatory"] else criterion["max_points"]
+    if type(points) not in (int, float) or not 0 <= points <= ceiling:
+        raise ValueError(f"Points must be between 0 and {ceiling}.")
+    if criterion["id"].startswith("gnb4-") and int(points) != points:
+        raise ValueError("Claim whole points for this checklist.")
+    if not isinstance(response.get("notes", ""), str):
+        raise ValueError("Invalid notes.")
+    return {k: response[k] for k in ("met", "claimed_points", "notes") if k in response}
