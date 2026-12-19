@@ -154,3 +154,28 @@ def test_upload_content_type_is_derived_from_extension():
     assert safe_content_type("evidence/photo.png", "text/html") == "image/png"
     assert safe_content_type("report.pdf", "text/html") == "application/pdf"
     assert safe_content_type("unknown.bin", "text/html") == "application/octet-stream"
+
+
+def test_session_csrf_recovery_and_enforcement():
+    import asyncio
+    from fastapi import Request, Response
+    from portal import session_csrf
+    from auth import verify_csrf
+
+    async def exercise():
+        response = Response()
+        request = Request({"type": "http", "method": "GET", "headers": []})
+        token = (await session_csrf(request, response, {"id": "test"}))["csrf_token"]
+        assert "no-store" in response.headers["cache-control"]
+        assert "csrf_token=" + token in response.headers["set-cookie"]
+        cookie = (b"cookie", ("csrf_token=" + token).encode())
+        for value in [b"", b"wrong", token.encode()]:
+            write = Request({"type": "http", "method": "POST",
+                             "headers": [cookie, (b"x-csrf-token", value)]})
+            if value == token.encode():
+                await verify_csrf(write)
+            else:
+                with pytest.raises(HTTPException) as rejected:
+                    await verify_csrf(write)
+                assert rejected.value.status_code == 403
+    asyncio.run(exercise())

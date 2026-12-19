@@ -16,7 +16,7 @@ from database import db
 from app.services import storage
 from auth import (
     hash_password, verify_password, create_access_token, set_auth_cookies,
-    clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
+    set_csrf_cookie, clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
 )
 from portal_auth import (
     get_current_user, current_client, current_client_write,
@@ -548,6 +548,16 @@ async def portal_logout(response: Response):
     return {"message": "Logged out"}
 
 
+@portal.get("/auth/csrf")
+async def session_csrf(request: Request, response: Response, user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    token = request.cookies.get("csrf_token")
+    if not token:
+        token = new_csrf_token()
+        set_csrf_cookie(response, token)
+    return {"csrf_token": token}
+
+
 @portal.get("/auth/me")
 async def portal_me(user: dict = Depends(get_current_user)):
     if user.get("role") == "admin":
@@ -857,20 +867,56 @@ async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_sco
     }
 
 
+def _attachment_field(project, criterion_id):
+    if criterion_id is None:
+        return "media", project.get("media") or []
+    valid = {row["id"] for section in project_view_template(project).get("categories", [])
+             for row in section["criteria"]}
+    if criterion_id not in valid or "." in criterion_id or criterion_id.startswith("$"):
+        raise HTTPException(422, "Choose an existing requirement.")
+    return f"evidence.{criterion_id}", (project.get("evidence") or {}).get(criterion_id, [])
+
+
+async def _discard_attachment(project_id, record):
+    try:
+        await storage.delete_by_key(f"evidence/{project_id}/{record['filename']}")
+    except Exception:
+        logger.exception("Attachment cleanup failed for %s", record["id"])
+
+
 @portal.post("/client/projects/{project_id}/files")
 async def upload_client_file(project_id: str, file: UploadFile = File(...), scope: str = Form("evidence"),
-                             criterion_id: str = Form(None), user: dict = Depends(current_client_write)):
+                             criterion_id: str = Form(None), replace_id: str = Form(None),
+                             user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
-        raise HTTPException(status_code=409, detail="Files can only be uploaded while the project is editable.")
-    content = await file.read()
+        raise HTTPException(409, "Files can only be uploaded while the project is editable.")
+    if scope != ("evidence" if criterion_id else "media"):
+        raise HTTPException(422, "Choose the attachment destination.")
+    path, records = _attachment_field(p, criterion_id)
+    previous = next((f for f in records if f["id"] == replace_id), None)
+    if replace_id and not previous:
+        raise HTTPException(409, "Attachment changed. Refresh to continue.")
+    content = await file.read(MAX_UPLOAD + 1)
+    if not content:
+        raise HTTPException(422, "Choose a non-empty file.")
     rec = await _save_upload(project_id, file, content, p)
     rec["scope"] = scope
-    if scope == "evidence" and criterion_id:
+    if criterion_id:
         rec["criterion_id"] = criterion_id
-        await db.certification_projects.update_one({"id": project_id}, {"$push": {f"evidence.{criterion_id}": rec}, "$set": {"updated_at": now_iso()}})
+    query = {"id": project_id, "status": p["status"]}
+    update = {"$set": {"updated_at": now_iso()}}
+    if previous:
+        query[f"{path}.id"] = replace_id
+        update["$set"][f"{path}.$"] = rec
     else:
-        await db.certification_projects.update_one({"id": project_id}, {"$push": {"media": rec}, "$set": {"updated_at": now_iso()}})
+        update["$push"] = {path: rec}
+    result = await db.certification_projects.update_one(query, update)
+    if not result.matched_count:
+        await _discard_attachment(project_id, rec)
+        raise HTTPException(409, "Project or file changed. Refresh to continue.")
+    if previous and p["status"] == "draft":
+        await _discard_attachment(project_id, previous)
     return rec
 
 
@@ -878,16 +924,19 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
 async def delete_client_file(project_id: str, file_id: str, criterion_id: str = None, user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
-        raise HTTPException(status_code=409, detail="Files can only be removed while the project is editable.")
-    if criterion_id:
-        arr = (p.get("evidence") or {}).get(criterion_id, [])
-        rec = next((f for f in arr if f["id"] == file_id), None)
-        await db.certification_projects.update_one({"id": project_id}, {"$pull": {f"evidence.{criterion_id}": {"id": file_id}}})
-    else:
-        rec = next((f for f in (p.get("media") or []) if f["id"] == file_id), None)
-        await db.certification_projects.update_one({"id": project_id}, {"$pull": {"media": {"id": file_id}}})
-    if rec:
-        await storage.delete_by_key(f"evidence/{project_id}/{rec['filename']}")
+        raise HTTPException(409, "Files can only be removed while the project is editable.")
+    path, records = _attachment_field(p, criterion_id)
+    rec = next((f for f in records if f["id"] == file_id), None)
+    if not rec:
+        raise HTTPException(404, "Attachment not found.")
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], f"{path}.id": file_id},
+        {"$pull": {path: {"id": file_id}}, "$set": {"updated_at": now_iso()}},
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "Project or file changed. Refresh to continue.")
+    if p["status"] == "draft":
+        await _discard_attachment(project_id, rec)
     return {"deleted": True}
 
 
@@ -915,10 +964,12 @@ async def reviewer_review_evidence(project_id: str, file_id: str, data: Evidence
     if not any(f["id"] == file_id for f in arr):
         raise HTTPException(status_code=404, detail="Evidence file not found")
     review = {"status": data.status, "comment": data.comment, "by": user.get("name"), "at": now_iso()}
-    await db.certification_projects.update_one(
-        {"id": project_id, f"evidence.{data.criterion_id}.id": file_id},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "reviewer_id": user["id"], f"evidence.{data.criterion_id}.id": file_id},
         {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Review changed. Refresh to continue.")
     return {"updated": True, "review": review}
 
 
@@ -927,13 +978,21 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(status_code=409, detail="Project can no longer be edited.")
-    responses = {**(p.get("responses") or {}), **(data.responses or {})}
+    criteria = {cr["id"]: cr for section in project_view_template(p).get("categories", [])
+                if section["order"] <= p.get("current_category_index", 0) for cr in section["criteria"]}
+    responses = dict(p.get("responses") or {})
+    for key, value in data.responses.items():
+        if key not in criteria:
+            raise HTTPException(422, "Unknown or locked requirement.")
+        try:
+            responses[key] = validate_claim(criteria[key], value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     update = {"responses": responses, "updated_at": now_iso()}
-    if data.completed_categories is not None:
-        update["completed_categories"] = data.completed_categories
-    if data.current_category_index is not None:
-        update["current_category_index"] = data.current_category_index
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "responses": p.get("responses")}, {"$set": update})
+    if not result.matched_count:
+        raise HTTPException(409, "Assessment changed. Refresh to continue.")
     merged = {**p, **update}
     return {"saved": True, "score": score_project(merged)}
 
@@ -957,6 +1016,7 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     snapshot = {
         "version": p.get("version", 0) + 1,
         "responses": p.get("responses", {}),
+        "evidence": p.get("evidence", {}), "media": p.get("media", []),
         "score": score,
         "submitted_at": now_iso(),
     }

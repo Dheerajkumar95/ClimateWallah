@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Upload,
   Loader2,
@@ -23,7 +23,7 @@ const STATUS = {
   },
   approved: {
     Icon: CheckCircle2,
-    className: "text-[#20DB72]",
+    className: "text-[#246447]",
     label: "Approved",
   },
   rejected: {
@@ -32,6 +32,22 @@ const STATUS = {
     label: "Rejected",
   },
 };
+
+function LocalPreview({ file }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const src = URL.createObjectURL(file);
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  return <div className="my-2 break-all text-sm">
+    {file.name} · {Math.ceil(file.size / 1024)} KB
+    {url && /^image\/(jpeg|png|webp)$/.test(file.type) &&
+      <img src={url} alt={file.name} className="mt-2 max-h-52 rounded-lg object-contain"/>}
+    {url && file.type === "application/pdf" &&
+      <a className="ml-2 underline" href={url} target="_blank" rel="noopener noreferrer">Preview PDF ↗</a>}
+  </div>;
+}
 
 export function EvidenceUploader({
   projectId,
@@ -43,47 +59,52 @@ export function EvidenceUploader({
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
 
-  const upload = async (event) => {
-    const selectedFiles = Array.from(event.target.files || []);
+  const [pending, setPending] = useState([]);
+  const [replaceId, setReplaceId] = useState(null);
 
-    if (!selectedFiles.length) return;
+  const choose = (id = null) => {
+    const input = inputRef.current;
+    input.multiple = !id;
+    input.onchange = () => {
+      const selected = Array.from(input.files);
+      input.value = "";
+      if (selected.length) {
+        setReplaceId(id);
+        setPending(selected);
+      }
+    };
+    input.click();
+  };
 
+  const upload = async () => {
+    if (busy || !editable) return;
     setBusy(true);
-
+    let saved = files;
+    let count = 0;
     try {
-      const uploadedFiles = [];
-
-      for (const selectedFile of selectedFiles) {
-        const formData = new FormData();
-
-        formData.append("file", selectedFile);
-        formData.append("scope", criterionId ? "evidence" : "media");
-        if (criterionId) formData.append("criterion_id", criterionId);
-
-        const { data } = await api.post(
-          `/client/projects/${projectId}/files`,
-          formData
-        );
-
-        uploadedFiles.push(data);
-        onChange?.([...(files || []), ...uploadedFiles]);
+      for (const file of pending) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("scope", criterionId ? "evidence" : "media");
+        if (criterionId) form.append("criterion_id", criterionId);
+        if (replaceId) form.append("replace_id", replaceId);
+        const {data} = await api.post(`/client/projects/${projectId}/files`, form);
+        saved = replaceId ? saved.map(f => f.id === replaceId ? data : f) : [...saved, data];
+        count += 1;
+        onChange?.(saved);
       }
-
-      toast.success("Evidence uploaded successfully");
+      toast.success(replaceId ? "File replaced" : "Files uploaded");
+      setReplaceId(null);
     } catch (error) {
-      toast.error(
-        apiError(error.response?.data?.detail) || "Upload failed"
-      );
+      toast.error(apiError(error.response?.data?.detail) || "Upload failed");
     } finally {
+      setPending(pending.slice(count));
       setBusy(false);
-
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
     }
   };
 
   const remove = async (fileId) => {
+    setBusy(true);
     try {
       await api.delete(
         `/client/projects/${projectId}/files/${fileId}`,
@@ -101,6 +122,8 @@ export function EvidenceUploader({
       toast.success("Evidence removed");
     } catch (error) {
       toast.error(apiError(error.response?.data?.detail));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -131,7 +154,7 @@ export function EvidenceUploader({
                   href={fileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-w-0 flex-1 items-center gap-2 text-sm text-[#172033] hover:text-[#20DB72]"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-sm text-[#172033] hover:text-[#246447]"
                   title="Open evidence"
                 >
                   <FileText className="h-4 w-4 shrink-0" />
@@ -159,10 +182,13 @@ export function EvidenceUploader({
                   </span>
                 )}
 
-                {editable && (
+                {editable && !pending.length && (
+                  <button type="button" disabled={busy} className="text-xs font-semibold text-[#235c45]" onClick={() => choose(file.id)}>Replace</button>
+                )}
+                {editable && !pending.length && (
                   <button
                     type="button"
-                    onClick={() => remove(file.id)}
+                    disabled={busy} onClick={() => remove(file.id)}
                     className="shrink-0 text-[#98A2B3] hover:text-red-500"
                     aria-label={`Remove ${
                       file.original_name || "evidence"
@@ -180,21 +206,27 @@ export function EvidenceUploader({
 
       {editable && (
         <>
+          {pending.length > 0 && <div className="my-3 rounded-xl bg-[#f2f7f4] p-3">
+            <strong className="text-sm">Local preview · not uploaded</strong>
+            {pending.map((file, i) => <LocalPreview key={i} file={file}/>)}
+            <button type="button" disabled={busy} onClick={() => choose(replaceId)}>Choose again</button>
+            <button type="button" className="ml-4" disabled={busy} onClick={() => {setPending([]); setReplaceId(null);}}>Cancel</button>
+          </div>}
           <input
             ref={inputRef}
             type="file"
             multiple
             hidden
-            onChange={upload}
+
             accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.dwg,.zip"
             data-testid={`evidence-input-${criterionId}`}
           />
 
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => pending.length ? upload() : choose()}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#172033] hover:text-[#20DB72] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#172033] hover:text-[#246447] disabled:cursor-not-allowed disabled:opacity-60"
             data-testid={`evidence-upload-${criterionId}`}
           >
             {busy ? (
@@ -203,7 +235,7 @@ export function EvidenceUploader({
               <Upload className="h-4 w-4" />
             )}
 
-            {busy ? "Uploading..." : "Upload"}
+            {busy ? "Working…" : pending.length ? (replaceId ? "Confirm replacement" : "Confirm upload") : "Upload"}
           </button>
         </>
       )}

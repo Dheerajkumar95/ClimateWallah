@@ -54,6 +54,10 @@ def set_auth_cookies(response: Response, token: str, csrf: str):
         key="access_token", value=token, httponly=True, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",
     )
+    set_csrf_cookie(response, csrf)
+
+
+def set_csrf_cookie(response: Response, csrf: str):
     response.set_cookie(
         key="csrf_token", value=csrf, httponly=False, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",

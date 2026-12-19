@@ -55,11 +55,29 @@ export const api = axios.create({
   withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
+// Share only concurrent lookups. Never replay a write or cache a token across sessions.
+let sessionRequest;
+function csrfForSession() {
+  if (!sessionRequest) {
+    sessionRequest = api.get("/auth/csrf")
+      .then(({data}) => data.csrf_token)
+      .finally(() => { sessionRequest = undefined; });
+  }
+  return sessionRequest;
+}
+
+api.interceptors.request.use(async (config) => {
   const method = (config.method || "get").toLowerCase();
 
   if (["post", "put", "patch", "delete"].includes(method)) {
-    const token = getCookie("csrf_token");
+    const url = new URL(config.url, API + "/");
+    if (url.origin !== new URL(API).origin) return config;
+    let token = getCookie("csrf_token");
+    if (/^\/(energy|client|reviewer)\//.test(config.url) &&
+        (!token || url.origin !== window.location.origin) &&
+        !/\/(register|apply|login|verify|verify-otp|resend-otp)$/.test(config.url)) {
+      token = await csrfForSession();
+    }
 
     if (token) {
       config.headers = config.headers || {};
