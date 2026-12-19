@@ -248,3 +248,21 @@ def test_portfolio_batches_people(monkeypatch):
     assert len(rows)==1000 and find.call_count==1
     assert rows[0]["client"]["organization"]=="Test"
     assert rows[-1]["reviewer"]=={"name":"Reviewer"}
+
+
+def test_sensitive_actions_can_be_withheld_independently():
+    from app.services.access import enforce, ACTIONS, action_for
+    from fastapi import Request
+    paths=["/api/admin/portal/assign","/api/admin/portal/projects/id/finalize",
+           "/api/collaboration/project/award/upload","/api/admin/portal/checklists/IGBC/Commercial/publish",
+           "/api/admin/portal/payouts/id","/api/admin/portal/payment-settings",
+           "/api/admin/portal/reviewers/id/password","/api/energy/audits/id/assign"]
+    assert {action_for(path) for path in paths}==set(ACTIONS)
+    for path in paths:
+        request=Request({"type":"http","path":path,"method":"POST","headers":[],"query_string":b""})
+        account={"delegated":True,"permissions":{ACTIONS[action_for(path)]:"manage"}}
+        enforce(request,account)
+        account["blocked_actions"]=[action_for(path)]
+        with pytest.raises(HTTPException) as denied:
+            enforce(request,account)
+        assert denied.value.status_code==403

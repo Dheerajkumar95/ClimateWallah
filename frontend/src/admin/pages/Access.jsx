@@ -2,7 +2,7 @@ import React,{useEffect,useState} from "react";
 import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
 
-const empty = {name:"",email:"",password:"",permissions:{},active:true};
+const empty = {name:"",email:"",password:"",permissions:{},blocked_actions:[],active:true};
 export default function Access(){
   const [list,setList]=useState({modules:[],accounts:[]});
   const [form,set]=useState(empty);
@@ -16,7 +16,7 @@ export default function Access(){
   async function save(e){
     e.preventDefault(); lock(true);
     try{
-      if(form.id) await api.put("/access/admins/"+form.id,{active:form.active,permissions:form.permissions});
+      if(form.id) await api.put("/access/admins/"+form.id,{active:form.active,permissions:form.permissions,blocked_actions:form.blocked_actions||[]});
       else await api.post("/access/admins",form);
       set(empty);toast.success("Administrator access saved");await load();
     }catch(err){toast.error(apiError(err.response?.data?.detail));}finally{lock(false);}
@@ -37,8 +37,31 @@ export default function Access(){
           <select className="rounded-lg border p-2" value={form.permissions[k]||""} onChange={e=>{
             const permissions={...form.permissions};if(e.target.value)permissions[k]=e.target.value;else delete permissions[k];set({...form,permissions});
           }}><option value="">No access</option><option value="view">View</option><option value="manage">Manage</option></select></label>)}
+        {Object.entries(list.actions||{}).filter(([,module])=>form.permissions[module]==="manage").map(([action])=>
+          <label key={action} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!(form.blocked_actions||[]).includes(action)} onChange={e=>{
+              const blocked=new Set(form.blocked_actions||[]);
+              if(e.target.checked)blocked.delete(action);else blocked.add(action);
+              set({...form,blocked_actions:[...blocked]});
+            }}/>{{assign:"Assign reviewers",finalize:"Approve final reviews",awards:"Publish authority documents",publish:"Publish checklists",gateway:"Configure payment gateway",payouts:"Manage payouts",credentials:"Reset reviewer passwords",assign_audits:"Assign energy auditors"}[action]}
+          </label>)}
+        {form.id&&<GrantHistory key={form.id} id={form.id}/>}
         <button disabled={busy||!list.modules.length} className="rounded-lg bg-[#19523c] p-3 text-white">{form.id?"Update permissions":"Create administrator"}</button>
       </form>
     </div>
   </div>;
+}
+
+function GrantHistory({id}){
+  const [rows,set]=useState(null);
+  return <details onToggle={e=>{
+    if(e.currentTarget.open&&!rows)api.get("/access/admins/"+id+"/history").then(r=>set(r.data)).catch(()=>toast.error("History unavailable"));
+  }}>
+    <summary className="cursor-pointer text-sm font-medium">Recent permission changes</summary>
+    {rows?.map((r,i)=><div className="border-t py-2 text-sm" key={i}>
+      <p>{new Date(r.at).toLocaleString()} · {r.active?"Enabled":"Disabled"} · {r.by}</p>
+      <p>{Object.entries(r.permissions||{}).map(([key,v])=>key+" ("+v+")").join(", ")||"No modules"}</p>
+      {!!r.blocked_actions?.length&&<p>Restricted · {r.blocked_actions.join(", ")}</p>}
+    </div>)}
+  </details>;
 }

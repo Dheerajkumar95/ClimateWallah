@@ -832,26 +832,12 @@ async def _reviewer_account(user: dict) -> dict:
     # Never expose the encrypted bank/UPI payload to a browser.  It is only
     # decrypted inside the server immediately before a payout is created.
     full["payout_profile"] = safe_payout_profile
-    if full["role"] == "auditor":
-        totals["projects_completed"] = await db.energy_audits.count_documents({"auditor_id":user["id"],"status":"completed"})
-    else:
-        totals["projects_completed"] = await db.certification_projects.count_documents({"reviewer_id":user["id"],"status":{"$in":["forwarded","certified","rejected"]}})
+    from app.services.portfolio import professional_metrics
+    portfolio=await professional_metrics(db,full,_now())
+    totals["projects_completed"]=portfolio["completed"]
     usage = await db.plan_usage.find_one({"_id":user["id"]+"-"+period()}) or {}
-    auditor=full["role"]=="auditor"
-    projects=db.energy_audits if auditor else db.certification_projects
-    owner="auditor_id" if auditor else "reviewer_id"
-    activity={}
-    async for row in projects.aggregate([
-        {"$match":{owner:user["id"],"status":{"$ne":"deleted"}}},
-        {"$group":{"_id":"$status","count":{"$sum":1}}}
-    ]):
-        activity[row["_id"]]=row["count"]
-    total=sum(activity.values())
-    resolved=totals["projects_completed"]
     return {
-        "portfolio":{"total":total,"active":max(0,total-resolved),"returned":activity.get("changes_requested",0),
-                     "completed":resolved,"completion":round(resolved*100/total) if total else None,
-                     "finalized":activity.get("certified",0),"rejected":activity.get("rejected",0)},
+        "portfolio":portfolio,
         "usage":len(usage.get("projects",[])),
         "limit":(await billing_settings()).get(full["role"]+"_monthly_limit",0),
         "profile": full,

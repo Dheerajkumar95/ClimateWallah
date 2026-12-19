@@ -100,3 +100,21 @@ class FileTests(unittest.TestCase):
         self.assertTrue(inspect_file("plan.pdf", b"abc")["flags"])
         self.assertTrue(inspect_file("plan.pdf", b"%PDF-1.7")["flags"])
         self.assertTrue(inspect_file("plan.jpg", b"")["flags"])
+
+
+class PortfolioTests(unittest.TestCase):
+    def test_ist_deadline(self):
+        from app.services.portfolio import metrics, local
+        p={"status":"certified","assignment":{"assigned_at":"2025-12-30T19:00:00Z","due_date":"2025-12-31"},
+           "forwarded_at":"2025-12-31T19:00:00Z","recommended_score":{"claimed_total":71},"final_score":{"claimed_total":69}}
+        r=metrics([p,{"status":"deleted"},{"status":"assigned","assignment":{"due_date":"2025-12-30"}}],
+                  False,local("2026-01-02T12:00:00Z"))
+        self.assertEqual((r["total"],r["median_hours"],r["mean_change"]),(2,24,2))
+        self.assertEqual((r["on_time"],r["overdue"],r["dated"]),(0,1,1))
+        self.assertEqual(r["months"][-1],{"month":"2026-01","count":1})
+
+    def test_auditor_without_dates(self):
+        from app.services.portfolio import metrics, local
+        r=metrics([{"status":"completed","assigned_at":"unknown"}],True,local("2026-01-02T12:00:00Z"))
+        self.assertEqual(r["completed"],1)
+        self.assertIsNone(r["median_hours"])

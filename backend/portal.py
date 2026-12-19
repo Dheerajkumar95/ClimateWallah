@@ -1225,6 +1225,9 @@ async def reviewer_forward(project_id: str, data: CommentInput, user: dict = Dep
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project cannot be forwarded from its current state.")
     rec = p.get("reviewer_recommendations") or {}
+    gaps=missing_evidence(p,project_view_template(p))
+    if gaps:
+        raise HTTPException(409,"Complete missing or rejected evidence before forwarding: "+", ".join(gaps[:6]))
     rec_score = score_project_responses(p, rec, "recommended_points")
     if not rec_score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="Mark all mandatory criteria as met in your recommendation before forwarding.")
@@ -1350,6 +1353,13 @@ async def admin_portal_client_detail(
     }
 
     return client
+
+@portal.get("/admin/portal/certification-projects/assignment/options")
+async def reviewer_options(user: dict = Depends(current_admin_portal)):
+    rows=await admin_portal_reviewers(user)
+    fields=("id","name","specialisation","project_types","active_assignments","max_workload","available","eligibility_reason")
+    return [{key:r.get(key) for key in fields} for r in rows]
+
 
 @portal.get("/admin/portal/reviewers")
 async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
@@ -1565,6 +1575,8 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     project = await db.certification_projects.find_one({"id": data.project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if project.get("reviewer_id")==data.reviewer_id:
+        raise HTTPException(409,"This reviewer is already assigned.")
     reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
     if not reviewer:
         raise HTTPException(status_code=404, detail="Reviewer not found")

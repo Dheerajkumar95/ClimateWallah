@@ -154,6 +154,7 @@ export default function ReviewerAccount() {
             ["Completion rate",account.portfolio.completion===null?"—":account.portfolio.completion+"%"]].map(([k,v])=>
               <div key={k} className="rounded-xl bg-emerald-50 p-3"><div className="text-2xl font-semibold">{v}</div>{k}</div>)}
         </div>
+        <Performance report={account.portfolio} auditor={auditor}/>
         {!auditor&&<p className="mt-3 text-sm">Final decisions · {account.portfolio.finalized} approved · {account.portfolio.rejected} rejected</p>}
       </section>}
       <section className={`rounded-2xl border p-5 ${statusTone}`}>
@@ -222,3 +223,37 @@ function PriceRow({ label, value, strong }) { return <div className={`flex justi
 function formatDate(value) { if (!value) return "—"; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN"); }
 
 function reviewerStatusLabel(status) { return ({ pending_documents: "Pending Documents", pending_review: "Under Review", changes_requested: "Changes Requested", approved: "Approved", rejected: "Rejected", suspended: "Suspended" })[status] || "Pending"; }
+
+function Performance({report:r,auditor}){
+  if(!r.months?.length)return null;
+  const peak=Math.max(1,...r.months.map(m=>m.count));
+  const current=r.months.at(-1), previous=r.months.at(-2);
+  const values=[
+    ["Median turnaround",r.timed?r.median_hours+" h":"—",r.timed+" dated reviews"],
+    ...(auditor?[
+      ["Information requests resolved",r.requests?r.resolved+" / "+r.requests:"—","Requests you raised"]
+    ]:[
+      ["On-time handoffs",r.dated?r.on_time+" / "+r.dated:"—",r.overdue+" active past due"],
+      ["Mean score adjustment",r.compared?r.mean_change+" pts":"—",r.compared+" final decisions"]
+    ])
+  ];
+  return <div className="mt-5 grid gap-5 border-t pt-4 lg:grid-cols-2">
+    <div>
+      <h3 className="font-semibold">Review performance</h3>
+      {values.map(([k,v,hint])=><div key={k} className="flex items-center justify-between gap-3 border-b py-2">
+        <div className="text-sm">{k}<small className="block text-slate-500">{hint}</small></div><strong>{v}</strong>
+      </div>)}
+    </div>
+    <div className="rounded-xl bg-slate-50 p-4">
+      <h3 className="font-semibold">Completed reviews</h3>
+      <p className="text-xs text-slate-600">{current.count} this month so far · {previous.count} last month</p>
+      <ol className="mt-3 flex items-end gap-2">
+        {r.months.map(m=><li key={m.month} className="min-w-0 flex-1 text-center text-xs" aria-label={m.month+" · "+m.count}>
+          {m.count}<div className="mx-auto my-1 w-3/4 rounded-t bg-emerald-700" style={{height:Math.max(1,68*m.count/peak)}}/>
+          {new Date(m.month+"-01T12:00:00Z").toLocaleDateString("en-IN",{month:"short",timeZone:"UTC"})}
+        </li>)}
+      </ol>
+      <p className="mt-3 text-xs text-slate-600">Calendar months in India. Missing dates are excluded from time metrics.</p>
+    </div>
+  </div>;
+}

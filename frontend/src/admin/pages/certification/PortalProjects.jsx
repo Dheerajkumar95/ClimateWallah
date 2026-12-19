@@ -25,7 +25,7 @@ export default function PortalProjects() {
   };
 
   const loadReviewers = () => {
-    api.get("/admin/portal/reviewers")
+    api.get("/admin/portal/certification-projects/assignment/options")
       .then(({ data }) => setReviewers(data))
       .catch(() => setReviewers([]));
   };
@@ -200,7 +200,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
     api.get(`/admin/portal/certification-projects/${projectId}`)
       .then(({ data }) => {
         setDetail(data);
-        setSelectedReviewer(data.reviewer_id || null);
+        setSelectedReviewer(null);
         if (data.assignment) {
           setMeta({
             due_date: data.assignment.due_date || "",
@@ -254,7 +254,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
           <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
         </div>
 
-        {!detail ? <div className="p-10"><Spin /></div> : detail === false ? (
+        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
           <div className="p-10 text-center text-[#667085]">Project not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">
@@ -265,6 +265,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                 return (
                   <button
                     key={reviewer.id}
+                    disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
                     type="button"
                     onClick={() => setSelectedReviewer(reviewer.id)}
                     data-testid={`assign-reviewer-${reviewer.id}`}
@@ -279,6 +280,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                       </div>
                       <div className="text-right text-xs">
                         <div className={reviewer.available ? "text-[#172033]" : "text-amber-600"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
+                        {!reviewer.available&&<div>{reviewer.eligibility_reason||"Workload full"}</div>}
                         {!typeMatches && <div className="text-amber-600">type mismatch</div>}
                       </div>
                     </div>
@@ -416,7 +418,7 @@ function FinalizeModal({ projectId, onClose, onDone }) {
           <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
         </div>
 
-        {!detail ? <div className="p-10"><Spin /></div> : detail === false ? (
+        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
           <div className="p-10 text-center text-[#667085]">Not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">

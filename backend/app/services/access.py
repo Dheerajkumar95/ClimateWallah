@@ -5,6 +5,35 @@ from fastapi import HTTPException
 MODULES = ("energy", "certification", "checklists", "billing", "people", "audit")
 
 
+ACTIONS = {
+    "assign": "certification", "finalize": "certification", "awards": "certification",
+    "publish": "checklists", "payouts": "billing", "gateway": "billing",
+    "credentials": "people", "assign_audits": "energy",
+}
+
+
+def action_for(path):
+    parts=path.split("/")
+    if path.startswith("/api/collaboration/") and "award" in parts:
+        return "awards"
+    if path.startswith("/api/energy/") and parts[-1] in ("assign","unassign"):
+        return "assign_audits"
+    if not path.startswith("/api/admin/portal/"):
+        return None
+    if parts[4]=="assign" or parts[-1]=="unassign":
+        return "assign"
+    if parts[-1]=="finalize":
+        return "finalize"
+    if parts[-1]=="publish":
+        return "publish"
+    if parts[4].startswith("payout"):
+        return "payouts"
+    if parts[4]=="payment-settings":
+        return "gateway"
+    if parts[-1]=="password":
+        return "credentials"
+
+
 def root(account):
     identity = os.getenv("SUPER_ADMIN_ID")
     if identity:
@@ -46,5 +75,9 @@ def enforce(request, account):
         return
     module = module_for(path)
     level = (account.get("permissions") or {}).get(module)
+    if request.method not in ("GET","HEAD"):
+        action=action_for(path)
+        if action and action in account.get("blocked_actions",[]):
+            raise HTTPException(403,"This operation is restricted by the Super Admin.")
     if not module or level not in ("view", "manage") or (request.method not in ("GET", "HEAD") and level != "manage"):
         raise HTTPException(403, "This action is outside your assigned permissions.")

@@ -64,6 +64,7 @@ async def create_indexes():
     await db.audit_logs.create_index([("created_at", -1)])
     await db.audit_logs.create_index([("actor_id", 1), ("created_at", -1)])
 
+    await db.energy_requests.create_index([("requested_by",1),("status",1)])
     await db.energy_audits.create_index("id", unique=True)
     await db.energy_audits.create_index("client_id")
     await db.energy_audits.create_index("auditor_id")
