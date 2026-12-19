@@ -7,7 +7,21 @@ const basic=(label,points=1)=>[label,a=>a*points];
 const test=(labels)=>[labels,(...values)=>Number(values.every(Boolean))];
 const rain=(mm)=>[12,10,8,6,4][[250,350,500,700,Infinity].findIndex(n=>mm<=n)];
 
-export function method(id,tenant){
+export function pathways(id,tenant){
+  if(id==="gnb4-ee-credit-2")return [
+    ["ecsbc","ECSBC 2024 · simulated"],
+    ["ashrae","ASHRAE 90.1-2022 · Appendix G"],
+    ...(!tenant?[["prescriptive","Non-air-conditioned · prescriptive"]]:[])
+  ];
+  if(id==="gnb4-ee-credit-3")return [
+    ["onsite","On-site generation"],["offsite","Off-site supply"],["combined","Combined supply"]
+  ];
+  return [];
+}
+
+export function method(id,tenant,path){
+  const choices=pathways(id,tenant);
+  if(path&&!choices.some(([k])=>k===path))return null;
   const rules={
     "ssp-mr-1":test("Statutory compliance|Applicable approvals checked"),
     "ssp-mr-2":test("Erosion controls|Topsoil protection|Worker facilities"),
@@ -55,6 +69,23 @@ export function method(id,tenant){
     "id-credit-3":["#Verified impact measures",n=>n>=4?4:0],
     "id-credit-4":basic("Principal participant holds a valid IGBC AP credential")
   };
+  if(path==="ashrae"){
+    rules["ee-credit-2"]=["#Annual baseline cost|#Proposed annual cost",
+      (b,p)=>tier(reduction(b,p),Array.from({length:tenant?13:10},(_,i)=>(tenant?0.5:1)+0.5*i))];
+  }
+  if(path==="prescriptive"){
+    rules["ee-credit-2"]=["#Critical air-conditioned area %|Fenestration verified|Wall assembly verified|Roof assembly verified|#Interior lighting power reduction %|Lighting controls verified|Eligible AC efficiency verified|Low-energy comfort system verified|Eligible hot water system verified|Eligible fans verified",
+      (ac,w,wall,roof,lpd,light,cooling,comfort,hot,fan)=>ac>10?NaN:
+        Math.min(10,w+wall+roof+tier(lpd,[20,30],true)+light+(ac>0?2*cooling:0)+comfort+hot+2*fan)];
+  }
+  if(path==="offsite"){
+    rules["ee-credit-3"]=["#Annual consumption kWh|#Eligible off-site supply kWh|Supply and agreement evidence checked",
+      (n,g,verified)=>verified?2*tier(percent(g,n),tenant?[10,20,30,40]:[50,65,80,95],true):0];
+  }
+  if(path==="combined"){
+    rules["ee-credit-3"]=["#Annual consumption kWh|#On-site generation kWh|#Eligible off-site supply kWh|No double counting and supply evidence checked",
+      (n,g,o,verified)=>!g||!o?NaN:verified?tier(percent(g+o,n),tenant?[5,10,15,20,25,30,35,40,45,50]:[10,20,30,40,50,60,70,80,90,95],true):0];
+  }
   const key=id.replace(/^gnb4-/,"");
   if(!id.startsWith("gnb4-")||!rules[key])return null;
   const [spec,fn]=rules[key],labels=spec.split("|");
@@ -63,6 +94,8 @@ export function method(id,tenant){
     if(args.some((n,i)=>!Number.isFinite(n)||n<0||(labels[i].endsWith("%")&&n>100)))return null;
     if(/^#(Total|Site area|Non-roof|Average|Annual|Baseline|Wastewater|Simulated|Air-conditioned|Kitchen|Eligible construction|Building occupants)/.test(labels[0])&&!args[0])return null;
     if(["ssp-credit-3","ssp-credit-4","wc-credit-5","wc-credit-6","bmr-credit-4"].includes(key)&&args[1]>args[0])return null;
+    if(labels.some((label,i)=>/^#(Amenities|Total eligible parking|Equipped spaces|Additional infrastructure|Sub-metered|Integrated smart|Metered applications|BMS-controlled|Civil products|Mechanical and electrical|Other products|Verified|Distinct)/.test(label)&&!Number.isInteger(args[i])))return null;
+    if(key==="wc-credit-7"&&args[1]>args[0])return null;
     const n=fn(...args);
     return Number.isFinite(n)?Math.min(Math.floor(n),cap):null;
   }};

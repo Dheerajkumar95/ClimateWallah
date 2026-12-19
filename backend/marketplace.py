@@ -861,7 +861,7 @@ async def reviewer_notifications(user: dict = Depends(require_role("reviewer","a
 
 
 @marketplace.post("/reviewer/notifications/{notification_id}/read")
-async def reviewer_notification_read(notification_id: str, user: dict = Depends(current_reviewer_write)):
+async def reviewer_notification_read(notification_id: str, user: dict = Depends(require_role_write("reviewer","auditor"))):
     await db.notifications.update_one({"id": notification_id, "user_id": user["id"]}, {"$set": {"read": True, "read_at": now_iso()}})
     return {"read": True}
 
@@ -1014,7 +1014,7 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
     if method == "qr":
         reference = f"QR-{uuid.uuid4().hex[:10].upper()}"
         row = {**base, "provider": "qr_upi", "status": "awaiting_payment", "provider_order_id": reference,
-               "transaction_id": None, "upi_id": settings.get("upi_id"), "payee_name": settings.get("payee_name"),
+               "upi_id": settings.get("upi_id"), "payee_name": settings.get("payee_name"),
                "qr_image_url": settings.get("qr_image_url")}
         await db.payment_orders.insert_one(copy.deepcopy(row))
         return _payment_order_response(row)
@@ -1063,6 +1063,40 @@ async def reviewer_plan_order(data: PaymentOrderInput, user: dict = Depends(curr
     return await _make_payment_order("reviewer_monthly_plan", user["id"], await reviewer_plan_quote(), method=data.method)
 
 
+async def _extend_professional_plan(order, payment_id, paid_at):
+    # A retry after a notification/database failure must not grant an extra month.
+    role=order["kind"].removesuffix("_monthly_plan")
+    if role not in ("reviewer","auditor"):
+        raise HTTPException(409,"Invalid subscription type.")
+    owner={"id":order["owner_id"],"role":role}
+    days=int(order["quote"]["plan_days"]) if "plan_days" in order.get("quote",{}) else 30
+    if days<=0:
+        raise HTTPException(409,"Invalid plan duration.")
+    for _ in range(5):
+        user=await db.users.find_one(owner,{"subscription":1,"applied_plan_orders":1,"requires_subscription":1})
+        if not user:
+            raise HTTPException(409,"Plan account unavailable.")
+        previous=user.get("subscription") or {}
+        if order["id"] in user.get("applied_plan_orders",[]):
+            return previous
+        current=_subscription_state(user)
+        extend=current.get("active") and current.get("ends_at")
+        start=datetime.fromisoformat(current["ends_at"]) if extend else datetime.fromisoformat(paid_at)
+        subscription={
+            "status":"active","starts_at":(previous.get("starts_at") or paid_at) if extend else paid_at,
+            "ends_at":(start+timedelta(days=days)).isoformat(),"extended_at":paid_at if extend else None,
+            "order_id":order.get("provider_order_id") or order.get("razorpay_order_id"),
+            "payment_id":payment_id,"transaction_id":payment_id,"provider":order.get("provider","razorpay"),
+            "mode":"live","updated_at":paid_at}
+        applied=await db.users.update_one(
+            {**owner,"subscription":user.get("subscription"),"applied_plan_orders":{"$ne":order["id"]}},
+            {"$addToSet":{"applied_plan_orders":order["id"]},
+             "$set":{"subscription":subscription,"requires_subscription":True,"updated_at":paid_at}})
+        if applied.matched_count:
+            return subscription
+    raise HTTPException(409,"Concurrent renewal. Retry the existing order.")
+
+
 async def _apply_paid_order(order: dict, payment_id: str) -> None:
     await _assert_live_payment(order["owner_id"], order.get("project_id"), order)
     provider = order.get("provider", "razorpay")
@@ -1090,20 +1124,7 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
                 }, "updated_at": paid_at,
             }})
         elif order["kind"] in ("reviewer_monthly_plan","auditor_monthly_plan"):
-            user = await db.users.find_one({"id": order["owner_id"]}) or {}
-            current = _subscription_state(user)
-            start = _now()
-            if current.get("active") and current.get("ends_at"):
-                start = datetime.fromisoformat(current["ends_at"])
-            days = int(order.get("quote", {}).get("plan_days", 30))
-            existing_subscription = user.get("subscription") or {}
-            subscription = {
-                "status": "active", "starts_at": existing_subscription.get("starts_at") or _now().isoformat(),
-                "ends_at": (start + timedelta(days=days)).isoformat(), "extended_at": paid_at if current.get("active") else None,
-                "order_id": order.get("provider_order_id") or order.get("razorpay_order_id"), "payment_id": payment_id,
-                "transaction_id": transaction_id, "provider": provider, "mode": "live", "updated_at": paid_at,
-            }
-            await db.users.update_one({"id": order["owner_id"]}, {"$set": {"subscription": subscription, "requires_subscription":True, "updated_at": paid_at}})
+            subscription=await _extend_professional_plan(claimed,payment_id,paid_at)
             await _notify(order["owner_id"], f"plan-active-{order['id']}", "Professional plan activated",
                           f"Your plan is active until {subscription['ends_at'][:10]}.", "success")
         else:
@@ -1182,8 +1203,8 @@ async def client_payment_status(internal_id: str, user: dict = Depends(current_c
 
 
 @marketplace.get("/reviewer/payments/orders/{internal_id}/status")
-async def reviewer_payment_status(internal_id: str, user: dict = Depends(current_reviewer)):
-    row = await db.payment_orders.find_one({"id": internal_id, "owner_id": user["id"], "kind": "reviewer_monthly_plan"}, {"_id": 0})
+async def reviewer_payment_status(internal_id: str, user: dict = Depends(require_role("reviewer","auditor"))):
+    row = await db.payment_orders.find_one({"id": internal_id, "owner_id": user["id"], "kind": user["role"]+"_monthly_plan"}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Payment order not found.")
     return _payment_order_response(row) | {"status": row.get("status"), "paid_at": row.get("paid_at")}
@@ -1200,8 +1221,8 @@ async def client_invoices(user: dict = Depends(current_client)):
 
 
 @marketplace.get("/reviewer/invoices")
-async def reviewer_invoices(user: dict = Depends(current_reviewer)):
-    return await _invoice_rows(user["id"], "reviewer")
+async def reviewer_invoices(user: dict = Depends(require_role("reviewer","auditor"))):
+    return await _invoice_rows(user["id"], user["role"])
 
 
 async def _invoice_pdf(order_id: str, owner: dict):
@@ -1220,7 +1241,7 @@ async def client_invoice_pdf(order_id: str, user: dict = Depends(current_client)
 
 
 @marketplace.get("/reviewer/invoices/{order_id}/pdf")
-async def reviewer_invoice_pdf(order_id: str, user: dict = Depends(current_reviewer)):
+async def reviewer_invoice_pdf(order_id: str, user: dict = Depends(require_role("reviewer","auditor"))):
     return await _invoice_pdf(order_id, user)
 
 
@@ -1235,7 +1256,10 @@ async def razorpay_webhook(request: Request):
     payment = (((payload.get("payload") or {}).get("payment") or {}).get("entity") or {})
     order = await db.payment_orders.find_one({"razorpay_order_id": payment.get("order_id"), "provider": "razorpay"}, {"_id": 0})
     if order and event in {"payment.captured", "order.paid"}:
-        await _apply_paid_order(order, payment.get("id") or "webhook")
+        if (not payment.get("id") or payment.get("currency")!=order.get("currency","INR")
+                or payment.get("amount")!=order.get("amount_paise") or payment.get("status")!="captured"):
+            raise HTTPException(409,"Payment does not match this order.")
+        await _apply_paid_order(order, payment["id"])
     elif order and event == "payment.failed":
         await db.payment_orders.update_one({"id": order["id"], "status": {"$in": ["created", "failed"]}}, {"$set": {"status": "failed", "updated_at": now_iso()}})
     return {"received": True}

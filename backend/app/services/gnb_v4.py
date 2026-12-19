@@ -53,7 +53,7 @@ def commercial_pack():
     return pack
 
 
-def validate_claim(criterion, response):
+def validate_claim(criterion, response, occupancy=None):
     if not isinstance(response, dict) or type(response.get("met", False)) is not bool:
         raise ValueError("Invalid checklist response.")
     points = response.get("claimed_points", 0)
@@ -64,6 +64,11 @@ def validate_claim(criterion, response):
         raise ValueError("Claim whole points for this checklist.")
     if not isinstance(response.get("notes", ""), str):
         raise ValueError("Invalid notes.")
+    if "pathway" in response:
+        paths={"gnb4-ee-credit-2":["ecsbc","ashrae"]+(["prescriptive"] if occupancy=="owner" else []),
+               "gnb4-ee-credit-3":["onsite","offsite","combined"]}
+        if response["pathway"] not in paths.get(criterion["id"],[]):
+            raise ValueError("Invalid calculation method for this criterion and occupancy.")
     values = response.get("inputs", [])
     exclusions = response.get("exceptions", {})
     if not isinstance(values, list) or len(values) > 20 or any(
@@ -72,7 +77,7 @@ def validate_claim(criterion, response):
     if not isinstance(exclusions, dict) or len(exclusions)>100 or any(
             k.startswith("$") or not isinstance(v,str) or len(v)>500 for k,v in exclusions.items()):
         raise ValueError("Invalid applicability notes.")
-    return {k: response[k] for k in ("met", "claimed_points", "notes", "inputs", "exceptions") if k in response}
+    return {k: response[k] for k in ("met", "claimed_points", "notes", "inputs", "exceptions", "pathway") if k in response}
 
 
 def checked_scores(template, values, field):

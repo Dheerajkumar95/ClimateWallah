@@ -25,6 +25,7 @@ const REVIEWER_NAV = [
 ];
 const AUDITOR_NAV = [
   { to: "/auditor/account", label: "Plan & earnings", Icon: WalletCards },
+  { to: "/auditor/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
   { to: "/auditor", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/auditor/energy", label: "AI Energy Audit", Icon: Building2 },
 ];

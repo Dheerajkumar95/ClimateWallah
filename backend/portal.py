@@ -870,7 +870,7 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         if k not in criteria:
             raise HTTPException(422, "Unknown criterion for this section.")
         try:
-            merged[k] = validate_claim(criteria[k], v)
+            merged[k] = validate_claim(criteria[k], v,p.get("occupancy_type","owner"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
     proceed = bool(data.completed_categories)  # frontend sends completed_categories=[...] to signal Save & Continue
@@ -1065,7 +1065,7 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
         if key not in criteria:
             raise HTTPException(422, "Unknown or locked requirement.")
         try:
-            responses[key] = validate_claim(criteria[key], value)
+            responses[key] = validate_claim(criteria[key], value,p.get("occupancy_type","owner"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
     update = {"responses": responses, "updated_at": now_iso()}

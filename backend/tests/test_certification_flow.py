@@ -155,3 +155,35 @@ def test_credit_review_flow(monkeypatch):
             await projects.delete_one({"id": project_id})
             mongo.close()
     asyncio.run(exercise())
+
+
+@pytest.mark.skipif(os.getenv("RUN_CERT_FLOW") != "1", reason="Requires isolated MongoDB")
+def test_renewal_retries(monkeypatch):
+    from datetime import datetime,timedelta,timezone
+    from motor.motor_asyncio import AsyncIOMotorClient
+    import marketplace
+    assert os.getenv("DB_NAME")=="cw_ci_energy" and os.environ["MONGO_URL"]=="mongodb://127.0.0.1:27017"
+
+    async def run():
+        mongo=AsyncIOMotorClient(os.environ["MONGO_URL"],io_loop=asyncio.get_running_loop())
+        database=mongo[os.environ["DB_NAME"]]
+        monkeypatch.setattr(marketplace,"db",database)
+        now=datetime.now(timezone.utc)
+        uid=uuid4().hex
+        await database.users.insert_one({"id":uid,"role":"auditor","email":uid+"@example.com"})
+        try:
+            order={"id":uuid4().hex,"owner_id":uid,"kind":"auditor_monthly_plan","quote":{"plan_days":30}}
+            async def renew(o):
+                return await marketplace._extend_professional_plan(o,o["id"],now.isoformat())
+            await asyncio.gather(renew(order),renew(order))
+            first=await database.users.find_one({"id":uid})
+            assert datetime.fromisoformat(first["subscription"]["ends_at"])==now+timedelta(days=30)
+            await asyncio.gather(renew({**order,"id":uuid4().hex}),renew({**order,"id":uuid4().hex}))
+            result=await renew(order)
+            assert datetime.fromisoformat(result["ends_at"])==now+timedelta(days=90)
+            with pytest.raises(HTTPException):
+                await renew({**order,"kind":"reviewer_monthly_plan"})
+        finally:
+            await database.users.delete_one({"id":uid})
+            mongo.close()
+    asyncio.run(run())

@@ -144,7 +144,7 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
     if not row:
         raise HTTPException(422,"Criterion unavailable.")
     try:
-        result=validate_claim(row,data.response)
+        result=validate_claim(row,data.response,p.get("occupancy_type","owner"))
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
     responses=p.get("responses") or {}

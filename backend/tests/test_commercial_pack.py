@@ -133,3 +133,14 @@ class PassportTests(unittest.TestCase):
         self.assertNotIn("hidden",str(result))
         self.assertIsNone(result["authority"])
         self.assertEqual(result["submissions"][1]["changed"],["y"])
+
+
+class PathwayTests(unittest.TestCase):
+    def test_supported_paths(self):
+        criterion={"id":"gnb4-ee-credit-2","mandatory":False,"max_points":10}
+        response={"pathway":"prescriptive","claimed_points":4}
+        self.assertEqual(validate_claim(criterion,response,"owner"),response)
+        with self.assertRaises(ValueError):
+            validate_claim(criterion,response,"tenant")
+        with self.assertRaises(ValueError):
+            validate_claim(criterion,{"pathway":"offsite"},"owner")

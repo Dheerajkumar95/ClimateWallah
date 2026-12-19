@@ -250,6 +250,7 @@ function App() {
                 <Route index element={<WorkspaceDashboard role="auditor" />} />
                 <Route path="account" element={<ReviewerAccount />} />
                 <Route path="energy" element={<EnergyWorkspace role="auditor" />} />
+                <Route path="invoices" element={<Invoices />} />
                 <Route path="profile" element={<ProfilePage />} />
               </Route>
               <Route
