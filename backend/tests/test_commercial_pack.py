@@ -15,6 +15,7 @@ class CommercialTests(unittest.TestCase):
                 section["max_points"] = section["max_points"][occupant]
                 for row in section["criteria"]:
                     row["max_points"] = row["max_"+occupant]
+                    self.assertTrue(all(row["documents"][stage] for stage in ("Precertification", "Certification")))
                     answers[row["id"]] = {"met": True, "claimed_points": row["max_points"]}
             self.assertEqual(len(answers), 45)
             self.assertEqual(sum(a["claimed_points"] == 0 for a in answers.values()), 12)

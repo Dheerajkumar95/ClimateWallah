@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from rating_template import COMMERCIAL_TEMPLATE
+from app.services.evidence_guidance import GUIDANCE
 
 SECTIONS = (
     ("ssp", "Site Selection and Planning",
@@ -40,7 +41,9 @@ def commercial_pack():
         rows = []
         for kind, entries in (("MR", [(title, 0) for title in required]), ("Credit", credits)):
             for i, entry in enumerate(entries, 1):
+                pre, final = GUIDANCE[f"{key}-{kind.lower()}-{i}"]
                 rows.append({
+                    "documents": {"Precertification": pre.split("|"), "Certification": final.split("|")},
                     "id": f"gnb4-{key}-{kind.lower()}-{i}", "code": f"{key.upper()} {kind} {i}",
                     "order": len(rows), "name": entry[0], "mandatory": kind == "MR",
                     "max_owner": entry[1], "max_tenant": entry[-1],

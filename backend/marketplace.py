@@ -522,6 +522,15 @@ def _validate_template(template: dict) -> None:
         if not criteria:
             raise HTTPException(400, "Every section requires at least one checklist item.")
         for criterion in criteria:
+            documents = criterion.get("documents") or {}
+            if not isinstance(documents, dict):
+                raise HTTPException(422, "Invalid document guidance.")
+            if documents:
+                for stage in ("Precertification", "Certification"):
+                    rows = documents.get(stage, [])
+                    if not isinstance(rows, list) or any(not isinstance(row, str) for row in rows):
+                        raise HTTPException(422, "Enter one document per line.")
+                    documents[stage] = [row.strip() for row in rows if row.strip()]
             if criterion.get("guide_id") and not re.fullmatch("[a-f0-9]{32}", str(criterion["guide_id"])):
                 raise HTTPException(422, "Invalid PDF reference.")
             if criterion.get("tutorial_url") and not re.fullmatch(

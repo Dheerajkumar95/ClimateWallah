@@ -53,9 +53,13 @@ export function EvidenceUploader({
   projectId,
   criterionId,
   files = [],
+  documents,
   editable = true,
   onChange,
 }) {
+  const [stage, setStage] = useState("Precertification");
+  const stages = ["Precertification", "Certification"];
+  const hasStages = stages.some(name => documents?.[name]?.length);
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,6 +91,7 @@ export function EvidenceUploader({
         form.append("file", file);
         form.append("scope", criterionId ? "evidence" : "media");
         if (criterionId) form.append("criterion_id", criterionId);
+        if (hasStages) form.append("stage", stage);
         if (replaceId) form.append("replace_id", replaceId);
         const {data} = await api.post(`/client/projects/${projectId}/files`, form);
         saved = replaceId ? saved.map(f => f.id === replaceId ? data : f) : [...saved, data];
@@ -132,6 +137,18 @@ export function EvidenceUploader({
       className="mt-3"
       data-testid={`evidence-${criterionId}`}
     >
+      {hasStages && (
+        <div className="mb-3 rounded-lg bg-[#f5f8f6] p-3">
+          <div className="flex flex-wrap gap-2">
+            {stages.map(name => <button key={name} type="button" aria-pressed={stage===name}
+              disabled={busy || pending.length > 0} onClick={() => setStage(name)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold ${stage===name ? "bg-[#20523e] text-white" : "bg-white"}`}>
+              {name} ({files.filter(file => file.stage===name).length})</button>)}
+          </div>
+          <p className="mt-3 text-xs font-medium">Suggested documents · check the guideline for applicability</p>
+          <ul className="mt-2 list-disc pl-5 text-sm">{(documents[stage] || []).map((title,i) => <li key={i}>{title}</li>)}</ul>
+        </div>
+      )}
       {(files || []).length > 0 && (
         <div className="mb-3 space-y-2">
           {files.map((file) => {
@@ -157,6 +174,7 @@ export function EvidenceUploader({
                   className="flex min-w-0 flex-1 items-center gap-2 text-sm text-[#172033] hover:text-[#246447]"
                   title="Open evidence"
                 >
+                  {file.stage && <span className="text-xs">{file.stage}</span>}
                   <FileText className="h-4 w-4 shrink-0" />
 
                   <span className="truncate">

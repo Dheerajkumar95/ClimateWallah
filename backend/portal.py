@@ -898,13 +898,15 @@ async def _discard_attachment(project_id, record):
 
 @portal.post("/client/projects/{project_id}/files")
 async def upload_client_file(project_id: str, file: UploadFile = File(...), scope: str = Form("evidence"),
-                             criterion_id: str = Form(None), replace_id: str = Form(None),
+                             criterion_id: str = Form(None), replace_id: str = Form(None), stage: str = Form(None),
                              user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(409, "Files can only be uploaded while the project is editable.")
     if scope != ("evidence" if criterion_id else "media"):
         raise HTTPException(422, "Choose the attachment destination.")
+    if stage and stage not in ("Precertification", "Certification"):
+        raise HTTPException(422, "Unknown document stage.")
     path, records = _attachment_field(p, criterion_id)
     previous = next((f for f in records if f["id"] == replace_id), None)
     if replace_id and not previous:
@@ -916,6 +918,7 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
     rec["scope"] = scope
     if criterion_id:
         rec["criterion_id"] = criterion_id
+        rec["stage"] = previous.get("stage") if previous and previous.get("stage") else stage
     query = {"id": project_id, "status": p["status"]}
     update = {"$set": {"updated_at": now_iso()}}
     if previous:

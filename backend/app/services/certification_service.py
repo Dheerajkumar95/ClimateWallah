@@ -96,6 +96,7 @@ def shape_template(template: dict, occupancy: str = "owner") -> dict:
                 "code": criterion.get("code") or "Criterion",
                 "name": criterion.get("name") or "Untitled criterion",
                 "description": criterion.get("description") or "",
+                "documents": copy.deepcopy(criterion.get("documents") or {}),
                 "guide_id": criterion.get("guide_id") or "",
                 "tutorial_url": criterion.get("tutorial_url") or "",
                 "mandatory": bool(criterion.get("mandatory")),

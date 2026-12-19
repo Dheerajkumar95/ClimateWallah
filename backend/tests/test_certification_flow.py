@@ -20,6 +20,9 @@ def test_credit_review_flow(monkeypatch):
     monkeypatch.setattr(api, "_portal_email", AsyncMock())
 
     async def exercise():
+        from motor.motor_asyncio import AsyncIOMotorClient
+        mongo = AsyncIOMotorClient(os.environ["MONGO_URL"], io_loop=asyncio.get_running_loop())
+        monkeypatch.setattr(api, "db", mongo[os.environ["DB_NAME"]])
         project_id = uuid4().hex
         client = {"name": "Owner", "id": uuid4().hex, "role": "client"}
         reviewer = {"name": "Reviewer", "id": uuid4().hex, "role": "reviewer"}
@@ -63,4 +66,5 @@ def test_credit_review_flow(monkeypatch):
                 "Review", "Revision", "Review"]
         finally:
             await projects.delete_one({"id": project_id})
+            mongo.close()
     asyncio.run(exercise())

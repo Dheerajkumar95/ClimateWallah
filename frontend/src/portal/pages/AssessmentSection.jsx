@@ -603,7 +603,7 @@ export default function AssessmentSection() {
                         value={response.notes ?? ""} onChange={e => patch({notes:e.target.value})}/>
                       <details className="cw-evidence">
                         <summary>Supporting evidence ({files.length})</summary>
-                        <div><EvidenceUploader projectId={id} criterionId={item.id} files={files}
+                        <div><EvidenceUploader projectId={id} criterionId={item.id} documents={item.documents} files={files}
                           editable={editable && !busy} onChange={updated => setEvidence(current => ({...current, [item.id]: updated}))}/></div>
                       </details>
                     </div>

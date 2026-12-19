@@ -450,6 +450,12 @@ function GuideEditor({ item, onChange }) {
         <a className="underline" href={API+"/checklist-guides/"+item.guide_id} target="_blank" rel="noopener noreferrer">View PDF ↗</a>
         <button type="button" className="ml-4" onClick={() => onChange(item.id,{guide_id:""})}>Detach</button>
       </div>}
+      {["Precertification","Certification"].map(stage =>
+        <label key={stage}>{stage} documents · one per line
+          <textarea rows={3} className="mt-1 block w-full rounded-lg border p-2"
+            value={(item.documents?.[stage] || []).join("\n")}
+            onChange={event => onChange(item.id,{documents:{...item.documents,[stage]:event.target.value.split("\n")}})}/>
+        </label>)}
       <Field label="YouTube video link (optional)"><TextInput value={item.tutorial_url || ""} onChange={url => onChange(item.id,{tutorial_url:url.trim()})}/></Field>
     </div>
   </details>;
