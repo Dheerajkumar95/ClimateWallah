@@ -43,13 +43,19 @@ def test_credit_review_flow(monkeypatch):
         try:
             from app.api import collaboration as room
             monkeypatch.setattr(room,"db",api.db)
+            report = await room.readiness_report(project_id, client)
+            assert report["points"] == 2 and not report["gaps"]
+            assert sum(item["gain"] for item in report["options"]) == 98
+            task = await room.send(project_id,"Check site","Inspection","",None,reviewer)
+            assert (await room.resolve(project_id,task["id"],True,client))["done"]
             msg = await room.send(project_id,"Check plan","Message","",None,reviewer)
             with pytest.raises(HTTPException) as denied:
                 await room.messages(project_id,user={"id":"other","role":"client"})
             assert denied.value.status_code == 404
             await room.receipt(project_id,room.Receipt(ids=[msg["id"]],seen=True),client)
             feed = await room.messages(project_id,user=reviewer)
-            assert feed[0]["seen"] == feed[0]["delivered"] == [client["id"]]
+            sent = next(m for m in feed if m["id"]==msg["id"])
+            assert sent["seen"] == sent["delivered"] == [client["id"]]
             recs = api.RecommendationsInput(recommendations={
                 **prerequisites, credit: {"recommended_points": 1, "feedback": "Provide plan"}})
             await api.reviewer_save_recommendations(project_id, recs, reviewer)

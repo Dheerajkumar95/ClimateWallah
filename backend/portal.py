@@ -852,8 +852,8 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         update["completed_categories"] = completed
         update["current_category_index"] = new_current
     write = {"$set": update}
-    if p["status"] == "changes_requested":
-        changes = _score_changes(p.get("responses"), merged, user, "Revision")
+    if p["status"] in ("draft", "changes_requested"):
+        changes = _score_changes(p.get("responses"), merged, user, "Revision" if p["status"] == "changes_requested" else "Draft")
         if changes:
             write["$push"] = {"score_history": {"$each": changes}}
     result = await db.certification_projects.update_one(
@@ -868,6 +868,7 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
 
 
 async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_scope: dict | None = None) -> dict:
+    from app.services.screening import inspect_file
     ext = os.path.splitext(up.filename or "")[1].lower()
     if ext not in ALLOWED_UPLOAD_EXT:
         raise HTTPException(status_code=400, detail=f"File type {ext or '?'} not allowed.")
@@ -883,6 +884,7 @@ async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_sco
         "id": fid, "filename": fname, "original_name": up.filename,
         "url": f"/api/uploads/evidence/{project_id}/{fname}",
         "size": len(content), "content_type": content_type,
+        "screening": inspect_file(fname, content),
         "uploaded_at": now_iso(), "status": "pending", "review": None,
     }
 
@@ -1004,10 +1006,14 @@ async def reviewer_review_evidence(project_id: str, file_id: str, data: Evidence
     arr = (p.get("evidence") or {}).get(data.criterion_id, [])
     if not any(f["id"] == file_id for f in arr):
         raise HTTPException(status_code=404, detail="Evidence file not found")
+    prior = next(f for f in arr if f["id"] == file_id)
     review = {"status": data.status, "comment": data.comment, "by": user.get("name"), "at": now_iso()}
     result = await db.certification_projects.update_one(
         {"id": project_id, "status": p["status"], "reviewer_id": user["id"], f"evidence.{data.criterion_id}.id": file_id},
-        {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review}},
+        {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review, "updated_at":now_iso()},
+         "$push":{"score_history":{"criterion":data.criterion_id,"actor_id":user["id"],"actor":user.get("name"),
+            "kind":"File review","at":review["at"],"before":{"file":prior.get("original_name"),"status":prior.get("status")},
+            "after":review}}},
     )
     if not result.matched_count:
         raise HTTPException(409, "Review changed. Refresh to continue.")
@@ -1031,7 +1037,8 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
             raise HTTPException(422, str(exc)) from exc
     update = {"responses": responses, "updated_at": now_iso()}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": p["status"], "responses": p.get("responses")}, {"$set": update})
+        {"id": project_id, "status": p["status"], "responses": p.get("responses")}, {"$set": update,
+            "$push":{"score_history":{"$each":_score_changes(p.get("responses"),responses,user,"Edit")}}})
     if not result.matched_count:
         raise HTTPException(409, "Assessment changed. Refresh to continue.")
     merged = {**p, **update}

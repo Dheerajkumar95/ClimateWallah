@@ -145,10 +145,21 @@ export default function ReviewerAccount() {
         <button onClick={load} className="inline-flex items-center gap-2 self-start rounded-lg border border-[#E4E7EC] bg-white px-3 py-2 text-sm text-[#172033] hover:bg-[#F6F8FA]"><RefreshCw className="h-4 w-4" /> Refresh</button>
       </div>
 
+      {account.portfolio&&<section className="rounded-2xl border bg-white p-5 text-emerald-950">
+        <h2 className="font-semibold">My portfolio</h2>
+        <p className="mb-4 text-sm text-slate-600">Current assignments and outcomes · {account.portfolio.total} projects</p>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[["Active",account.portfolio.active],["Awaiting changes",account.portfolio.returned],
+            [auditor?"Reviews issued":"Sent for final review",account.portfolio.completed],
+            ["Completion rate",account.portfolio.completion===null?"—":account.portfolio.completion+"%"]].map(([k,v])=>
+              <div key={k} className="rounded-xl bg-emerald-50 p-3"><div className="text-2xl font-semibold">{v}</div>{k}</div>)}
+        </div>
+        {!auditor&&<p className="mt-3 text-sm">Final decisions · {account.portfolio.finalized} approved · {account.portfolio.rejected} rejected</p>}
+      </section>}
       <section className={`rounded-2xl border p-5 ${statusTone}`}>
         <div className="flex items-start gap-3">
           {approved ? <CheckCircle2 className="mt-0.5 h-6 w-6 text-[#172033]" /> : <ShieldCheck className="mt-0.5 h-6 w-6 text-amber-700" />}
-          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? "Admin verification complete. Keep the reviewer plan active to receive new assignments." : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
+          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? "Admin verification complete. Keep your plan active to receive new assignments." : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
         </div>
       </section>
 

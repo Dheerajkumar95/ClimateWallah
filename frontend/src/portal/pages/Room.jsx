@@ -1,3 +1,4 @@
+import Readiness from "./Readiness";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {Link,useParams} from "react-router-dom";
 import {api,API,apiError} from "@/lib/api";
@@ -82,7 +83,7 @@ export default function Room({pid,expanded=false}){
     try{await fn();if(form){form.reset();name("");}await refresh();}
     catch(e){failed(e);}finally{lock(false);}
   }
-  const tabs=["Discussion","Checklist","Activity"];
+  const tabs=["Discussion","Checklist","Readiness","Activity"];
   if(data?.role==="owner")tabs.push("Access");
   return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
     <summary><MessagesSquare size={19}/> {expanded&&data?data.name:"Project collaboration"} <span>⌄</span></summary>
@@ -100,7 +101,9 @@ export default function Room({pid,expanded=false}){
           <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
       </>}
       {tab==="Checklist"&&<Contribution data={data} base={base} refresh={refresh}/>}
-      {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}</li>)}</ol>}
+      {tab==="Readiness"&&<Readiness base={base} data={data} refresh={refresh}/> }
+      {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
+        {(h.before||h.after)&&<details><summary>View changes</summary><pre className="whitespace-pre-wrap">Before {JSON.stringify(h.before??null,null,2)}<br/>After {JSON.stringify(h.after??null,null,2)}</pre></details>}</li>)}</ol>}
       {tab==="Discussion"&&<>
         <div ref={list} className="cr-feed">
           {!messages.length&&<p>Messages and project updates will appear here.</p>}
@@ -108,6 +111,13 @@ export default function Room({pid,expanded=false}){
             <strong>{m.name} · {m.role}</strong> <small>{new Date(m.created_at).toLocaleString()}</small>
             {m.kind!=="Message"&&<p><b>{m.kind}</b> {m.due&&new Date(m.due).toLocaleString()}</p>}
             <p>{m.body}</p>
+            {m.kind!=="Message"&&<div className="cr-line">
+              {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
+              {!data.locked&&data.role!=="viewer"&&(data.role!=="editor"||m.sender===me)&&<button disabled={busy} onClick={()=>run(async()=>{
+                await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
+                update((await api.get(base+"/messages")).data);
+              })}>{m.done?"Reopen":"Mark complete"}</button>}
+            </div>}
             {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
             {m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
           </article>)}
@@ -123,7 +133,7 @@ export default function Room({pid,expanded=false}){
           {kind!=="Message"&&<input type="datetime-local" aria-label="Date and time" name="due" required/>}</div>
           <textarea rows={2} name="body" maxLength={4000} placeholder="Write a project update…"/>
           <div className="cr-line"><label className="cursor-pointer"><Paperclip size={16} className="inline"/> {file||"Attach file · 10 MB"}
-          <input type="file" name="file" className="sr-only" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv" onChange={e=>name(e.target.files[0]?.name||"")}/></label>
+          <input type="file" name="file" className="sr-only" capture={kind==="Inspection"?"environment":undefined} accept={kind==="Inspection"?"image/jpeg,image/png,image/webp":".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv"} onChange={e=>name(e.target.files[0]?.name||"")}/></label>
           <button disabled={busy}><Send size={16} className="inline"/> Send</button></div>
         </form>}
       </>}

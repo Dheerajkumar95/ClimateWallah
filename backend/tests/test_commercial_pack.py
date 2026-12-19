@@ -89,3 +89,14 @@ class StageTests(unittest.TestCase):
         self.assertEqual(missing_evidence(p,tpl),["A · Receipt"])
         p.update(responses={"a":{"exceptions":{"? Receipt":"Not installed"}}})
         self.assertEqual(missing_evidence(p,tpl),[])
+
+
+class FileTests(unittest.TestCase):
+    def test_advisory_checks(self):
+        from app.services.screening import inspect_file
+        good = inspect_file("plan.pdf", b"%PDF-1.7\n%%EOF")
+        self.assertEqual(good["flags"], [])
+        self.assertEqual(good["digest"],inspect_file("plan2.PDF", b"%PDF-1.7\n%%EOF")["digest"])
+        self.assertTrue(inspect_file("plan.pdf", b"abc")["flags"])
+        self.assertTrue(inspect_file("plan.pdf", b"%PDF-1.7")["flags"])
+        self.assertTrue(inspect_file("plan.jpg", b"")["flags"])
