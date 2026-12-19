@@ -1,0 +1,66 @@
+"""Exercise the review state machine on the CI-only MongoDB service."""
+import asyncio
+import os
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+
+
+@pytest.mark.skipif(os.getenv("RUN_CERT_FLOW") != "1", reason="Requires isolated MongoDB")
+def test_credit_review_flow(monkeypatch):
+    assert os.getenv("DB_NAME") == "cw_ci_energy"
+    assert os.getenv("MONGO_URL") == "mongodb://127.0.0.1:27017"
+    import portal as api
+    from app.services.certification_service import shape_template
+    from app.services.gnb_v4 import commercial_pack
+
+    monkeypatch.setattr(api, "_portal_notify", AsyncMock())
+    monkeypatch.setattr(api, "_portal_email", AsyncMock())
+
+    async def exercise():
+        project_id = uuid4().hex
+        client = {"name": "Owner", "id": uuid4().hex, "role": "client"}
+        reviewer = {"name": "Reviewer", "id": uuid4().hex, "role": "reviewer"}
+        template = shape_template(commercial_pack(), "tenant")
+        assert [c["max_points"] for c in template["categories"]] == [15, 20, 29, 13, 12, 11]
+        prerequisites = {r["id"]: {"met": True} for c in template["categories"]
+                         for r in c["criteria"] if r["mandatory"]}
+        credit = "gnb4-ssp-credit-1"
+        slug = template["categories"][0]["slug"]
+        projects = api.db.certification_projects
+        await projects.insert_one({
+            "id": project_id, "name": "CI", "client_id": client["id"], "reviewer_id": reviewer["id"],
+            "project_type": "Commercial", "occupancy_type": "tenant", "template_snapshot": template,
+            "responses": {**prerequisites, credit: {"claimed_points": 2}},
+            "status": "assigned", "review_payment": {"status": "paid"}, "version": 1,
+        })
+        try:
+            recs = api.RecommendationsInput(recommendations={
+                **prerequisites, credit: {"recommended_points": 1, "feedback": "Provide plan"}})
+            await api.reviewer_save_recommendations(project_id, recs, reviewer)
+            section = await api.get_assessment_section(project_id, slug, client)
+            assert all(row["decision"] is None for row in section["section"]["criteria"])
+            await api.reviewer_request_changes(project_id, api.CommentInput(comment="Update plan"), reviewer)
+            section = await api.get_assessment_section(project_id, slug, client)
+            item = next(r for r in section["section"]["criteria"] if r["id"] == credit)
+            assert item["decision"]["status"] == "Partially accepted"
+            patch = api.ResponsesInput(responses={credit: {"claimed_points": 1, "notes": "Revised"}})
+            await api.save_assessment_section(project_id, slug, patch, client)
+            await api.submit_client_project(project_id, client)
+            await api.reviewer_forward(project_id, api.CommentInput(), reviewer)
+            with pytest.raises(HTTPException) as locked:
+                await api.reviewer_save_recommendations(project_id, recs, reviewer)
+            assert locked.value.status_code == 409
+            with pytest.raises(HTTPException) as closed:
+                await api.save_assessment_section(project_id, slug, patch, client)
+            assert closed.value.status_code == 409
+            doc = await projects.find_one({"id": project_id})
+            assert doc["status"] == "forwarded"
+            assert doc["shared_review"][credit]["status"] == "Accepted"
+            assert [h["kind"] for h in doc["score_history"] if h["criterion"] == credit] == [
+                "Review", "Revision", "Review"]
+        finally:
+            await projects.delete_one({"id": project_id})
+    asyncio.run(exercise())
