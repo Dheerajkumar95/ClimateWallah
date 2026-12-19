@@ -68,6 +68,13 @@ def test_credit_review_flow(monkeypatch):
             with pytest.raises(HTTPException) as forbidden:
                 await room.feed(project_id,revision=page["revision"],user={"id":"other","role":"client"})
             assert forbidden.value.status_code==404
+            stamp="2020-01-01T00:00:00+00:00"
+            await api.db.room_messages.insert_many([{"project":project_id,"id":uuid4().hex,"created_at":stamp,"kind":"Message"} for _ in range(43)])
+            last=await room.feed(project_id,user=client)
+            first=last["rows"][0]
+            earlier=await room.feed(project_id,before=first["created_at"],cursor=first["id"],user=client)
+            assert last["more"] and not earlier["more"]
+            assert len({m["id"] for m in earlier["rows"]+last["rows"]})==45
             recs = api.RecommendationsInput(recommendations={
                 **prerequisites, credit: {"recommended_points": 1, "feedback": "Provide plan"}})
             await api.reviewer_save_recommendations(project_id, recs, reviewer)
