@@ -694,7 +694,9 @@ async def replace_contacts(project_id: str, contacts: list[ProjectContact], user
     result = await db.certification_projects.update_one(
         {"id": project_id, "client_id": user["id"], "status": "draft", "team": project.get("team")},
         {"$set": {"team": updated, "updated_at": at},
-         "$push": {"timeline": {"event": "Project contacts updated", "actor": user.get("name"), "at": at}}})
+         "$push": {"room_history":{"kind":"Project contacts","actor":user.get("name"),"actor_id":user["id"],
+                    "at":at,"before":project.get("team",[]),"after":updated,"private":True},
+                   "timeline": {"event": "Project contacts updated", "actor": user.get("name"), "at": at}}})
     if not result.matched_count:
         raise HTTPException(409, "Project changed or locked. Refresh before editing.")
     return updated
@@ -1109,6 +1111,7 @@ async def reviewer_project(project_id: str, user: dict = Depends(current_reviewe
     if not p:
         raise HTTPException(status_code=404, detail="Assignment not found")
     p["score"] = score_project(p)
+    p.pop("authority_award", None)
     p["template"] = project_view_template(p)
     rec = p.get("reviewer_recommendations") or {}
     p["recommended_score"] = score_project_responses(p, rec, "recommended_points")

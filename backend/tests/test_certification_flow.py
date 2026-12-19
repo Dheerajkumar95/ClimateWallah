@@ -83,7 +83,38 @@ def test_credit_review_flow(monkeypatch):
             assert doc["shared_review"][credit]["status"] == "Accepted"
             assert [h["kind"] for h in doc["score_history"] if h["criterion"] == credit] == [
                 "Review", "Revision", "Review"]
+            with pytest.raises(HTTPException) as locked_room:
+                await room.resolve(project_id,task["id"],False,client)
+            assert locked_room.value.status_code == 403
+            from io import BytesIO
+            import email_service
+            from fastapi import UploadFile
+            admin={"id":"admin","role":"admin","name":"Verifier"}
+            await projects.update_one({"id":project_id},{"$set":{"status":"certified","certification_type":"IGBC"}})
+            await api.db.users.insert_one({**client,"active":True,"email_verified":True,
+                                            "email":client["id"]+"@example.com"})
+            pdf=b"%PDF-1.7\n%%EOF"
+            mail=AsyncMock(return_value=True)
+            monkeypatch.setattr(email_service,"send_email",mail)
+            monkeypatch.setattr(room.storage,"save_bytes",AsyncMock())
+            monkeypatch.setattr(room.storage,"open_by_key",AsyncMock(return_value=(pdf,{})))
+            award=await room.upload_award(project_id,"CI-reference","Silver",
+                                          UploadFile(file=BytesIO(pdf),filename="certificate.pdf"),admin)
+            assert not (await room.award_status(project_id,client))["award"]
+            with pytest.raises(HTTPException) as hidden:
+                await room.award_pdf(project_id,client)
+            assert hidden.value.status_code==404
+            confirmation=room.Confirmation(number="CI-reference",verified_against_authority=True)
+            result=await room.publish(project_id,award["id"],confirmation,admin)
+            assert result["delivery"]=="sent"
+            assert (await room.award_pdf(project_id,client)).body==pdf
+            with pytest.raises(HTTPException) as duplicate:
+                await room.publish(project_id,award["id"],confirmation,admin)
+            assert duplicate.value.status_code==409
+            mail.assert_awaited_once()
+            assert mail.call_args.kwargs["attachments"][0]["content"]==pdf
         finally:
+            await api.db.users.delete_one({"id":client["id"]})
             await api.db.room_messages.delete_many({"project":project_id})
             await api.db.notifications.delete_many({"user_id":client["id"]})
             await projects.delete_one({"id": project_id})

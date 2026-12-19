@@ -25,6 +25,7 @@ export function Shared(){
 function Contribution({data,base,refresh}){
   const [key,pick]=useState("");
   const [value,change]=useState({});
+  const [pending,setPending]=useState(false);
   const choices=data.sections.flatMap(s=>s.criteria);
   const row=choices.find(r=>r.id===key);
   return <section>
@@ -37,6 +38,19 @@ function Contribution({data,base,refresh}){
         <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!data.editable} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
       <textarea placeholder="Evidence and notes" disabled={!data.editable} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
       {(data.evidence[key]||[]).map(f=><a key={f.id} href={API+"/uploads/evidence/"+base.split("/").pop()+"/"+f.filename} target="_blank" rel="noreferrer">{f.original_name} ↗</a>)}
+      {data.editable&&<form key={key} className="cr-line" onSubmit={async e=>{
+        e.preventDefault();const form=e.currentTarget;
+        setPending(true);
+        try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();toast.success("Evidence attached");}
+        catch(err){failed(err);}finally{setPending(false);}
+      }}>
+        <input type="hidden" name="key" value={key}/>
+        <select name="document" aria-label="Document type"><option value="">Supporting evidence</option>
+          {(row.documents?.[data.stage]||[]).map(d=><option key={d} value={d}>{d}</option>)}
+        </select>
+        <input type="file" name="file" required aria-label="Evidence" className="max-w-full"/>
+        <button disabled={pending}>Upload evidence</button>
+      </form>}
       {data.editable&&<button onClick={()=>api.put(base+"/contribute",{key,response:value}).then(()=>{toast.success("Contribution saved"); refresh();}).catch(failed)}>Save contribution</button>}
     </div>}
   </section>;
@@ -70,7 +84,7 @@ export default function Room({pid,expanded=false}){
         const visible=tab==="Discussion" && document.hasFocus() && !!list.current &&
           list.current.getBoundingClientRect().bottom<=window.innerHeight && list.current.getBoundingClientRect().top>=0 && bottom;
         const ids=rows.filter(m=>m.sender!==me && !(visible?m.seen:m.delivered).includes(me)).map(m=>m.id);
-        if(ids.length) await api.put(base+"/receipts",{ids,seen:!!visible});
+        if(ids.length) await api.put(base+"/receipts",{ids,seen:!!visible}).catch(e=>{if(e.response?.status!==403)throw e;});
         if(bottom)requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});
       }catch(e){if(active && [403,404].includes(e.response?.status)){set(null);report("Access unavailable");}}
       finally{fetching=false;}

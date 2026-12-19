@@ -1,5 +1,6 @@
 """Project room with individual identities, scoped grants and acknowledged messages."""
 from uuid import uuid4
+from io import BytesIO
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, File, Form, UploadFile, Response
 from pydantic import BaseModel, Field, EmailStr
@@ -52,8 +53,12 @@ async def modify(p, user, fields, event):
     change = {"$set":{**fields, "updated_at":now_iso()}, "$push":{"room_history":event}}
     if "criterion" in event:
         change["$push"]["score_history"] = event
-    result = await db.certification_projects.update_one({"id":p["id"],"status":p["status"],
-        "updated_at":p.get("updated_at"),"reviewer_id":p.get("reviewer_id"),"members":p.get("members")}, change)
+    where={"id":p["id"],"status":p["status"],"updated_at":p.get("updated_at"),
+           "reviewer_id":p.get("reviewer_id"),"members":p.get("members")}
+    for key in ("evidence","responses"):
+        if key in fields:
+            where[key]=p.get(key)
+    result = await db.certification_projects.update_one(where, change)
     if not result.matched_count:
         raise HTTPException(409, "Project changed. Reopen the workspace before editing.")
 
@@ -149,9 +154,11 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
 async def details(pid:str,user=Depends(read)):
     p,role=await room(pid,user)
     sections=project_view_template(p).get("categories",[])
-    return {"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
+    events=[h for h in p.get("room_history",[]) if "criterion" not in h and
+            (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
+    return {"stage":p.get("evidence_stage"),"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
         "editable":bool(edit_allowed(p,role)), "members":p.get("members",[]) if role=="owner" else [],
-        "assisted":p.get("assisted",False),"history":sorted([h for h in p.get("room_history",[]) if "criterion" not in h]+p.get("score_history",[]),key=lambda h:h.get("at","")),
+        "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")),
         "responses":p.get("responses",{}),"evidence":p.get("evidence",{}),
         "sections":[c for c in sections if c["order"]<=p.get("current_category_index",0)]}
 
@@ -435,12 +442,42 @@ async def reuse(pid:str,source:str,fid:str,user=Depends(current_client_write)):
                 doc=await storage.open_by_key(f"evidence/{source}/{f['filename']}")
                 if not doc:
                     raise HTTPException(404,"File unavailable.")
-                rec=await _save_upload(pid,UploadFile(file=None,filename=f["original_name"]),doc[0],p)
+                rec=await _save_upload(pid,UploadFile(file=BytesIO(doc[0]),filename=f["original_name"]),doc[0],p)
                 stage=f.get("stage")
                 label=f.get("document")
                 rec.update(scope="evidence",criterion_id=key,stage=stage,source_file=fid,
                            document=label if label in (row.get("documents") or {}).get(stage,[]) else None)
-                await modify(p,user,{"evidence":{**evidence,key:[*evidence.get(key,[]),rec]}},
-                             history(user,"Reused evidence",criterion=key,after={"file":rec["original_name"]}))
+                await attach_record(pid,p,user,key,rec,"Reused evidence")
                 return {"saved":True}
     raise HTTPException(404,"No matching document.")
+
+
+async def attach_record(pid,p,user,key,rec,kind):
+    evidence=p.get("evidence") or {}
+    try:
+        await modify(p,user,{"evidence":{**evidence,key:[*evidence.get(key,[]),rec]}},
+                     history(user,kind,criterion=key,after={"file":rec["original_name"]}))
+    except HTTPException as exc:
+        if exc.status_code==409:
+            await storage.delete_by_key(f"evidence/{pid}/{rec['filename']}")
+        raise
+
+
+@router.post("/{pid}/contribute/file")
+async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:UploadFile=File(...),user=Depends(write)):
+    from portal import _save_upload, MAX_UPLOAD
+    p,role=await room(pid,user)
+    if not edit_allowed(p,role):
+        raise HTTPException(403,"Editing unavailable.")
+    row=next((i for c in project_view_template(p)["categories"] if c["order"]<=p.get("current_category_index",0)
+              for i in c["criteria"] if i["id"]==key),None)
+    stage=p.get("evidence_stage")
+    if not row or (document and document not in (row.get("documents") or {}).get(stage,[])):
+        raise HTTPException(422,"Unknown requirement or document.")
+    content=await file.read(MAX_UPLOAD+1)
+    if not content:
+        raise HTTPException(422,"Select a non-empty document.")
+    rec=await _save_upload(pid,file,content,p)
+    rec.update(scope="evidence",criterion_id=key,stage=stage,document=document)
+    await attach_record(pid,p,user,key,rec,"Evidence")
+    return {"saved":True}
