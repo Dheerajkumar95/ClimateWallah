@@ -1,3 +1,4 @@
+import { DeleteDraft, ProjectTools } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { Loader2, Lock, Check, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
@@ -85,7 +86,10 @@ export default function ProjectOverview() {
 
   return (
     <div data-testid="project-overview">
-      <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<StatusBadge status={project.status} />} />
+      <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
+        {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
+        {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
+      <ProjectTools key={project.id} data={d} />
 
       {d.review_payment?.status === "paid" && (
         <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700" data-testid="review-payment-status">
@@ -95,7 +99,7 @@ export default function ProjectOverview() {
 
       {d.review_payment?.status === "demo_waived" && <div className="mb-5 text-xs text-charcoal/60">Demonstration review · No payment collected</div>}
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
-        <ShieldCheck className="h-4 w-4 text-natural-green" /> RES Internal / Preliminary Assessment — not an official IGBC certification.
+        <ShieldCheck className="h-4 w-4 text-natural-green" /> ClimateWallah internal assessment · Official certification is issued separately.
       </div>
 
       {d.reviewer_comment && (
@@ -108,7 +112,7 @@ export default function ProjectOverview() {
         <div className={`mb-5 rounded-xl px-4 py-4 ${d.official_record.decision === "certified" ? "bg-turquoise/10 border border-turquoise/40" : "bg-red-50 border border-red-200"}`} data-testid="final-banner">
           <div className="flex items-center gap-2">
             {d.official_record.decision === "certified" ? <Award className="h-5 w-5 text-deep-forest-green" /> : <AlertCircle className="h-5 w-5 text-red-500" />}
-            <span className="font-medium text-charcoal">{d.official_record.decision === "certified" ? `Certified — ${d.official_record.band}` : "Not certified"}</span>
+            <span className="font-medium text-charcoal">{d.official_record.decision === "certified" ? `Internal assessment approved · ${d.official_record.band}` : "Internal assessment declined"}</span>
           </div>
           <div className="text-sm text-charcoal/70 mt-1.5">Final score <strong>{d.official_record.final_total}/{d.official_record.total_max}</strong>{d.official_record.certificate_number && <> · Certificate <strong>{d.official_record.certificate_number}</strong></>}</div>
           {d.official_record.decision === "certified" && (d.official_record.certificate_pdf_url || d.official_record.docket_pdf_url || d.official_record.review_report_pdf_url) && (

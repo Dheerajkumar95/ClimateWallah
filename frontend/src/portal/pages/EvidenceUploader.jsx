@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import {
-  Paperclip,
+  Upload,
   Loader2,
   X,
   FileText,
@@ -57,8 +57,8 @@ export function EvidenceUploader({
         const formData = new FormData();
 
         formData.append("file", selectedFile);
-        formData.append("scope", "evidence");
-        formData.append("criterion_id", criterionId);
+        formData.append("scope", criterionId ? "evidence" : "media");
+        if (criterionId) formData.append("criterion_id", criterionId);
 
         const { data } = await api.post(
           `/client/projects/${projectId}/files`,
@@ -66,9 +66,9 @@ export function EvidenceUploader({
         );
 
         uploadedFiles.push(data);
+        onChange?.([...(files || []), ...uploadedFiles]);
       }
 
-      onChange?.([...(files || []), ...uploadedFiles]);
       toast.success("Evidence uploaded successfully");
     } catch (error) {
       toast.error(
@@ -200,10 +200,10 @@ export function EvidenceUploader({
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Paperclip className="h-4 w-4" />
+              <Upload className="h-4 w-4" />
             )}
 
-            {busy ? "Uploading..." : "Attach evidence"}
+            {busy ? "Uploading..." : "Upload"}
           </button>
         </>
       )}

@@ -252,6 +252,7 @@ class GuidelinesInput(BaseModel):
 
 
 class CertificationTypeInput(BaseModel):
+    coming_soon: bool = False
     code: str
     name: str
     full_name: str | None = None
@@ -367,6 +368,7 @@ async def public_certification_types():
         configured = await db.certification_checklists.distinct(
             "project_type", {"certification_code": row["code"], "status": "published"}
         )
+        row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
         row["configured_project_types"] = configured
     return rows
 
@@ -376,6 +378,7 @@ async def public_certification_type(code: str):
     row = await db.certification_types.find_one({"code": normalise_code(code), "active": True}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Certification type not found")
+    row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
     row["configured_project_types"] = await db.certification_checklists.distinct(
         "project_type", {"certification_code": row["code"], "status": "published"}
     )
@@ -384,7 +387,10 @@ async def public_certification_type(code: str):
 
 @marketplace.get("/admin/portal/certification-types")
 async def admin_certification_types(user: dict = Depends(current_admin_portal)):
-    return await db.certification_types.find({}, {"_id": 0}).sort("display_order", 1).to_list(100)
+    rows = await db.certification_types.find({}, {"_id": 0}).sort("display_order", 1).to_list(100)
+    for row in rows:
+        row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
+    return rows
 
 
 @marketplace.post("/admin/portal/certification-types")

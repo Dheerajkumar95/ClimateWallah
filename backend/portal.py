@@ -561,6 +561,11 @@ def _project_summary(p: dict) -> dict:
         "id": p["id"], "name": p["name"], "project_type": p["project_type"],
         "certification_type": p.get("certification_type", "IGBC"),
         "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
+        "city": (p.get("location") or {}).get("city"),
+        "reporting_year": p.get("reporting_year"),
+        "built_up_area": (p.get("building_info") or {}).get("built_up_area"),
+        "built_up_unit": (p.get("building_info") or {}).get("built_up_unit", "sq.m"),
+        "site_area": (p.get("building_info") or {}).get("site_area"),
         "claimed_total": score.get("claimed_total", 0), "total_max": score.get("total_max"),
         "band": score.get("band"), "under_configuration": score.get("under_configuration", False),
         "reviewer_id": p.get("reviewer_id"), "created_at": p.get("created_at"),
@@ -571,19 +576,25 @@ def _project_summary(p: dict) -> dict:
 
 @portal.get("/client/projects")
 async def list_client_projects(user: dict = Depends(current_client)):
-    docs = await db.certification_projects.find({"client_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    docs = await db.certification_projects.find({"client_id": user["id"], "status": {"$ne": "deleted"}}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [_project_summary(p) for p in docs]
 
 
 @portal.post("/client/projects")
 async def create_client_project(data: CreateProjectInput, user: dict = Depends(current_client_write)):
-    occ = data.occupancy_type if data.occupancy_type in ("owner", "tenant") else "owner"
+    if data.occupancy_type not in ("owner", "tenant"):
+        raise HTTPException(422, "Choose owner or tenant occupancy.")
+    occ = data.occupancy_type
     certification_type = normalise_code(data.certification_type or "IGBC")
     certification = await db.certification_types.find_one(
         {"code": certification_type, "active": True}, {"_id": 0}
     )
     if not certification:
         raise HTTPException(status_code=400, detail="Invalid or inactive certification type.")
+    if certification.get("coming_soon", certification_type in ("LEED", "WELL")):
+        raise HTTPException(409, "This pathway is coming soon.")
+    if certification_type == "IGBC" and data.project_type != "Commercial":
+        raise HTTPException(409, "Only IGBC Commercial is open for new projects.")
     if area_in_sqft(data.building_info) <= 0:
         raise HTTPException(status_code=400, detail="A valid target certification or built-up area is required.")
     tpl = await published_template(certification_type, data.project_type, occ)
@@ -624,9 +635,54 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
 
 async def _get_owned_project(project_id: str, user: dict) -> dict:
     p = await db.certification_projects.find_one({"id": project_id, "client_id": user["id"]}, {"_id": 0})
-    if not p:
+    if not p or p.get("status") == "deleted":
         raise HTTPException(status_code=404, detail="Project not found")
     return p
+
+
+class DraftDeletion(BaseModel):
+    confirmation: str
+
+
+@portal.delete("/client/projects/{project_id}")
+async def remove_draft(project_id: str, data: DraftDeletion, user: dict = Depends(current_client_write)):
+    if data.confirmation != "DELETE":
+        raise HTTPException(422, "Type DELETE to confirm.")
+    await _get_owned_project(project_id, user)
+    if await db.payment_orders.find_one({"project_id": project_id, "status": {"$nin": ["failed", "cancelled", "expired"]}}):
+        raise HTTPException(409, "Resolve the project payment before deleting this draft.")
+    at = now_iso()
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "client_id": user["id"], "status": "draft", "reviewer_id": None,
+         "submitted_at": None, "snapshots.0": {"$exists": False}, "review_payment.status": {"$ne": "paid"}},
+        {"$set": {"status": "deleted", "deleted_at": at, "updated_at": at},
+         "$push": {"timeline": {"event": "Draft removed", "actor_id": user["id"], "at": at}}})
+    if not result.matched_count:
+        raise HTTPException(409, "Only unsubmitted drafts can be deleted.")
+    return {"deleted": True}
+
+
+class ProjectContact(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+[.][^@\s]+$")
+    role: str = Field(max_length=80)
+
+
+@portal.put("/client/projects/{project_id}/contacts")
+async def replace_contacts(project_id: str, contacts: list[ProjectContact], user: dict = Depends(current_client_write)):
+    project = await _get_owned_project(project_id, user)
+    emails = [c.email.casefold() for c in contacts]
+    if len(emails) != len(set(emails)) or len(contacts) > 100 or any(not c.name.strip() for c in contacts):
+        raise HTTPException(422, "Use distinct contacts with names, up to 100.")
+    updated = [c.model_dump() for c in contacts]
+    at = now_iso()
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "client_id": user["id"], "status": "draft", "team": project.get("team")},
+        {"$set": {"team": updated, "updated_at": at},
+         "$push": {"timeline": {"event": "Project contacts updated", "actor": user.get("name"), "at": at}}})
+    if not result.matched_count:
+        raise HTTPException(409, "Project changed or locked. Refresh before editing.")
+    return updated
 
 
 @portal.get("/client/projects/{project_id}")
@@ -689,10 +745,12 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     return {
         "project": {"id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
+                    "certification_type": p.get("certification_type", "IGBC"),
                     "rating_system": tpl.get("name"), "version": tpl.get("version")},
         "under_configuration": tpl.get("under_configuration", False),
         "score": score,
         "sections": _section_states(p, tpl),
+        "team": p.get("team", []), "media": p.get("media", []),
         "timeline": p.get("timeline", []),
         "reviewer_comment": p.get("reviewer_comment") if p.get("status") == "changes_requested" else None,
         "official_record": p.get("official_record"),
@@ -894,8 +952,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     }
     # If a reviewer is already assigned (resubmission after changes), route back to review
     new_status = "under_review" if p.get("reviewer_id") else "submitted"
-    await db.certification_projects.update_one(
-        {"id": project_id},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at")},
         {"$set": {
             "status": new_status,
             "version": snapshot["version"],
@@ -903,6 +961,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
             "updated_at": now_iso(),
         }, "$push": {"snapshots": snapshot}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Draft changed. Refresh and review before submitting.")
     await _add_timeline(project_id, "Submitted", p.get("status"), new_status, user.get("name") or "Client")
     return {"submitted": True, "version": snapshot["version"], "score": score, "status": new_status}
 
@@ -1309,7 +1369,7 @@ async def admin_create_reviewer(data: CreateReviewerInput, user: dict = Depends(
 
 @portal.get("/admin/portal/certification-projects")
 async def admin_portal_projects(user: dict = Depends(current_admin_portal)):
-    docs = await db.certification_projects.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    docs = await db.certification_projects.find({"status": {"$ne": "deleted"}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     out = []
     for p in docs:
         s = _project_summary(p)
