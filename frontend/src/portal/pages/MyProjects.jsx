@@ -1,3 +1,4 @@
+import PortfolioInsights from "@/workspace/PortfolioInsights";
 import {Invitations} from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -32,6 +33,7 @@ export default function MyProjects() {
         action={<Link to="/portal/projects/new" data-testid="projects-create-btn" className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><PlusCircle className="h-4 w-4" /> New Project</Link>}
       />
       <Invitations/>
+      <PortfolioInsights/>
       {!!projects.length && <div className="mb-4 flex flex-wrap items-center gap-3">
         <select className="rounded-lg border p-3" aria-label="Project year" value={year} onChange={e => setYear(e.target.value)}>
           <option value="">All years</option>{years.map(y => <option key={y}>{y}</option>)}

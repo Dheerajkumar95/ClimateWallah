@@ -1,3 +1,4 @@
+import PortfolioInsights from "@/workspace/PortfolioInsights";
 import AwardPanel from "@/portal/pages/AwardPanel";
 import Room from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
@@ -42,6 +43,7 @@ export default function PortalProjects() {
       <h1 className="mb-1 text-2xl font-serif text-[#172033]">Certification Projects</h1>
       <p className="mb-6 text-sm text-[#667085]">Assign reviewers to submitted projects, review forwarded projects and record the final certification.</p>
 
+      <PortfolioInsights/>
       <Table head={["Project", "Client", "Type", "Claimed", "Status", "Reviewer", "Actions"]} testid="cert-projects-table">
         {rows.length === 0 ? <Empty text="No certification projects yet." /> : rows.map((project) => (
           <tr key={project.id} data-testid={`cert-project-row-${project.id}`}>

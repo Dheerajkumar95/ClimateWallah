@@ -43,6 +43,22 @@ def test_credit_review_flow(monkeypatch):
         try:
             from app.api import collaboration as room
             monkeypatch.setattr(room,"db",api.db)
+            from app.api import portfolio_v1
+            import json
+            monkeypatch.setattr(portfolio_v1,"db",api.db)
+            mine=json.loads((await portfolio_v1.portfolio("",client)).body)
+            assert mine["items"][0]["id"]==project_id and "client_id" not in mine["items"][0]
+            assert not json.loads((await portfolio_v1.portfolio("",{"id":"other","role":"client"})).body)["items"]
+            from app.energy import exchange
+            monkeypatch.setattr(exchange,"db",api.db)
+            monkeypatch.setattr(exchange,"access",AsyncMock(return_value={"expected":["2025-01","2025-02"]}))
+            for month,confirmed in [("2025-01",True),("2025-02",False)]:
+                await api.db.energy_bills.insert_one({"id":uuid4().hex,"sha256":uuid4().hex,"audit_id":project_id,
+                    "month":month,"confirmed":confirmed,"data":{"kwh":123,"account":"private"}})
+            usage=json.loads((await exchange.consumption(project_id,client)).body)
+            assert usage["months"]==[{"month":"2025-01","kwh":123},{"month":"2025-02","kwh":None}]
+            assert "private" not in str(usage)
+            exchange.access.assert_awaited_once_with(project_id,client,{"expected":1,"_id":0})
             summaries = await api.list_client_projects(client)
             assert len(summaries)==1 and summaries[0]["claimed_total"]==2 and summaries[0]["total_max"]==100
             report = await room.readiness_report(project_id, client)
@@ -169,6 +185,7 @@ def test_credit_review_flow(monkeypatch):
             await api.db.users.delete_one({"id":client["id"]})
             await api.db.room_messages.delete_many({"project":project_id})
             await api.db.notifications.delete_many({"user_id":client["id"]})
+            await api.db.energy_bills.delete_many({"audit_id":project_id})
             await projects.delete_one({"id": project_id})
             mongo.close()
     asyncio.run(exercise())

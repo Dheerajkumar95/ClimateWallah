@@ -1,3 +1,4 @@
+import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useLocation, useSearchParams} from 'react-router-dom';
 import {Plus, Building2, CalendarDays, CheckCircle2, Search, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
@@ -179,6 +180,7 @@ export default function EnergyWorkspace({role}) {
               {(tools || secondaryTabs.some(([id]) => id === activeTab)) && <nav className="cw-section-nav ea-secondary-tabs" aria-label="Additional project tools">{secondaryTabs.map(([id, label]) => <button key={id} disabled={busy} className={activeTab === id ? 'cw-section-active' : ''} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}</nav>}
               {activeTab === 'workbook' && (schema ? <AuditBuildingData audit={audit} schema={schema} role={role} onEdit={edit} run={run} busy={busy}/> : schemaFallback)}
               {activeTab === 'bills' && <section className="cw-card"><MonthlyBills audit={audit} role={role} user={user} run={run} busy={busy} onDirtyChange={markDirty}/></section>}
+              {activeTab === 'bills' && <MeterComparison key={audit.id} audit={audit}/>}
               {activeTab === 'reports' && <AuditReport audit={audit} role={role} user={user} run={run} busy={busy} onContinue={() => edit('')}/>}
               {activeTab === 'requests' && <AuditTimeline audit={audit} role={role} run={run} busy={busy}/>}
               {activeTab === 'visits' && <ProjectVisits audit={audit} role={role} run={run} busy={busy}/>}

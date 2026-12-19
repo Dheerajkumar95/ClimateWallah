@@ -63,3 +63,13 @@ Use the existing session and CSRF handling. No anonymous export URLs. Changes to
 - The professional dashboard uses the current assignee. It shows median turnaround and a six-month series in India time. Unknown dates are omitted from duration metrics. Quotas use UTC calendar months. Mean absolute points adjustment is descriptive and should not be used to rank professionals.
 - Before release measure cold and warm browser loads, API p50/p95, response sizes and database query plans with representative data. CI checks correctness and query counts. CI does not measure production speed.
 - Confirm SUPER_ADMIN_ID, existing billing policy and applicable grants. Run the isolated workflow and check identity isolation, old version exports, publication retries and payment reconciliation with staging providers. Monitor index creation on existing deployments.
+
+## Additional coverage for the five partial groups
+
+These ranges identify the discussion groups. Their sizes alone cannot establish individual acceptance results.
+
+- 23–49. Commercial EE 2 and 3 use a method selection with occupancy checks. Switching methods clears incompatible inputs after confirmation. Estimates remain subject to review.
+- 137–166. Plan renewals use an order identifier and a conditional update. Retrying an applied order must not extend a subscription twice. Distinct concurrent renewals must both count. Verify live provider callbacks separately in an authorized environment.
+- 179–198. Administrators record authority events, references and dates after external filing. Clarifications and resubmissions retain the locked review record. No authority credentials or direct submission are involved.
+- 219–248. Open Portfolio analytics in certification projects. Results load on demand. Filter by year, city, occupancy or status and export the selection. Compare only similar rating versions. The award metric requires a verified record.
+- 249–262. GET /api/collaboration/v1/portfolio returns up to 100 summaries per page. Pass next as after until null. Clients see their own projects. GET /api/energy/audits/{id}/v1/monthly-consumption applies audit access checks and exports only confirmed monthly kWh, with null for unknown readings. In Bills, compare a local UTF-8 CSV with header month,kwh and one YYYY-MM row per available month. Missing readings are excluded and zero bills have no percentage. This exchange does not connect to live hardware or BIM.
