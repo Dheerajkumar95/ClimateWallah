@@ -204,3 +204,28 @@
 
 /* Wide controls stay legible and wrap cleanly on phones. */
 @media(max-width:767px){.cw-filter-control{max-width:100%;flex:1 1 auto}.cw-filter-control select{min-width:0;width:100%}.cw-dashboard-filterbar .cw-filters>.cw-btn{width:44px;padding:0}.cw-stat-top{align-items:flex-start}.cw-stat-icon{width:30px;height:30px}.cw-stat-top>span:first-child{line-height:1.4}.cw-chart-tabs button{min-height:36px}.cw-table-search input{font-size:16px}.cw-dashboard-grid .cw-table-header{flex-wrap:wrap}.cw-activity{flex-wrap:wrap}.cw-activity time{margin-left:33px}.cw-activity-copy{flex-basis:calc(100% - 33px)}}
+
+.cw-shell .cw-desktop-menu {display:none}
+.cw-topbar .cw-breadcrumb {margin-right:auto}
+.cw-shell .cw-topbar .cw-header-icon, .cw-shell .cw-topbar .cw-desktop-menu {
+  width:44px;height:44px;flex:0 0 44px;align-items:center;justify-content:center;
+  background:var(--cw-surface);color:var(--cw-ink);border:1px solid var(--cw-line);border-radius:11px;
+}
+@media screen and (min-width:1024px) {
+  .cw-shell .cw-desktop-menu {display:inline-flex}
+  .cw-shell .cw-desktop-menu:hover {background:#e6efe7}
+  .cw-shell .cw-sidebar {transition:margin-left .2s ease,visibility .2s}
+  .cw-shell.cw-collapsed .cw-sidebar {margin-left:-264px;visibility:hidden}
+  .cw-shell .cw-sidebar-scrim {display:none}
+}
+@media screen and (min-width:1024px) and (max-width:1200px){
+  .cw-shell.cw-collapsed .cw-sidebar {margin-left:-248px}
+}
+@media(max-width:1023px){
+  .cw-shell .cw-sidebar:not(.is-open){visibility:hidden}
+  .cw-shell .cw-sidebar{transition:transform .2s ease, visibility .2s}
+}
+@media(max-width:540px){
+  .cw-shell .cw-topbar{gap:8px;padding-inline:10px}
+  .cw-shell .cw-breadcrumb strong{min-width:0}
+}

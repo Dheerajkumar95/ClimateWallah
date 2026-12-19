@@ -1,8 +1,9 @@
+import { NavigationToggle, useNavigationPreference } from "@/workspace/NavigationToggle";
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Home, Info, Wrench, FolderKanban, Users, FileText, Mail,
-  Image, FileDown, Settings, Search, Scale, KeyRound, LogOut, Menu, X, Leaf, ChevronRight,
+  Image, FileDown, Settings, Search, Scale, KeyRound, LogOut, X, Leaf, ChevronRight,
   Building2, Workflow, Compass, Gauge, BookOpen, Handshake, CalendarDays, CalendarCheck, UserSquare,
   Award, UserCog, ListChecks, Layers3, UserCheck, BadgeIndianRupee, ClipboardList, History,
   Globe, PanelsTopLeft, UserRound, ArrowUpRight, ShieldCheck,
@@ -57,6 +58,7 @@ const SOFTWARE_NAV = [
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
+  const [collapsed, toggle] = useNavigationPreference();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -87,8 +89,8 @@ export function AdminLayout() {
     try { await logout(); toast.success("Logged out"); navigate("/admin/login"); }
     catch (_) { toast.error("Logout failed. Please retry."); }
   };
-  return <div className="cw-enterprise cw-shell" data-testid="admin-shell">
-    <aside className={`cw-sidebar ${open ? "is-open" : ""}`} aria-label="Administration navigation">
+  return <div className={`cw-enterprise cw-shell ${collapsed ? "cw-collapsed" : ""}`} data-testid="admin-shell">
+    <aside id="workspace-navigation" className={`cw-sidebar ${open ? "is-open" : ""}`} aria-label="Administration navigation">
       <div className="cw-brand-row">
         <Link to="/admin" className="cw-brand" aria-label="ClimateWallah enterprise overview">
           <span className="cw-brand-mark"><Leaf size={23} strokeWidth={1.8} /></span>
@@ -116,7 +118,7 @@ export function AdminLayout() {
     {open && <button className="cw-sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
     <div className="cw-shell-body">
       <header className="cw-topbar">
-        <button className="cw-mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
+        <NavigationToggle collapsed={collapsed} toggle={toggle} open={open} onOpen={() => setOpen(true)} />
         <div className="cw-breadcrumb"><span>{workspace === "software" ? "Enterprise software" : "Website management"}</span><ChevronRight size={14} /><strong>{title}</strong></div>
         <WorkspaceActions role="admin" />
       </header>

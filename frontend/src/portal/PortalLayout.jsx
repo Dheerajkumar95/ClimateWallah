@@ -1,7 +1,8 @@
+import { NavigationToggle, useNavigationPreference } from "@/workspace/NavigationToggle";
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, Link } from "react-router-dom";
 import {
-  LayoutDashboard, FolderKanban, PlusCircle, ClipboardList, LogOut, Menu, X,
+  LayoutDashboard, FolderKanban, ClipboardList, LogOut, X,
   Leaf, WalletCards, ReceiptIndianRupee, UserRound, ArrowUpRight, ChevronRight,
   Building2, ShieldCheck,
 } from "lucide-react";
@@ -13,8 +14,7 @@ import "@/workspace/workspace.css";
 const CLIENT_NAV = [
   { to: "/portal/dashboard", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/portal/energy", label: "AI Energy Audit", Icon: Building2 },
-  { to: "/portal/projects", label: "Digital assessments", Icon: FolderKanban, end: true },
-  { to: "/portal/projects/new", label: "New assessment", Icon: PlusCircle, end: true },
+  { to: "/portal/projects", label: "Building Certification", Icon: FolderKanban },
   { to: "/portal/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 const REVIEWER_NAV = [
@@ -30,6 +30,7 @@ const AUDITOR_NAV = [
 
 export function PortalLayout({ role }) {
   const { user, logout } = usePortalAuth();
+  const [collapsed, toggle] = useNavigationPreference();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,8 +53,8 @@ export function PortalLayout({ role }) {
     catch (_) { toast.error("Logout failed. Please retry."); }
   };
 
-  return <div className="cw-enterprise cw-shell" data-testid="portal-shell">
-    <aside className={`cw-sidebar ${open ? "is-open" : ""}`} aria-label="Workspace navigation">
+  return <div className={`cw-enterprise cw-shell ${collapsed ? "cw-collapsed" : ""}`} data-testid="portal-shell">
+    <aside id="workspace-navigation" className={`cw-sidebar ${open ? "is-open" : ""}`} aria-label="Workspace navigation">
       <div className="cw-brand-row">
         <Link to={home} className="cw-brand" aria-label="ClimateWallah overview">
           <span className="cw-brand-mark"><Leaf size={23} strokeWidth={1.8} /></span>
@@ -82,7 +83,7 @@ export function PortalLayout({ role }) {
     {open && <button className="cw-sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
     <div className="cw-shell-body">
       <header className="cw-topbar">
-        <button className="cw-mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
+        <NavigationToggle collapsed={collapsed} toggle={toggle} open={open} onOpen={() => setOpen(true)} />
         <div className="cw-breadcrumb"><span className="capitalize">{role} workspace</span><ChevronRight size={14} /><strong>{title}</strong></div>
         <WorkspaceActions role={role} />
       </header>
