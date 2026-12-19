@@ -62,3 +62,42 @@ def validate_claim(criterion, response):
     if not isinstance(response.get("notes", ""), str):
         raise ValueError("Invalid notes.")
     return {k: response[k] for k in ("met", "claimed_points", "notes") if k in response}
+
+
+def checked_scores(template, values, field):
+    criteria = {r["id"]: r for c in template["categories"] for r in c["criteria"]}
+    validated = {}
+    for key, item in values.items():
+        if key not in criteria or not isinstance(item, dict):
+            raise ValueError("Unknown score or criterion.")
+        row = criteria[key]
+        points = item.get(field, 0)
+        if points == "":
+            points = 0
+        validate_claim(row, {"met": item.get("met", False), "claimed_points": points})
+        result = {"met": item.get("met", False)} if row["mandatory"] else {field: points}
+        if "feedback" in item:
+            if not isinstance(item["feedback"], str) or len(item["feedback"]) > 2000:
+                raise ValueError("Feedback must be at most 2000 characters.")
+            result["feedback"] = item["feedback"].strip()
+        validated[key] = result
+    return validated
+
+
+def review_result(criterion, claim, recommendation):
+    if not recommendation:
+        return None
+    if criterion["mandatory"]:
+        status = "Met" if recommendation.get("met") else "Changes needed"
+    else:
+        requested = claim.get("claimed_points", 0) or 0
+        recommended = recommendation.get("recommended_points", 0) or 0
+        if not requested and not recommended:
+            status = "Not claimed"
+        elif not recommended:
+            status = "Rejected"
+        elif recommended < requested:
+            status = "Partially accepted"
+        else:
+            status = "Accepted"
+    return {"status": status, **recommendation}

@@ -39,3 +39,14 @@ class CommercialTests(unittest.TestCase):
         pack["categories"].clear()
         self.assertEqual(len(commercial_pack()["categories"]), 6)
         self.assertEqual(COMMERCIAL_TEMPLATE["version"], "4")
+
+    def test_decisions(self):
+        from app.services.gnb_v4 import checked_scores, review_result
+        row = dict(id="gnb4-ssp-credit-1", mandatory=False, max_points=2)
+        tpl = {"categories": [{"criteria": [row]}]}
+        for n, status in enumerate(["Rejected", "Partially accepted", "Accepted"]):
+            raw = {row["id"]: {"recommended_points": n, "feedback": "Reason"}}
+            rec = checked_scores(tpl, raw, "recommended_points")[row["id"]]
+            self.assertEqual(review_result(row, {"claimed_points":2}, rec)["status"], status)
+        with self.assertRaises(ValueError):
+            checked_scores(tpl, {row["id"]: {"final_points": 3}}, "final_points")

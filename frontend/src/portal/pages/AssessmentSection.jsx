@@ -16,6 +16,7 @@ import {
   CloudOff,
   Loader2,
   Lock,
+  History,
   Save,
 } from "lucide-react";
 
@@ -563,6 +564,20 @@ export default function AssessmentSection() {
                         {/^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be)\//.test(item.tutorial_url || "") &&
                           <a href={item.tutorial_url} target="_blank" rel="noopener noreferrer">Watch tutorial ↗</a>}
                       </div>
+                      {item.decision && <div className="mb-3 rounded-lg bg-[#eff6f2] p-3 text-sm">
+                        <strong>Reviewer · {item.decision.status}</strong>
+                        {!item.mandatory && <span> · {item.decision.recommended_points} pts recommended</span>}
+                        {item.decision.feedback && <p className="mt-1 break-words">{item.decision.feedback}</p>}
+                      </div>}
+                      {item.final && <p className="mb-2 font-medium text-sm">Internal decision · {describeScore(item.final)}</p>}
+                      {item.history?.length > 0 && <details className="mb-3 rounded-lg bg-slate-50">
+                        <summary><History size={16}/> Change history ({item.history.length})</summary>
+                        <ol className="px-4 pb-3 text-sm">{[...item.history].reverse().map((event,index) =>
+                          <li key={index} className="mb-2 break-words">
+                            <strong>{event.actor} · {event.kind}</strong> · {new Date(event.at).toLocaleString()}
+                            <p>{describeScore(event.before)} → {describeScore(event.after)}</p>
+                          </li>)}</ol>
+                      </details>}
                       {item.description && <p className="mb-3 text-sm">{item.description}</p>}
                       {item.mandatory ? (
                         <label className="flex items-center gap-3 text-sm">
@@ -652,4 +667,10 @@ export default function AssessmentSection() {
       </div>
     </div>
   );
+}
+function describeScore(entry) {
+  if (!entry) return "No previous entry";
+  const points = entry.final_points ?? entry.recommended_points ?? entry.claimed_points;
+  const value = points != null ? points + " pts" : entry.met ? "Met" : "Unmet";
+  return [value, entry.feedback, entry.notes].filter(Boolean).join(" · ");
 }
