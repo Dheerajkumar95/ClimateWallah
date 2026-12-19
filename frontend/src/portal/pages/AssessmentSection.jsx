@@ -1,3 +1,4 @@
+import Worksheet from "./Worksheet";
 import React, {
   useCallback,
   useEffect,
@@ -16,6 +17,7 @@ import {
   CloudOff,
   Loader2,
   Lock,
+  History,
   Save,
 } from "lucide-react";
 
@@ -26,7 +28,7 @@ import {
 } from "react-router-dom";
 
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { API, api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
 
 import {
@@ -51,6 +53,18 @@ export default function AssessmentSection() {
 
   const debounceRef = useRef(null);
   const dirtyRef = useRef(false);
+  const revision = useRef(0);
+  const writes = useRef(Promise.resolve());
+  useEffect(() => {
+    function warn(event) {
+      if (dirtyRef.current) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   /*
    * Load section data from MongoDB using backend API.
@@ -65,7 +79,7 @@ export default function AssessmentSection() {
       const savedResponses = {};
       const savedEvidence = {};
 
-      let needsScoreSync = false;
+
 
       result.section.criteria.forEach(
         (criterion) => {
@@ -79,36 +93,12 @@ export default function AssessmentSection() {
           savedEvidence[criterion.id] =
             criterionFiles;
 
-          /*
-           * Optional-credit rule:
-           *
-           * Evidence available = full fixed points
-           * No evidence         = zero points
-           */
-          if (!criterion.mandatory) {
-            const expectedPoints =
-              criterionFiles.length > 0
-                ? criterion.max_points
-                : 0;
-
-            const currentPoints = Number(
-              criterionResponse.claimed_points || 0
-            );
-
-            if (currentPoints !== expectedPoints) {
-              criterionResponse.claimed_points =
-                expectedPoints;
-
-              needsScoreSync = true;
-            }
-          }
-
           savedResponses[criterion.id] =
             criterionResponse;
         }
       );
 
-      dirtyRef.current = needsScoreSync;
+      dirtyRef.current = false;
 
       setData(result);
       setResponses(savedResponses);
@@ -214,15 +204,17 @@ export default function AssessmentSection() {
    */
   const saveDraft = useCallback(
     async (showToast = false) => {
+      clearTimeout(debounceRef.current);
+      const version = revision.current;
       setSaveState("saving");
 
       try {
-        const response = await api.put(
-          `/client/projects/${id}/assessment/${slug}`,
-          {
-            responses,
-          }
-        );
+        const request = writes.current.then(() => api.put(
+          `/client/projects/${id}/assessment/${slug}`, {responses}
+        ));
+        writes.current = request.catch(() => undefined);
+        const response = await request;
+        if (version !== revision.current) return false;
 
         const result = response.data;
 
@@ -247,7 +239,9 @@ export default function AssessmentSection() {
             "Draft and claimed score saved"
           );
         }
+        return true;
       } catch (error) {
+        if (version !== revision.current) return false;
         setSaveState("error");
 
         if (showToast) {
@@ -271,6 +265,7 @@ export default function AssessmentSection() {
   ) => {
     if (!editable) return;
 
+    revision.current += 1;
     dirtyRef.current = true;
 
     setResponses((current) => ({
@@ -283,28 +278,6 @@ export default function AssessmentSection() {
     }));
 
     setSaveState("idle");
-  };
-
-  /*
-   * Evidence changes automatically update points.
-   */
-  const handleEvidenceChange = (
-    criterion,
-    updatedFiles
-  ) => {
-    setEvidence((current) => ({
-      ...current,
-      [criterion.id]: updatedFiles,
-    }));
-
-    if (!criterion.mandatory) {
-      setCriterion(criterion.id, {
-        claimed_points:
-          updatedFiles.length > 0
-            ? criterion.max_points
-            : 0,
-      });
-    }
   };
 
   /*
@@ -353,9 +326,11 @@ export default function AssessmentSection() {
       return;
     }
 
+    clearTimeout(debounceRef.current);
     setBusy(true);
 
     try {
+      await writes.current;
       const response = await api.put(
         `/client/projects/${id}/assessment/${slug}`,
         {
@@ -416,9 +391,21 @@ export default function AssessmentSection() {
       ? CloudOff
       : Cloud;
 
+  async function leaveSection(destination) {
+    if (busy) return;
+    if (editable && dirtyRef.current) {
+      setBusy(true);
+      const saved = await saveDraft(true);
+      setBusy(false);
+      if (!saved) return;
+    }
+    navigate(destination);
+  }
+
   return (
     <div data-testid="assessment-section">
       <Link
+        onClick={event => {event.preventDefault(); leaveSection(`/portal/projects/${id}`);}}
         to={`/portal/projects/${id}`}
         className="mb-3 inline-flex items-center gap-1 text-sm text-[#667085] transition-colors hover:text-[#172033]"
       >
@@ -498,7 +485,7 @@ export default function AssessmentSection() {
                     disabled={!clickable}
                     onClick={() => {
                       if (clickable) {
-                        navigate(
+                        leaveSection(
                           `/portal/projects/${id}/assessment/${sectionItem.slug}`
                         );
                       }
@@ -582,162 +569,81 @@ export default function AssessmentSection() {
             of {data.sections.length}
           </p>
 
-          {!editable && (
-            <div className="mb-4 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-800">
-              <Lock className="h-4 w-4" />
-              Submitted — read-only
-            </div>
-          )}
-
-          {/* Mandatory requirements */}
-          {mandatoryCriteria.length > 0 && (
-            <div className="mb-5">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">
-                Mandatory requirements
-              </div>
-
-              <div className="space-y-3">
-                {mandatoryCriteria.map(
-                  (criterion) => (
-                    <div
-                      key={criterion.id}
-                      className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-sm"
-                      data-testid={`criterion-${criterion.id}`}
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <div className="text-sm font-medium text-[#111827]">
-                            {criterion.name}
-                          </div>
-
-                          <div className="mt-0.5 text-xs text-[#667085]">
-                            {criterion.code} ·
-                            prerequisite
-                          </div>
-                        </div>
-
-                        <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-[#F6F8FA] px-3 py-2">
-                          <input
-                            type="checkbox"
-                            disabled={!editable}
-                            checked={
-                              responses[
-                                criterion.id
-                              ]?.met === true
-                            }
-                            onChange={(event) =>
-                              setCriterion(
-                                criterion.id,
-                                {
-                                  met: event.target
-                                    .checked,
-                                }
-                              )
-                            }
-                            className="h-4 w-4 accent-[#27F580]"
-                            data-testid={`met-${criterion.id}`}
-                          />
+          {!editable && <span className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1 mb-3 text-xs" title="Editing unavailable"><Lock size={14}/> Locked</span>}
+          {[
+            ["Mandatory requirements", mandatoryCriteria],
+            ["Credits", optionalCredits],
+          ].map(([label, rows]) => rows.length > 0 && (
+            <section key={label} className="mb-6">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#546b62]">{label}</h2>
+              {rows.map((item) => {
+                const response = responses[item.id] || {};
+                const files = evidence[item.id] || [];
+                const guide = item.guide_id ? API+"/checklist-guides/"+item.guide_id :
+                  item.id.startsWith("gnb4-") ? "https://d1yox9jz2qmsla.cloudfront.net/website-assets/frontend-assets/images/65b4e86a-eed4-4261-8970-172a4cb011d6_IGBC_Green_New_Buildings_Raiting_System_Version_4.0_November_25.pdf" : "";
+                const patch = (value) => setCriterion(item.id, value);
+                return (
+                  <details key={item.id} className="cw-requirement" data-testid={`criterion-${item.id}`}>
+                    <summary>
+                      <span className="text-xs text-[#35624e]">{item.code}</span>
+                      <span className="flex-1">{item.name}</span>
+                      <span className="text-xs">{item.mandatory ? (response.met ? "Met" : "Pending") : `${response.claimed_points || 0} / ${item.max_points} pts`}</span>
+                    </summary>
+                    <div className="px-4 pb-4">
+                      <div className="mb-3 flex flex-wrap justify-end gap-4 text-xs font-semibold text-[#236143]">
+                        {guide && <a href={guide} target="_blank" rel="noopener noreferrer">Guideline{item.id.startsWith("gnb4-") ? " v4.0" : ""} · PDF ↗</a>}
+                        {/^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be)\//.test(item.tutorial_url || "") &&
+                          <a href={item.tutorial_url} target="_blank" rel="noopener noreferrer">Watch tutorial ↗</a>}
+                      </div>
+                      {item.decision && <div className="mb-3 rounded-lg bg-[#eff6f2] p-3 text-sm">
+                        <strong>Reviewer · {item.decision.status}</strong>
+                        {!item.mandatory && <span> · {item.decision.recommended_points} pts recommended</span>}
+                        {item.decision.feedback && <p className="mt-1 break-words">{item.decision.feedback}</p>}
+                      </div>}
+                      {item.final && <p className="mb-2 font-medium text-sm">Internal decision · {describeScore(item.final)}</p>}
+                      {item.history?.length > 0 && <details className="mb-3 rounded-lg bg-slate-50">
+                        <summary><History size={16}/> Change history ({item.history.length})</summary>
+                        <ol className="px-4 pb-3 text-sm">{[...item.history].reverse().map((event,index) =>
+                          <li key={index} className="mb-2 break-words">
+                            <strong>{event.actor} · {event.kind}</strong> · {new Date(event.at).toLocaleString()}
+                            <p>{describeScore(event.before)} → {describeScore(event.after)}</p>
+                          </li>)}</ol>
+                      </details>}
+                      {item.description && <p className="mb-3 text-sm">{item.description}</p>}
+                      <Worksheet item={item} response={response} patch={patch} tenant={data.summary.occupancy_type==="tenant"} disabled={!editable||busy}/>
+                      {item.mandatory ? (
+                        <label className="flex items-center gap-3 text-sm">
+                          <input type="checkbox" className="w-4 h-4 accent-[#226345]" disabled={!editable || busy}
+                            data-testid={`met-${item.id}`} checked={response.met === true}
+                            onChange={e => patch({met: e.target.checked})}/>
+                          I confirm compliance with this requirement
                         </label>
-                      </div>
-
-                      <EvidenceUploader
-                        projectId={id}
-                        criterionId={criterion.id}
-                        files={
-                          evidence[criterion.id]
-                        }
-                        editable={editable}
-                        onChange={(updatedFiles) =>
-                          handleEvidenceChange(
-                            criterion,
-                            updatedFiles
-                          )
-                        }
-                      />
+                      ) : (
+                        <label className="flex items-center gap-3 text-sm">
+                          Points claimed
+                          <select className="rounded-lg border px-3 py-2" disabled={!editable || busy}
+                            value={response.claimed_points || 0}
+                            onChange={e => patch({claimed_points: Number(e.target.value)})}>
+                            {[...new Set([...Array.from({length: Math.floor(item.max_points)+1}, (_, i) => i), item.max_points, response.claimed_points ?? 0])].map(n =>
+                              <option key={n} value={n}>{n}</option>)}
+                          </select>
+                          of {item.max_points}
+                        </label>
+                      )}
+                      <input className={`${inpCls} mt-3 text-sm`} aria-label={`Notes for ${item.name}`}
+                        placeholder="Notes or evidence reference" disabled={!editable || busy}
+                        value={response.notes ?? ""} onChange={e => patch({notes:e.target.value})}/>
+                      <details className="cw-evidence">
+                        <summary>Supporting evidence ({files.length})</summary>
+                        <div><EvidenceUploader projectId={id} criterionId={item.id} documents={item.documents} initialStage={data.evidence_stage} response={response} patch={patch} files={files}
+                          editable={editable && !busy} onChange={updated => setEvidence(current => ({...current, [item.id]: updated}))}/></div>
+                      </details>
                     </div>
-                  )
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Optional credits */}
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">
-            Optional credits
-          </div>
-
-          <div className="space-y-3">
-            {optionalCredits.map((criterion) => {
-              const criterionEvidence =
-                evidence[criterion.id] || [];
-
-              const isClaimed =
-                criterionEvidence.length > 0;
-
-              return (
-                <div
-                  key={criterion.id}
-                  className={`rounded-xl border bg-white p-4 transition-all ${
-                    isClaimed
-                      ? "border-[#27F580] shadow-[0_4px_14px_rgba(39,245,128,0.10)]"
-                      : "border-[#E4E7EC] shadow-sm"
-                  }`}
-                  data-testid={`criterion-${criterion.id}`}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    {/* Only criterion name */}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-[#111827]">
-                        {criterion.name}
-                      </div>
-                    </div>
-
-                    {/* Only fixed points */}
-                    <span
-                      className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${
-                        isClaimed
-                          ? "bg-[#E9FFF2] text-[#172033] ring-[#27F580]"
-                          : "bg-[#F6F8FA] text-[#172033] ring-[#E4E7EC]"
-                      }`}
-                    >
-                      {criterion.max_points}{" "}
-                      {criterion.max_points === 1
-                        ? "point"
-                        : "points"}
-                    </span>
-                  </div>
-
-                  <input
-                    className={`${inpCls} mt-3 text-xs`}
-                    placeholder="Notes / evidence reference (optional)"
-                    disabled={!editable}
-                    value={
-                      responses[criterion.id]
-                        ?.notes ?? ""
-                    }
-                    onChange={(event) =>
-                      setCriterion(criterion.id, {
-                        notes: event.target.value,
-                      })
-                    }
-                  />
-
-                  <EvidenceUploader
-                    projectId={id}
-                    criterionId={criterion.id}
-                    files={criterionEvidence}
-                    editable={editable}
-                    onChange={(updatedFiles) =>
-                      handleEvidenceChange(
-                        criterion,
-                        updatedFiles
-                      )
-                    }
-                  />
-                </div>
-              );
-            })}
-          </div>
+                  </details>
+                );
+              })}
+            </section>
+          ))}
 
           {/* Actions */}
           {editable && (
@@ -747,7 +653,7 @@ export default function AssessmentSection() {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(
+                      leaveSection(
                         `/portal/projects/${id}/assessment/${data.prev_slug}`
                       )
                     }
@@ -761,6 +667,7 @@ export default function AssessmentSection() {
 
                 <button
                   type="button"
+                  disabled={busy || saveState === "saving"}
                   onClick={() => saveDraft(true)}
                   data-testid="section-save-draft"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2 text-sm font-medium text-[#172033] transition-colors hover:bg-[#F6F8FA]"
@@ -782,8 +689,8 @@ export default function AssessmentSection() {
                 )}
 
                 {data.is_last
-                  ? "Save & Review"
-                  : "Save & Continue"}
+                  ? "Review project"
+                  : "Complete section"}
 
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -793,4 +700,11 @@ export default function AssessmentSection() {
       </div>
     </div>
   );
+}
+function describeScore(entry) {
+  if (!entry) return "No previous entry";
+  if (entry.file) return entry.file;
+  const points = entry.final_points ?? entry.recommended_points ?? entry.claimed_points;
+  const value = points != null ? points + " pts" : entry.met ? "Met" : "Unmet";
+  return [value, entry.feedback, entry.notes].filter(Boolean).join(" · ");
 }

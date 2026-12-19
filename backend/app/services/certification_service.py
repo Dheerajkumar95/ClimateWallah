@@ -7,6 +7,7 @@ import uuid
 
 from database import db
 from rating_template import PROJECT_TYPE_TEMPLATE, cat_slug
+from app.services.gnb_v4 import commercial_pack
 from seed import now_iso
 
 
@@ -62,6 +63,8 @@ def normalise_code(value: str) -> str:
 
 def raw_template(project_type: str, certification_code: str = "IGBC") -> dict:
     """Return a safe editable draft, falling back to the legacy IGBC data."""
+    if certification_code == "IGBC" and project_type == "Commercial":
+        return commercial_pack()
     source = PROJECT_TYPE_TEMPLATE.get(project_type) if certification_code == "IGBC" else None
     if source:
         return copy.deepcopy(source)
@@ -93,6 +96,9 @@ def shape_template(template: dict, occupancy: str = "owner") -> dict:
                 "code": criterion.get("code") or "Criterion",
                 "name": criterion.get("name") or "Untitled criterion",
                 "description": criterion.get("description") or "",
+                "documents": copy.deepcopy(criterion.get("documents") or {}),
+                "guide_id": criterion.get("guide_id") or "",
+                "tutorial_url": criterion.get("tutorial_url") or "",
                 "mandatory": bool(criterion.get("mandatory")),
                 "max_points": 0 if criterion.get("mandatory") else float(
                     criterion.get("max_owner", 0) if occ == "owner" else criterion.get("max_tenant", 0)
@@ -160,6 +166,14 @@ async def ensure_marketplace_seed() -> None:
         key = {"certification_code": "IGBC", "project_type": project_type}
         source = raw_template(project_type, "IGBC")
         source["certification_code"] = "IGBC"
+        if project_type == "Commercial":
+            # Upgrade only an untouched seed. Never replace an admin draft, publication or project snapshot.
+            legacy = {**PROJECT_TYPE_TEMPLATE["Commercial"], "certification_code": "IGBC"}
+            await db.certification_checklists.update_one(
+                {**key, "status": "published", "version": 1, "template": legacy, "published_template": legacy},
+                {"$set": {"template": source, "published_template": source,
+                          "published_at": now_iso(), "updated_at": now_iso()}, "$inc": {"version": 1}},
+            )
         await db.certification_checklists.update_one(
             key,
             {"$setOnInsert": {
@@ -180,6 +194,8 @@ async def ensure_marketplace_seed() -> None:
         {"id": "billing"},
         {"$setOnInsert": {
             "id": "billing",
+            "paid_mode": False, "auditor_project_earning_paise": 0,
+            "auditor_monthly_limit": 0, "reviewer_monthly_limit": 0,
             "gst_rate": 18,
             "reviewer_monthly_plan_paise": 29900,
             "reviewer_project_earning_paise": 29900,

@@ -1,8 +1,11 @@
+import AwardPanel from "./AwardPanel";
+import Room from "@/portal/pages/Room";
+import { DeleteDraft, ProjectTools } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { Loader2, Lock, Check, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { API, api } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
 import QrPaymentDialog from "@/components/payment/QrPaymentDialog";
 import { apiError } from "../PortalAuthContext";
@@ -43,7 +46,7 @@ export default function ProjectOverview() {
   };
 
   const prepareSubmit = async () => {
-    if (["paid", "demo_waived"].includes(d.review_payment?.status)) return performSubmit();
+    if (d.complimentary || ["paid", "demo_waived"].includes(d.review_payment?.status)) return performSubmit();
     setSubmitting(true);
     try {
       const [{ data }, methodsResponse] = await Promise.all([api.get(`/client/projects/${id}/review-quote`), api.get("/payments/methods")]);
@@ -85,8 +88,15 @@ export default function ProjectOverview() {
 
   return (
     <div data-testid="project-overview">
-      <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<StatusBadge status={project.status} />} />
+      <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
+        {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
+        {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
+      <Room key={id} pid={id}/>
+      {project.status==="certified" && project.certification_type==="IGBC" && <AwardPanel pid={id}/>}
+      <ProjectTools key={project.id} data={d} />
+      {!!d.missing_evidence?.length && <details className="cw-room"><summary>{d.evidence_stage} · {d.missing_evidence.length} evidence gaps</summary><ul>{d.missing_evidence.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
 
+      {d.complimentary && <p className="mb-4 text-sm">Complimentary review · No submission fee</p>}
       {d.review_payment?.status === "paid" && (
         <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700" data-testid="review-payment-status">
           <CreditCard className="h-3.5 w-3.5" /> Paid{d.review_payment?.transaction_id ? ` · ${d.review_payment.transaction_id}` : ""}
@@ -95,7 +105,7 @@ export default function ProjectOverview() {
 
       {d.review_payment?.status === "demo_waived" && <div className="mb-5 text-xs text-charcoal/60">Demonstration review · No payment collected</div>}
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
-        <ShieldCheck className="h-4 w-4 text-natural-green" /> RES Internal / Preliminary Assessment — not an official IGBC certification.
+        <ShieldCheck className="h-4 w-4 text-natural-green" /> ClimateWallah internal assessment · Official certification is issued separately.
       </div>
 
       {d.reviewer_comment && (
@@ -108,13 +118,20 @@ export default function ProjectOverview() {
         <div className={`mb-5 rounded-xl px-4 py-4 ${d.official_record.decision === "certified" ? "bg-turquoise/10 border border-turquoise/40" : "bg-red-50 border border-red-200"}`} data-testid="final-banner">
           <div className="flex items-center gap-2">
             {d.official_record.decision === "certified" ? <Award className="h-5 w-5 text-deep-forest-green" /> : <AlertCircle className="h-5 w-5 text-red-500" />}
-            <span className="font-medium text-charcoal">{d.official_record.decision === "certified" ? `Certified — ${d.official_record.band}` : "Not certified"}</span>
+            <span className="font-medium text-charcoal">{d.official_record.decision === "certified" ? `Internal assessment approved · ${d.official_record.band}` : "Internal assessment declined"}</span>
           </div>
-          <div className="text-sm text-charcoal/70 mt-1.5">Final score <strong>{d.official_record.final_total}/{d.official_record.total_max}</strong>{d.official_record.certificate_number && <> · Certificate <strong>{d.official_record.certificate_number}</strong></>}</div>
+          <div className="text-sm text-charcoal/70 mt-1.5">Final score <strong>{d.official_record.final_total}/{d.official_record.total_max}</strong>{d.official_record.certificate_number && <> · Internal reference <strong>{d.official_record.certificate_number}</strong></>}</div>
+          {d.official_record.decision === "certified" &&
+            <div className="mt-3 text-sm">
+              <a className="inline-flex items-center gap-2 font-semibold underline" href={API+`/client/projects/${id}/handoff`} target="_blank" rel="noopener noreferrer">
+                <Download size={16}/> Download submission package (ZIP)
+              </a>
+              <p>Includes private site details and current evidence. Check files before manual submission to the rating authority.</p>
+            </div>}
           {d.official_record.decision === "certified" && (d.official_record.certificate_pdf_url || d.official_record.docket_pdf_url || d.official_record.review_report_pdf_url) && (
             <div className="flex flex-wrap gap-2.5 mt-3">
               {d.official_record.certificate_pdf_url && (
-                <a href={d.official_record.certificate_pdf_url} target="_blank" rel="noreferrer" data-testid="download-certificate" className="inline-flex items-center gap-1.5 rounded-lg bg-natural-green text-deep-forest-green px-4 py-2 text-sm font-semibold hover:bg-deep-forest-green hover:text-off-white transition-colors"><Download className="h-4 w-4" /> Certificate (PDF)</a>
+                <a href={d.official_record.certificate_pdf_url} target="_blank" rel="noreferrer" data-testid="download-certificate" className="inline-flex items-center gap-1.5 rounded-lg bg-natural-green text-deep-forest-green px-4 py-2 text-sm font-semibold hover:bg-deep-forest-green hover:text-off-white transition-colors"><Download className="h-4 w-4" /> Internal assessment (PDF)</a>
               )}
               {d.official_record.docket_pdf_url && (
                 <a href={d.official_record.docket_pdf_url} target="_blank" rel="noreferrer" data-testid="download-docket" className="inline-flex items-center gap-1.5 rounded-lg border border-deep-forest-green/40 text-deep-forest-green px-4 py-2 text-sm font-medium hover:bg-deep-forest-green/5 transition-colors"><Download className="h-4 w-4" /> Assessment docket</a>
@@ -177,7 +194,7 @@ export default function ProjectOverview() {
                     {doneCount === 0 ? "Start assessment" : "Continue assessment"} <ArrowRight className="h-4 w-4" />
                   </button>
                   {allComplete && (
-                    <button onClick={prepareSubmit} disabled={submitting} data-testid="overview-submit-btn"
+                    <button onClick={prepareSubmit} disabled={submitting || !!d.missing_evidence?.length} data-testid="overview-submit-btn"
                       className="inline-flex items-center gap-2 rounded-lg bg-turquoise text-deep-forest-green px-5 py-2.5 text-sm font-semibold hover:brightness-95 transition-all">
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Submit for review
                     </button>

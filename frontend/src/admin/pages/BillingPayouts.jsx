@@ -125,9 +125,13 @@ export default function BillingPayouts() {
 
     <section className="cw-billing-section cw-raised" aria-labelledby="billing-pricing-title">
       <div className="cw-billing-section-heading"><span className="cw-billing-section-icon"><IndianRupee size={21} /></span><div><h2 id="billing-pricing-title">Pricing &amp; GST</h2><p>Set assessment pricing and reviewer plan rates.</p></div></div>
+      <label className="my-4 flex items-center gap-3"><input type="checkbox" checked={settings.paid_mode!==false} onChange={e=>setSettings({...settings,paid_mode:e.target.checked})}/> Require payment for new submissions and professional assignments</label>
+      <p>Save pricing to apply. Monthly limits use UTC calendar months. Zero means unlimited.</p>
       <div className="cw-billing-pricing-fields">
+        {["reviewer","auditor"].map(role=><Field key={role} label={role+" monthly assignment limit"}><input className={inputClass} min="0" type="number" value={settings[role+"_monthly_limit"]??0} onChange={e=>setSettings({...settings,[role+"_monthly_limit"]:Number(e.target.value)})}/></Field>)}
+        <Field label="Auditor earning per audit (₹)"><RupeeInput paise={settings.auditor_project_earning_paise||0} onChange={v=>setSettings({...settings,auditor_project_earning_paise:Number(v)})}/></Field>
         <Field label="GST rate (%)"><input className={inputClass} type="number" value={settings.gst_rate} onChange={(e) => setSettings({ ...settings, gst_rate: e.target.value })} /></Field>
-        <Field label="Reviewer plan base (₹)"><RupeeInput paise={settings.reviewer_monthly_plan_paise} onChange={(v) => setSettings({ ...settings, reviewer_monthly_plan_paise: v })} /></Field>
+        <Field label="Professional plan base (₹)"><RupeeInput paise={settings.reviewer_monthly_plan_paise} onChange={(v) => setSettings({ ...settings, reviewer_monthly_plan_paise: v })} /></Field>
         <Field label="Reviewer earning/project (₹)"><RupeeInput paise={settings.reviewer_project_earning_paise} onChange={(v) => setSettings({ ...settings, reviewer_project_earning_paise: v })} /></Field>
         <Field label="Plan days"><input className={inputClass} type="number" value={settings.reviewer_plan_days} onChange={(e) => setSettings({ ...settings, reviewer_plan_days: e.target.value })} /></Field>
       </div>

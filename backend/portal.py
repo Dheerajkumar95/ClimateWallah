@@ -12,11 +12,13 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter,BackgroundTasks, HTTPException, Depends, Request, Response, UploadFile, File, Form
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.services.access import admin_view
+from app.services.plans import paid, reserve
 from database import db
 from app.services import storage
 from auth import (
     hash_password, verify_password, create_access_token, set_auth_cookies,
-    clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
+    set_csrf_cookie, clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
 )
 from portal_auth import (
     get_current_user, current_client, current_client_write,
@@ -28,6 +30,7 @@ from rating_template import (
     score_project,
     score_project_responses,
 )
+from app.services.gnb_v4 import missing_evidence, validate_claim, checked_scores, review_result
 from app.services.certification_service import normalise_code, published_template
 from app.services.pricing_service import area_in_sqft, billing_settings
 from app.services.account_ids import next_public_id
@@ -527,7 +530,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
     if admin and admin.get("active", True) and verify_password(data.password, admin["password_hash"]):
         await clear_attempts(key)
         _issue_session(response, admin["id"], "admin")
-        return {"id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
+        return {**admin_view(admin), "id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
     # Client / reviewer by email or generated CLI-/REV- ID.
     user = await db.users.find_one({"$or": [
         {"email": ident},
@@ -547,20 +550,66 @@ async def portal_logout(response: Response):
     return {"message": "Logged out"}
 
 
+@portal.get("/auth/csrf")
+async def session_csrf(request: Request, response: Response, user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    token = request.cookies.get("csrf_token")
+    if not token:
+        token = new_csrf_token()
+        set_csrf_cookie(response, token)
+    return {"csrf_token": token}
+
+
 @portal.get("/auth/me")
 async def portal_me(user: dict = Depends(get_current_user)):
     if user.get("role") == "admin":
-        return {"id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
+        return {**admin_view(user), "id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
     return _public_user(user)
 
 
 # ---------------- Client: projects + wizard ----------------
+# List views only need score inputs. Avoid fetching evidence, chats and history.
+SUMMARY_FIELDS = {"_id":0, **{key:1 for key in (
+    "id","name","project_type","certification_type","occupancy_type","status","location.city",
+    "reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
+    "submitted_at","review_payment","template_snapshot.under_configuration","template_snapshot.thresholds",
+    "template_snapshot.total_max","template_snapshot.categories.id","template_snapshot.categories.max_points",
+    "template_snapshot.categories.criteria.id","template_snapshot.categories.criteria.mandatory",
+    "template_snapshot.categories.criteria.max_points")}}
+
+
+async def _people_for(docs):
+    ids={p.get(key) for p in docs for key in ("client_id","reviewer_id")} - {None}
+    if not ids:
+        return {}
+    rows=db.users.find({"id":{"$in":list(ids)}},{"_id":0,"id":1,"name":1,"email":1,"organization":1})
+    return {r.pop("id"):r async for r in rows}
+
+
+async def _project_rows(docs, include_reviewers=False):
+    people=await _people_for(docs)
+    rows=[]
+    for project in docs:
+        row=_project_summary(project)
+        row["client"]=people.get(project.get("client_id"),{})
+        if include_reviewers and project.get("reviewer_id"):
+            person=people.get(project["reviewer_id"],{})
+            row["reviewer"]={k:person[k] for k in ("name","email") if k in person}
+        rows.append(row)
+    return rows
+
+
 def _project_summary(p: dict) -> dict:
     score = score_project(p)
     return {
         "id": p["id"], "name": p["name"], "project_type": p["project_type"],
         "certification_type": p.get("certification_type", "IGBC"),
         "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
+        "city": (p.get("location") or {}).get("city"),
+        "reporting_year": p.get("reporting_year"),
+        "built_up_area": (p.get("building_info") or {}).get("built_up_area"),
+        "built_up_unit": (p.get("building_info") or {}).get("built_up_unit", "sq.m"),
+        "site_area": (p.get("building_info") or {}).get("site_area"),
         "claimed_total": score.get("claimed_total", 0), "total_max": score.get("total_max"),
         "band": score.get("band"), "under_configuration": score.get("under_configuration", False),
         "reviewer_id": p.get("reviewer_id"), "created_at": p.get("created_at"),
@@ -571,19 +620,25 @@ def _project_summary(p: dict) -> dict:
 
 @portal.get("/client/projects")
 async def list_client_projects(user: dict = Depends(current_client)):
-    docs = await db.certification_projects.find({"client_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    docs = await db.certification_projects.find({"client_id": user["id"], "status": {"$ne": "deleted"}}, SUMMARY_FIELDS).sort("created_at", -1).to_list(500)
     return [_project_summary(p) for p in docs]
 
 
 @portal.post("/client/projects")
 async def create_client_project(data: CreateProjectInput, user: dict = Depends(current_client_write)):
-    occ = data.occupancy_type if data.occupancy_type in ("owner", "tenant") else "owner"
+    if data.occupancy_type not in ("owner", "tenant"):
+        raise HTTPException(422, "Choose owner or tenant occupancy.")
+    occ = data.occupancy_type
     certification_type = normalise_code(data.certification_type or "IGBC")
     certification = await db.certification_types.find_one(
         {"code": certification_type, "active": True}, {"_id": 0}
     )
     if not certification:
         raise HTTPException(status_code=400, detail="Invalid or inactive certification type.")
+    if certification.get("coming_soon", certification_type in ("LEED", "WELL")):
+        raise HTTPException(409, "This pathway is coming soon.")
+    if certification_type == "IGBC" and data.project_type != "Commercial":
+        raise HTTPException(409, "Only IGBC Commercial is open for new projects.")
     if area_in_sqft(data.building_info) <= 0:
         raise HTTPException(status_code=400, detail="A valid target certification or built-up area is required.")
     tpl = await published_template(certification_type, data.project_type, occ)
@@ -599,6 +654,8 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
         "location": data.location,
         "privacy": data.privacy,
         "settings": data.settings,
+        "evidence_stage": ("Certification" if data.settings.get("stage") == "Certification" else "Precertification")
+        if certification_type=="IGBC" and any(r["id"].startswith("gnb4-") for c in tpl.get("categories", []) for r in c["criteria"]) else None,
         "team": data.team,
         "media": [],
         "evidence": {},
@@ -624,9 +681,56 @@ async def create_client_project(data: CreateProjectInput, user: dict = Depends(c
 
 async def _get_owned_project(project_id: str, user: dict) -> dict:
     p = await db.certification_projects.find_one({"id": project_id, "client_id": user["id"]}, {"_id": 0})
-    if not p:
+    if not p or p.get("status") == "deleted":
         raise HTTPException(status_code=404, detail="Project not found")
     return p
+
+
+class DraftDeletion(BaseModel):
+    confirmation: str
+
+
+@portal.delete("/client/projects/{project_id}")
+async def remove_draft(project_id: str, data: DraftDeletion, user: dict = Depends(current_client_write)):
+    if data.confirmation != "DELETE":
+        raise HTTPException(422, "Type DELETE to confirm.")
+    await _get_owned_project(project_id, user)
+    if await db.payment_orders.find_one({"project_id": project_id, "status": {"$nin": ["failed", "cancelled", "expired"]}}):
+        raise HTTPException(409, "Resolve the project payment before deleting this draft.")
+    at = now_iso()
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "client_id": user["id"], "status": "draft", "reviewer_id": None,
+         "submitted_at": None, "snapshots.0": {"$exists": False}, "review_payment.status": {"$ne": "paid"}},
+        {"$set": {"status": "deleted", "deleted_at": at, "updated_at": at},
+         "$push": {"timeline": {"event": "Draft removed", "actor_id": user["id"], "at": at}}})
+    if not result.matched_count:
+        raise HTTPException(409, "Only unsubmitted drafts can be deleted.")
+    return {"deleted": True}
+
+
+class ProjectContact(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+[.][^@\s]+$")
+    role: str = Field(max_length=80)
+
+
+@portal.put("/client/projects/{project_id}/contacts")
+async def replace_contacts(project_id: str, contacts: list[ProjectContact], user: dict = Depends(current_client_write)):
+    project = await _get_owned_project(project_id, user)
+    emails = [c.email.casefold() for c in contacts]
+    if len(emails) != len(set(emails)) or len(contacts) > 100 or any(not c.name.strip() for c in contacts):
+        raise HTTPException(422, "Use distinct contacts with names, up to 100.")
+    updated = [c.model_dump() for c in contacts]
+    at = now_iso()
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "client_id": user["id"], "status": "draft", "team": project.get("team")},
+        {"$set": {"team": updated, "updated_at": at},
+         "$push": {"room_history":{"kind":"Project contacts","actor":user.get("name"),"actor_id":user["id"],
+                    "at":at,"before":project.get("team",[]),"after":updated,"private":True},
+                   "timeline": {"event": "Project contacts updated", "actor": user.get("name"), "at": at}}})
+    if not result.matched_count:
+        raise HTTPException(409, "Project changed or locked. Refresh before editing.")
+    return updated
 
 
 @portal.get("/client/projects/{project_id}")
@@ -635,6 +739,8 @@ async def get_client_project(project_id: str, user: dict = Depends(current_clien
     p["score"] = score_project(p)
     # Reviewer's internal per-criterion recommendations are confidential — never expose to the client.
     p.pop("reviewer_recommendations", None)
+    p.pop("authority_award", None)
+    p.pop("superseded_awards", None)
     p.pop("recommended_score", None)
     if p.get("status") in ("certified", "rejected") and p.get("official_record"):
         p["final_score"] = score_project_responses(p, p.get("final_responses") or {}, "final_points")
@@ -689,10 +795,14 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     return {
         "project": {"id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
+                    "certification_type": p.get("certification_type", "IGBC"),
                     "rating_system": tpl.get("name"), "version": tpl.get("version")},
         "under_configuration": tpl.get("under_configuration", False),
         "score": score,
         "sections": _section_states(p, tpl),
+        "team": p.get("team", []), "media": p.get("media", []),
+        "complimentary": not paid(await billing_settings()),
+        "missing_evidence": missing_evidence(p,tpl), "evidence_stage": p.get("evidence_stage"),
         "timeline": p.get("timeline", []),
         "reviewer_comment": p.get("reviewer_comment") if p.get("status") == "changes_requested" else None,
         "official_record": p.get("official_record"),
@@ -717,7 +827,14 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
     c = cats[idx]
     responses = p.get("responses") or {}
     evidence = p.get("evidence") or {}
-    criteria = [{**cr, "response": responses.get(cr["id"], {}), "evidence": evidence.get(cr["id"], [])} for cr in c["criteria"]]
+    criteria = []
+    for cr in c["criteria"]:
+        key = cr["id"]
+        claim = responses.get(key, {})
+        prior = (p.get("shared_review") or {}).get(key)
+        criteria.append({**cr, "response": claim, "evidence": evidence.get(key, []),
+                         "decision": prior, "final": (p.get("final_responses") or {}).get(key),
+                         "history": [event for event in p.get("score_history", []) if event["criterion"] == key]})
     return {
         "section": {"id": c["id"], "slug": c["slug"], "name": c["name"], "order": c["order"], "max_points": c["max_points"], "criteria": criteria},
         "prev_slug": cats[idx - 1]["slug"] if idx > 0 else None,
@@ -726,6 +843,7 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
         "editable": p.get("status") in ("draft", "changes_requested"),
         "score": score_project(p),
         "sections": _section_states(p, tpl),
+        "evidence_stage": p.get("evidence_stage"),
         "summary": {"name": p["name"], "project_type": p["project_type"], "status": p.get("status"), "occupancy_type": p.get("occupancy_type", "owner")},
     }
 
@@ -747,11 +865,15 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
     c = cats[idx]
     # merge responses for this section's criteria only
     incoming = data.responses or {}
-    valid_ids = {cr["id"] for cr in c["criteria"]}
+    criteria = {cr["id"]: cr for cr in c["criteria"]}
     merged = {**(p.get("responses") or {})}
     for k, v in incoming.items():
-        if k in valid_ids:
-            merged[k] = v
+        if k not in criteria:
+            raise HTTPException(422, "Unknown criterion for this section.")
+        try:
+            merged[k] = validate_claim(criteria[k], v,p.get("occupancy_type","owner"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     proceed = bool(data.completed_categories)  # frontend sends completed_categories=[...] to signal Save & Continue
     update = {"responses": merged, "updated_at": now_iso()}
     if proceed:
@@ -763,13 +885,24 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         new_current = max(p.get("current_category_index", 0), min(len(cats) - 1, idx + 1))
         update["completed_categories"] = completed
         update["current_category_index"] = new_current
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    write = {"$set": update}
+    if p["status"] in ("draft", "changes_requested"):
+        changes = _score_changes(p.get("responses"), merged, user, "Revision" if p["status"] == "changes_requested" else "Draft")
+        if changes:
+            write["$push"] = {"score_history": {"$each": changes}}
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "responses": p.get("responses")},
+        write,
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "The assessment changed. Refresh before editing again.")
     next_slug = cats[idx + 1]["slug"] if (proceed and idx < len(cats) - 1) else None
     merged_p = {**p, **update}
     return {"saved": True, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
 
 
 async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_scope: dict | None = None) -> dict:
+    from app.services.screening import inspect_file
     ext = os.path.splitext(up.filename or "")[1].lower()
     if ext not in ALLOWED_UPLOAD_EXT:
         raise HTTPException(status_code=400, detail=f"File type {ext or '?'} not allowed.")
@@ -785,24 +918,76 @@ async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_sco
         "id": fid, "filename": fname, "original_name": up.filename,
         "url": f"/api/uploads/evidence/{project_id}/{fname}",
         "size": len(content), "content_type": content_type,
+        "screening": inspect_file(fname, content),
         "uploaded_at": now_iso(), "status": "pending", "review": None,
     }
 
 
+def _attachment_field(project, criterion_id):
+    if criterion_id is None:
+        return "media", project.get("media") or []
+    valid = {row["id"] for section in project_view_template(project).get("categories", [])
+             for row in section["criteria"]}
+    if criterion_id not in valid or "." in criterion_id or criterion_id.startswith("$"):
+        raise HTTPException(422, "Choose an existing requirement.")
+    return f"evidence.{criterion_id}", (project.get("evidence") or {}).get(criterion_id, [])
+
+
+async def _discard_attachment(project_id, record):
+    try:
+        await storage.delete_by_key(f"evidence/{project_id}/{record['filename']}")
+    except Exception:
+        logger.exception("Attachment cleanup failed for %s", record["id"])
+
+
 @portal.post("/client/projects/{project_id}/files")
 async def upload_client_file(project_id: str, file: UploadFile = File(...), scope: str = Form("evidence"),
-                             criterion_id: str = Form(None), user: dict = Depends(current_client_write)):
+                             criterion_id: str = Form(None), replace_id: str = Form(None), stage: str = Form(None), document: str = Form(""),
+                             user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
-        raise HTTPException(status_code=409, detail="Files can only be uploaded while the project is editable.")
-    content = await file.read()
+        raise HTTPException(409, "Files can only be uploaded while the project is editable.")
+    if scope != ("evidence" if criterion_id else "media"):
+        raise HTTPException(422, "Choose the attachment destination.")
+    if stage and stage not in ("Precertification", "Certification"):
+        raise HTTPException(422, "Unknown document stage.")
+    path, records = _attachment_field(p, criterion_id)
+    if criterion_id and document:
+        row = next(r for c in project_view_template(p)["categories"] for r in c["criteria"] if r["id"]==criterion_id)
+        if document not in (row.get("documents") or {}).get(stage,[]):
+            raise HTTPException(422,"Unknown evidence label.")
+    previous = next((f for f in records if f["id"] == replace_id), None)
+    if replace_id and not previous:
+        raise HTTPException(409, "Attachment changed. Refresh to continue.")
+    content = await file.read(MAX_UPLOAD + 1)
+    if not content:
+        raise HTTPException(422, "Choose a non-empty file.")
     rec = await _save_upload(project_id, file, content, p)
     rec["scope"] = scope
-    if scope == "evidence" and criterion_id:
+    if criterion_id:
         rec["criterion_id"] = criterion_id
-        await db.certification_projects.update_one({"id": project_id}, {"$push": {f"evidence.{criterion_id}": rec}, "$set": {"updated_at": now_iso()}})
+        rec["document"] = previous.get("document") if previous else document
+        rec["stage"] = previous.get("stage") if previous and previous.get("stage") else stage
+    query = {"id": project_id, "status": p["status"]}
+    update = {"$set": {"updated_at": now_iso()}}
+    if previous:
+        query[f"{path}.id"] = replace_id
+        update["$set"][f"{path}.$"] = rec
     else:
-        await db.certification_projects.update_one({"id": project_id}, {"$push": {"media": rec}, "$set": {"updated_at": now_iso()}})
+        update["$push"] = {path: rec}
+    if criterion_id:
+        update.setdefault("$push", {})["score_history"] = {
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "actor": user.get("name"), "at": now_iso(),
+            "before": {"file": previous["original_name"]} if previous else None,
+            "after": {"file": rec["original_name"]},
+        }
+    result = await db.certification_projects.update_one(query, update)
+    if not result.matched_count:
+        await _discard_attachment(project_id, rec)
+        raise HTTPException(409, "Project or file changed. Refresh to continue.")
+    if previous and p["status"] == "draft":
+        await _discard_attachment(project_id, previous)
     return rec
 
 
@@ -810,16 +995,25 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
 async def delete_client_file(project_id: str, file_id: str, criterion_id: str = None, user: dict = Depends(current_client_write)):
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
-        raise HTTPException(status_code=409, detail="Files can only be removed while the project is editable.")
+        raise HTTPException(409, "Files can only be removed while the project is editable.")
+    path, records = _attachment_field(p, criterion_id)
+    rec = next((f for f in records if f["id"] == file_id), None)
+    if not rec:
+        raise HTTPException(404, "Attachment not found.")
+    write = {"$pull": {path: {"id": file_id}}, "$set": {"updated_at": now_iso()}}
     if criterion_id:
-        arr = (p.get("evidence") or {}).get(criterion_id, [])
-        rec = next((f for f in arr if f["id"] == file_id), None)
-        await db.certification_projects.update_one({"id": project_id}, {"$pull": {f"evidence.{criterion_id}": {"id": file_id}}})
-    else:
-        rec = next((f for f in (p.get("media") or []) if f["id"] == file_id), None)
-        await db.certification_projects.update_one({"id": project_id}, {"$pull": {"media": {"id": file_id}}})
-    if rec:
-        await storage.delete_by_key(f"evidence/{project_id}/{rec['filename']}")
+        write["$push"] = {"score_history": {
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "actor": user.get("name"), "at": now_iso(),
+            "before": {"file": rec["original_name"]}, "after": {"file": "Removed"},
+        }}
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], f"{path}.id": file_id}, write,
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "Project or file changed. Refresh to continue.")
+    if p["status"] == "draft":
+        await _discard_attachment(project_id, rec)
     return {"deleted": True}
 
 
@@ -846,11 +1040,17 @@ async def reviewer_review_evidence(project_id: str, file_id: str, data: Evidence
     arr = (p.get("evidence") or {}).get(data.criterion_id, [])
     if not any(f["id"] == file_id for f in arr):
         raise HTTPException(status_code=404, detail="Evidence file not found")
+    prior = next(f for f in arr if f["id"] == file_id)
     review = {"status": data.status, "comment": data.comment, "by": user.get("name"), "at": now_iso()}
-    await db.certification_projects.update_one(
-        {"id": project_id, f"evidence.{data.criterion_id}.id": file_id},
-        {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review}},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "reviewer_id": user["id"], f"evidence.{data.criterion_id}.id": file_id},
+        {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review, "updated_at":now_iso()},
+         "$push":{"score_history":{"criterion":data.criterion_id,"actor_id":user["id"],"actor":user.get("name"),
+            "kind":"File review","at":review["at"],"before":{"file":prior.get("original_name"),"status":prior.get("status")},
+            "after":review}}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Review changed. Refresh to continue.")
     return {"updated": True, "review": review}
 
 
@@ -859,13 +1059,22 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
     p = await _get_owned_project(project_id, user)
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(status_code=409, detail="Project can no longer be edited.")
-    responses = {**(p.get("responses") or {}), **(data.responses or {})}
+    criteria = {cr["id"]: cr for section in project_view_template(p).get("categories", [])
+                if section["order"] <= p.get("current_category_index", 0) for cr in section["criteria"]}
+    responses = dict(p.get("responses") or {})
+    for key, value in data.responses.items():
+        if key not in criteria:
+            raise HTTPException(422, "Unknown or locked requirement.")
+        try:
+            responses[key] = validate_claim(criteria[key], value,p.get("occupancy_type","owner"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     update = {"responses": responses, "updated_at": now_iso()}
-    if data.completed_categories is not None:
-        update["completed_categories"] = data.completed_categories
-    if data.current_category_index is not None:
-        update["current_category_index"] = data.current_category_index
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "responses": p.get("responses")}, {"$set": update,
+            "$push":{"score_history":{"$each":_score_changes(p.get("responses"),responses,user,"Edit")}}})
+    if not result.matched_count:
+        raise HTTPException(409, "Assessment changed. Refresh to continue.")
     merged = {**p, **update}
     return {"saved": True, "score": score_project(merged)}
 
@@ -880,8 +1089,12 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     score = score_project(p)
     if not score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="All mandatory criteria must be marked as met before submitting.")
+    missing = missing_evidence(p,project_view_template(p))
+    if missing:
+        raise HTTPException(422, f"Missing {p['evidence_stage']} evidence: " + ", ".join(missing))
     demo_waiver = demo_review_waiver(user, p)
-    if (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
+    fee_required = paid(await billing_settings())
+    if fee_required and (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
         raise HTTPException(
             status_code=402,
             detail="Complete and verify the review fee payment before submitting this project.",
@@ -889,20 +1102,24 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     snapshot = {
         "version": p.get("version", 0) + 1,
         "responses": p.get("responses", {}),
+        "evidence": p.get("evidence", {}), "media": p.get("media", []),
         "score": score,
         "submitted_at": now_iso(),
     }
     # If a reviewer is already assigned (resubmission after changes), route back to review
     new_status = "under_review" if p.get("reviewer_id") else "submitted"
-    await db.certification_projects.update_one(
-        {"id": project_id},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at")},
         {"$set": {
             "status": new_status,
             "version": snapshot["version"],
+            "complimentary_submission": not fee_required,
             "submitted_at": snapshot["submitted_at"],
             "updated_at": now_iso(),
         }, "$push": {"snapshots": snapshot}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Draft changed. Refresh and review before submitting.")
     await _add_timeline(project_id, "Submitted", p.get("status"), new_status, user.get("name") or "Client")
     return {"submitted": True, "version": snapshot["version"], "score": score, "status": new_status}
 
@@ -910,14 +1127,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
 # ---------------- Reviewer ----------------
 @portal.get("/reviewer/assignments")
 async def reviewer_assignments(user: dict = Depends(current_reviewer)):
-    docs = await db.certification_projects.find({"reviewer_id": user["id"]}, {"_id": 0}).sort("submitted_at", -1).to_list(500)
-    out = []
-    for p in docs:
-        s = _project_summary(p)
-        client = await db.users.find_one({"id": p["client_id"]}, {"_id": 0, "name": 1, "email": 1, "organization": 1})
-        s["client"] = client or {}
-        out.append(s)
-    return out
+    docs = await db.certification_projects.find({"reviewer_id": user["id"]}, SUMMARY_FIELDS).sort("submitted_at", -1).to_list(500)
+    return await _project_rows(docs, False)
 
 
 @portal.get("/reviewer/projects/{project_id}")
@@ -926,6 +1137,9 @@ async def reviewer_project(project_id: str, user: dict = Depends(current_reviewe
     if not p:
         raise HTTPException(status_code=404, detail="Assignment not found")
     p["score"] = score_project(p)
+    p.pop("authority_award", None)
+    p.pop("superseded_awards", None)
+    p.pop("filing_events", None)
     p["template"] = project_view_template(p)
     rec = p.get("reviewer_recommendations") or {}
     p["recommended_score"] = score_project_responses(p, rec, "recommended_points")
@@ -944,16 +1158,50 @@ async def _get_reviewer_project(project_id: str, user: dict) -> dict:
     return p
 
 
+def _validated_scores(project, values, field):
+    try:
+        return checked_scores(project_view_template(project), values, field)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+async def _review_transition(p, user, update, share=False):
+    changes = []
+    if share:
+        rec = p.get("reviewer_recommendations") or {}
+        update["shared_review"] = {
+            row["id"]: review_result(row, (p.get("responses") or {}).get(row["id"], {}), rec.get(row["id"]))
+            for section in project_view_template(p)["categories"] for row in section["criteria"]
+        }
+        changes = _score_changes(p.get("shared_review"), update["shared_review"], user, "Review")
+    write = {"$set": update}
+    if changes:
+        write["$push"] = {"score_history": {"$each": changes}}
+    result = await db.certification_projects.update_one(
+        {"id": p["id"], "status": p["status"], "reviewer_id": user["id"], "updated_at": p.get("updated_at")},
+        write,
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "Review changed or locked. Refresh to continue.")
+
+
+def _score_changes(before, after, user, kind):
+    return [{"criterion": key, "kind": kind, "at": now_iso(), "actor": user.get("name") or user.get("role"),
+             "actor_id": user["id"], "before": (before or {}).get(key), "after": value}
+            for key, value in after.items() if (before or {}).get(key) != value]
+
+
 @portal.put("/reviewer/projects/{project_id}/recommendations")
 async def reviewer_save_recommendations(project_id: str, data: RecommendationsInput, user: dict = Depends(current_reviewer_write)):
     p = await _get_reviewer_project(project_id, user)
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project is no longer open for review.")
     rec = {**(p.get("reviewer_recommendations") or {}), **(data.recommendations or {})}
+    rec = _validated_scores(p, rec, "recommended_points")
     update = {"reviewer_recommendations": rec, "status": "under_review", "updated_at": now_iso()}
     if data.reviewer_comment is not None:
         update["reviewer_comment"] = data.reviewer_comment
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    await _review_transition(p, user, update)
     return {"saved": True, "recommended_score": score_project_responses(p, rec, "recommended_points")}
 
 
@@ -962,10 +1210,12 @@ async def reviewer_request_changes(project_id: str, data: CommentInput, user: di
     p = await _get_reviewer_project(project_id, user)
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project is no longer open for review.")
-    await db.certification_projects.update_one({"id": project_id}, {"$set": {
+    if not (data.comment or "").strip():
+        raise HTTPException(422, "Describe the changes requested.")
+    await _review_transition(p, user, {
         "status": "changes_requested", "reviewer_comment": data.comment or p.get("reviewer_comment"),
         "updated_at": now_iso(),
-    }})
+    }, share=True)
     await _add_timeline(project_id, "Changes Requested", p.get("status"), "changes_requested", user.get("name") or "Reviewer", note=data.comment)
     await _portal_notify(p.get("client_id"), f"changes-{project_id}-{now_iso()}", "Changes requested", f"Reviewer requested changes for {p.get('name') or 'your project'}.", "warning")
     await _portal_email(p.get("client_id"), "Changes requested for your ClimateWallah project", f"The reviewer requested changes for <b>{p.get('name') or 'your project'}</b>. Please sign in to review the comments and update your submission.")
@@ -978,13 +1228,16 @@ async def reviewer_forward(project_id: str, data: CommentInput, user: dict = Dep
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project cannot be forwarded from its current state.")
     rec = p.get("reviewer_recommendations") or {}
+    gaps=missing_evidence(p, project_view_template(p), rec, "recommended_points")
+    if gaps:
+        raise HTTPException(409,"Complete missing or rejected evidence before forwarding: "+", ".join(gaps[:6]))
     rec_score = score_project_responses(p, rec, "recommended_points")
     if not rec_score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="Mark all mandatory criteria as met in your recommendation before forwarding.")
     update = {"status": "forwarded", "recommended_score": rec_score, "forwarded_at": now_iso(), "updated_at": now_iso()}
     if data.comment:
         update["reviewer_comment"] = data.comment
-    await db.certification_projects.update_one({"id": project_id}, {"$set": update})
+    await _review_transition(p, user, update, share=True)
     await _add_timeline(project_id, "Forwarded to Admin", p.get("status"), "forwarded", user.get("name") or "Reviewer")
     await _portal_notify(p.get("client_id"), f"forwarded-{project_id}-{now_iso()}", "Review completed", f"Reviewer completed the assessment of {p.get('name') or 'your project'} and forwarded it for the final decision.", "success")
     await _portal_email(p.get("client_id"), "Your ClimateWallah review is complete", f"The reviewer has completed the assessment of <b>{p.get('name') or 'your project'}</b>. It is now awaiting the final administrative decision.")
@@ -1048,8 +1301,12 @@ async def admin_portal_analytics(user: dict = Depends(current_admin_portal)):
 @portal.get("/admin/portal/clients")
 async def admin_portal_clients(user: dict = Depends(current_admin_portal)):
     docs = await db.users.find({"role": "client"}, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(1000)
+    grouped=db.certification_projects.aggregate([
+        {"$match":{"client_id":{"$in":[d["id"] for d in docs]},"status":{"$ne":"deleted"}}},
+        {"$group":{"_id":"$client_id","count":{"$sum":1}}}])
+    counts={x["_id"]:x["count"] async for x in grouped}
     for d in docs:
-        d["project_count"] = await db.certification_projects.count_documents({"client_id": d["id"]})
+        d["project_count"]=counts.get(d["id"],0)
     return docs
 
 @portal.get("/admin/portal/clients/{client_id}")
@@ -1067,23 +1324,15 @@ async def admin_portal_client_detail(
 
     projects = await db.certification_projects.find(
         {"client_id": client_id},
-        {"_id": 0},
+        SUMMARY_FIELDS,
     ).sort("created_at", -1).to_list(500)
 
+    people=await _people_for(projects)
     project_rows = []
-
     for project in projects:
         row = _project_summary(project)
-
-        if project.get("reviewer_id"):
-            reviewer = await db.users.find_one(
-                {"id": project["reviewer_id"]},
-                {"_id": 0, "name": 1, "email": 1},
-            )
-            row["reviewer"] = reviewer or None
-        else:
-            row["reviewer"] = None
-
+        person=people.get(project.get("reviewer_id"))
+        row["reviewer"]={k:person[k] for k in ("name","email") if k in person} if person else None
         project_rows.append(row)
 
     client["projects"] = project_rows
@@ -1108,21 +1357,37 @@ async def admin_portal_client_detail(
 
     return client
 
+@portal.get("/admin/portal/certification-projects/assignment/options")
+async def reviewer_options(user: dict = Depends(current_admin_portal)):
+    rows=await admin_portal_reviewers(user)
+    fields=("id","name","specialisation","project_types","active_assignments","max_workload","available","eligibility_reason")
+    return [{key:r.get(key) for key in fields} for r in rows]
+
+
 @portal.get("/admin/portal/reviewers")
 async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
     rows = await db.users.find(
         {"role": "reviewer", "active": {"$ne": False}},
         {"_id": 0, "password_hash": 0, "payout_profile.encrypted": 0},
     ).sort("created_at", -1).to_list(1000)
+    settings=await billing_settings()
+    active=["assigned","under_review","changes_requested"]
+    complete=["forwarded","certified","rejected"]
+    groups=db.certification_projects.aggregate([
+        {"$match":{"reviewer_id":{"$in":[r["id"] for r in rows]},"status":{"$in":active+complete}}},
+        {"$group":{"_id":"$reviewer_id","active":{"$sum":{"$cond":[{"$in":["$status",active]},1,0]}},
+                   "done":{"$sum":{"$cond":[{"$in":["$status",complete]},1,0]}}}}])
+    counts={g["_id"]:g async for g in groups}
     for r in rows:
-        r["active_assignments"] = await db.certification_projects.count_documents({"reviewer_id": r["id"], "status": {"$in": ["assigned", "under_review", "changes_requested"]}})
-        r["completed_reviews"] = await db.certification_projects.count_documents({"reviewer_id": r["id"], "status": {"$in": ["forwarded", "certified", "rejected"]}})
+        count=counts.get(r["id"],{})
+        r["active_assignments"]=count.get("active",0)
+        r["completed_reviews"]=count.get("done",0)
         r.setdefault("max_workload", 5)
         r.setdefault("project_types", [])
         r.setdefault("rating_systems", [])
         r.setdefault("specialisation", None)
         r["subscription_state"] = _subscription_state(r)
-        eligible, reason = await reviewer_is_eligible(r)
+        eligible, reason = await reviewer_is_eligible(r,settings)
         r["eligible"] = eligible
         r["eligibility_reason"] = reason
         r["available"] = eligible and r["active_assignments"] < r.get("max_workload", 5)
@@ -1143,20 +1408,15 @@ async def admin_portal_reviewer_detail(
 
     projects = await db.certification_projects.find(
         {"reviewer_id": reviewer_id},
-        {"_id": 0},
+        SUMMARY_FIELDS,
     ).sort("updated_at", -1).to_list(500)
 
+    people=await _people_for(projects)
     project_rows = []
-
     for project in projects:
         row = _project_summary(project)
-
-        client = await db.users.find_one(
-            {"id": project.get("client_id")},
-            {"_id": 0, "name": 1, "email": 1},
-        )
-
-        row["client"] = client or None
+        person=people.get(project.get("client_id"))
+        row["client"]={k:person[k] for k in ("name","email") if k in person} if person else None
         project_rows.append(row)
 
     reviewer["projects"] = project_rows
@@ -1309,17 +1569,8 @@ async def admin_create_reviewer(data: CreateReviewerInput, user: dict = Depends(
 
 @portal.get("/admin/portal/certification-projects")
 async def admin_portal_projects(user: dict = Depends(current_admin_portal)):
-    docs = await db.certification_projects.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    out = []
-    for p in docs:
-        s = _project_summary(p)
-        client = await db.users.find_one({"id": p["client_id"]}, {"_id": 0, "name": 1, "email": 1, "organization": 1})
-        s["client"] = client or {}
-        if p.get("reviewer_id"):
-            rv = await db.users.find_one({"id": p["reviewer_id"]}, {"_id": 0, "name": 1, "email": 1})
-            s["reviewer"] = rv or {}
-        out.append(s)
-    return out
+    docs = await db.certification_projects.find({"status": {"$ne": "deleted"}}, SUMMARY_FIELDS).sort("created_at", -1).to_list(1000)
+    return await _project_rows(docs, True)
 
 
 @portal.post("/admin/portal/assign")
@@ -1327,6 +1578,8 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     project = await db.certification_projects.find_one({"id": data.project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if project.get("reviewer_id")==data.reviewer_id:
+        raise HTTPException(409,"This reviewer is already assigned.")
     reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
     if not reviewer:
         raise HTTPException(status_code=404, detail="Reviewer not found")
@@ -1344,6 +1597,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         raise HTTPException(status_code=409, detail="Reviewer has reached the maximum active workload.")
     if project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
         raise HTTPException(status_code=409, detail="Only submitted/under-review projects can be assigned.")
+    await reserve(reviewer,data.project_id,await billing_settings())
     is_reassign = bool(project.get("reviewer_id")) and project.get("reviewer_id") != data.reviewer_id
     hist = {
         "id": str(uuid.uuid4()),
@@ -1353,13 +1607,15 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         "due_date": data.due_date, "priority": data.priority, "instructions": data.instructions,
         "by": user.get("name") or "Admin", "at": now_iso(),
     }
-    await db.certification_projects.update_one(
-        {"id": data.project_id},
+    result = await db.certification_projects.update_one(
+        {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id")},
         {"$set": {"reviewer_id": data.reviewer_id, "status": "assigned",
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},
          "$push": {"assignment_history": hist}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Assignment changed or locked. Refresh before assigning.")
     await db.review_assignments.insert_one({
         **demo_tags(project),
         "id": hist["id"], "project_id": data.project_id, "reviewer_id": data.reviewer_id,
@@ -1441,13 +1697,17 @@ async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_
         raise HTTPException(status_code=404, detail="Project not found")
     if not project.get("reviewer_id"):
         raise HTTPException(status_code=409, detail="No reviewer assigned.")
+    if project.get("status") not in ("submitted", "assigned", "under_review", "changes_requested"):
+        raise HTTPException(409, "A completed review cannot be reopened by unassigning its reviewer.")
     prev = project.get("reviewer_id")
     hist = {"id": str(uuid.uuid4()), "action": "removed", "reviewer_id": prev, "by": user.get("name") or "Admin", "at": now_iso()}
-    await db.certification_projects.update_one(
-        {"id": project_id},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": project["status"], "reviewer_id": prev},
         {"$set": {"reviewer_id": None, "assignment": None, "status": "submitted", "updated_at": now_iso()},
          "$push": {"assignment_history": hist}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Assignment changed or locked. Refresh before removing.")
     await _add_timeline(project_id, "Reviewer Removed", project.get("status"), "submitted", user.get("name") or "Admin")
     await _portal_notify(prev, f"assignment-removed-{project_id}-{hist['id']}", "Assignment removed", f"Your assignment for {project.get('name') or 'a project'} has been removed by Admin.", "warning")
     await _portal_notify(project.get("client_id"), f"reviewer-unassigned-{hist['id']}", "Reviewer assignment updated", f"The reviewer assignment for {project.get('name') or 'your project'} is being updated.", "warning")
@@ -1479,9 +1739,16 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     block_demo_external(p, "Final certification and financial completion")
     if p.get("under_configuration"):
         raise HTTPException(status_code=409, detail="This project type has no configured checklist.")
-    final_resp = data.final or {}
+    if p.get("status") != "forwarded":
+        raise HTTPException(409, "Only a forwarded review may be finalised.")
+    final_resp = _validated_scores(p, data.final or {}, "final_points")
     final_score = score_project_responses(p, final_resp, "final_points")
     if data.decision == "certified":
+        gaps = missing_evidence(p, project_view_template(p), final_resp, "final_points")
+        if gaps:
+            raise HTTPException(409, "Evidence missing for final points: " + ", ".join(gaps[:6]))
+        if final_score.get("band") in ("Uncertified", "Pending"):
+            raise HTTPException(422, "The minimum rating threshold has not been met.")
         if not final_score.get("mandatory_ok", False):
             raise HTTPException(status_code=400, detail="All mandatory criteria must be met to certify this project.")
         if not (data.certificate or {}).get("number"):
@@ -1525,9 +1792,10 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     except Exception as e:
         logger.error(f"review report PDF generation failed for {project_id}: {e}")
 
-    await db.certification_projects.update_one(
-        {"id": project_id},
-        {"$set": {
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": "forwarded"},
+        {"$push": {"score_history": {"$each": _score_changes({}, final_resp, user, "Final")}},
+         "$set": {
             "final_responses": final_resp,
             "final_score": final_score,
             "official_record": official,
@@ -1535,7 +1803,9 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
             "updated_at": now_iso(),
         }},
     )
-    if p.get("reviewer_id"):
+    if not result.matched_count:
+        raise HTTPException(409, "Final review already recorded.")
+    if p.get("reviewer_id") and not p.get("complimentary_submission") and paid(await billing_settings()):
         settings = await billing_settings()
         reviewer = await db.users.find_one({"id": p["reviewer_id"], "role": "reviewer"}, {"_id": 0}) or {}
         base_paise = int(settings.get("reviewer_project_earning_paise", 29900))
@@ -1562,12 +1832,30 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
             }},
             upsert=True,
         )
-    await _add_timeline(project_id, "Certified" if data.decision == "certified" else "Rejected", p.get("status"), official["decision"], user.get("name") or "Admin", note=official.get("certificate_number"))
-    await _portal_notify(p.get("client_id"), f"project-finalized-{project_id}-{official['finalized_at']}", "Project certified" if data.decision == "certified" else "Project decision completed", f"{p.get('name') or 'Your project'} has been {data.decision}." + (f" Certificate: {official.get('certificate_number')}." if official.get('certificate_number') else ""), "success" if data.decision == "certified" else "warning")
+    outcome = "approved" if data.decision == "certified" else "rejected"
+    await _add_timeline(project_id, "Internal assessment " + outcome, p.get("status"), official["decision"], user.get("name") or "Admin", note=official.get("certificate_number"))
+    await _portal_notify(p.get("client_id"), f"project-finalized-{project_id}-{official['finalized_at']}", "Internal assessment approved" if data.decision == "certified" else "Project decision completed", f"Internal review of {p.get('name') or 'your project'} was {outcome}." + (f" Certificate: {official.get('certificate_number')}." if official.get('certificate_number') else ""), "success" if data.decision == "certified" else "warning")
     if p.get("reviewer_id"):
-        await _portal_notify(p.get("reviewer_id"), f"review-completed-{project_id}-{official['finalized_at']}", "Review completed", f"Admin finalized {p.get('name') or 'the project'} as {data.decision}.", "success")
-    await _portal_email(p.get("client_id"), "ClimateWallah project decision completed", f"Your project <b>{p.get('name') or 'project'}</b> has been <b>{data.decision}</b>. Sign in to view the final score and download the available reports.")
+        await _portal_notify(p.get("reviewer_id"), f"review-completed-{project_id}-{official['finalized_at']}", "Review completed", f"Admin finalized {p.get('name') or 'the project'} as {outcome}.", "success")
+    await _portal_email(p.get("client_id"), "ClimateWallah project decision completed", f"Your project <b>{p.get('name') or 'project'}</b> was <b>{outcome}</b> in our internal assessment. Official certification is issued separately by the rating authority. Sign in to view the final score and download the available reports.")
     if p.get("reviewer_id"):
-        await _portal_email(p.get("reviewer_id"), "ClimateWallah review finalized", f"The project <b>{p.get('name') or 'project'}</b> you reviewed has been finalized as <b>{data.decision}</b>.")
+        await _portal_email(p.get("reviewer_id"), "ClimateWallah review finalized", f"The project <b>{p.get('name') or 'project'}</b> you reviewed has been finalized as <b>{outcome}</b> internally.")
     await record_audit(user, "project_finalized", "certification_project", project_id, f"Project {data.decision}", {"decision": data.decision, "certificate_number": official.get("certificate_number"), "final_total": official.get("final_total")})
     return {"status": official["decision"], "official_record": official, "final_score": final_score}
+
+
+@portal.get("/client/projects/{project_id}/handoff")
+async def client_submission_copy(project_id: str, user: dict = Depends(current_client)):
+    from fastapi.responses import StreamingResponse
+    from starlette.background import BackgroundTask
+    from app.services.handoff import build_package
+
+    project = await _get_owned_project(project_id, user)
+    try:
+        archive = await build_package(project, project_view_template(project), storage.open_by_key)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return StreamingResponse(iter(lambda: archive.read(65536), b""), media_type="application/zip",
+                             headers={"Cache-Control": "private, no-store",
+                                      "Content-Disposition": 'attachment; filename="ClimateWallah-assessment.zip"'},
+                             background=BackgroundTask(archive.close))

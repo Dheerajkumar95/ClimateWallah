@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, EmailStr
 from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from database import db
+from app.services.plans import paid, reserve, policy
 from portal_auth import require_role, require_role_write
 from auth import hash_password
 from email_service import send_email
@@ -23,11 +24,11 @@ bucket=AsyncIOMotorGridFSBucket(db,bucket_name='energy_files')
 def uid(): return str(uuid.uuid4())
 def now(): return datetime.now(timezone.utc).isoformat()
 def fail(msg,code=400): raise HTTPException(code,msg)
-async def access(id,u):
+async def access(id,u,projection=None):
     from .policy import audit_filter
     try: query=audit_filter(id,u)
     except PermissionError: fail('Audit access denied',403)
-    a=await db.energy_audits.find_one(query,{'_id':0})
+    a=await db.energy_audits.find_one(query,projection or {'_id':0})
     if not a: fail('Audit not found',404)
     return a
 async def log(id,u,event,**details):
@@ -71,15 +72,17 @@ async def create(p:Create,u=Depends(client_write)):
 @router.get('/audits/{id}')
 async def detail(id:str,u=Depends(read)):
     a=await access(id,u)
-    for name,col in [('bills',db.energy_bills),('requests',db.energy_requests),('messages',db.energy_messages),('visits',db.energy_visits)]:
-        a[name]=await col.find({'audit_id':id},{'_id':0}).sort('created_at',1).to_list(300)
+    collections={"bills":db.energy_bills,"requests":db.energy_requests,"messages":db.energy_messages,"visits":db.energy_visits}
+    *rows,rules=await asyncio.gather(
+        *(col.find({"audit_id":id},{"_id":0}).sort("created_at",1).to_list(300) for col in collections.values()),
+        db.energy_tariffs.find({"approved":True},{"_id":0}).to_list(1000))
+    a.update(zip(collections,rows))
     a['analysis']=analyze(a['bills'],a['expected'],a.get('area'))
-    rules=await db.energy_tariffs.find({'approved':True},{'_id':0}).to_list(1000)
     for b in a['bills']:
         b.setdefault('revision',0)
         if b.get('confirmed'): b['demand_verification']=verify_demand(b['data'],rules)
     from .workflow import enrich_detail
-    result=await enrich_detail(a)
+    result=await enrich_detail(a,rules)
     result.pop('analysis_generation',None)
     return result
 @router.get('/template')
@@ -181,7 +184,7 @@ async def submit(id:str,u=Depends(client_write)):
     await log(id,u,'Audit submitted'); return {'ok':True}
 @router.get('/auditors')
 async def auditors(u=Depends(require_role('admin'))):
-    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0}).to_list(200)
+    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0,'payout_profile':0}).to_list(200)
 @router.post('/auditors')
 async def add_auditor(p:Auditor,u=Depends(admin_write)):
     email=str(p.email).lower()
@@ -196,7 +199,7 @@ async def approve(id:str,u=Depends(admin_write)):
     if not a: fail('Auditor not found',404)
     if not a.get('credential'): fail('Professional credential required before approval')
     if a.get('registration_source')=='self' and (not a.get('email_verified') or not await db.energy_credentials.find_one({'auditor_id':id,'kind':{'$in':['qualification','accreditation']}})): fail('Verified email and qualification/accreditation document required')
-    await db.users.update_one({'id':id},{'$set':{'auditor_status':'approved','approved_by':u['id'],'approved_at':now()}})
+    await db.users.update_one({'id':id},{'$set':{'auditor_status':'approved','requires_subscription':True,'approved_by':u['id'],'approved_at':now()}})
     sent=await send_email(a['email'],'ClimateWallah auditor account approved','Use the portal Forgot password option to set your password. Auditor ID: '+a['public_id'],'<p>Use the portal Forgot password option to set your password.</p>'); return {'email_sent':sent}
 @router.post('/audits/{id}/assign')
 async def assign(id:str,p:Assignment,u=Depends(admin_write)):
@@ -206,6 +209,12 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     if not auditor: fail('Approved auditor required')
     require_same_demo_scope(a, auditor)
     if a.get('auditor_id')==p.auditor_id: fail('This auditor is already assigned',409)
+    settings=await policy()
+    if paid(settings) and auditor.get("requires_subscription") and not auditor.get("is_demo"):
+        from marketplace import _subscription_state
+        if not _subscription_state(auditor)["active"]:
+            fail("Auditor subscription inactive",409)
+    await reserve(auditor,id,settings)
     await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned','assigned_at':now(),'updated_at':now()}})
     await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
     await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
@@ -333,7 +342,13 @@ async def professional_review(id:str,p:ProfessionalReview,u=Depends(auditor_writ
         await db.energy_reviews.delete_one({'id':snapshot['id'],'status':'pending'})
         fail('The audit inputs or assignment changed while the review was being issued. Reload and review the current evidence.',409)
     await db.energy_reviews.update_one({'id':snapshot['id'],'status':'pending'},{'$set':{'status':'issued'}})
-    await log(id,u,'Professional review completed',review_id=snapshot['id']); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
+    settings=await policy()
+    amount=settings.get("auditor_project_earning_paise",0)
+    if paid(settings) and amount and not (a.get("is_demo") or u.get("is_demo")):
+        await db.reviewer_earnings.update_one({"_id":"energy-"+id},{"$setOnInsert":{
+            "id":uid(),"project_id":id,"project_name":a["name"],"reviewer_id":u["id"],"kind":"energy_audit",
+            "gross_paise":amount,"base_paise":amount,"currency":"INR","status":"approved","created_at":now(),"approved_at":now()}},upsert=True)
+    await log(id,u,'Professional review completed' ,review_id=snapshot['id']); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
 @router.get('/audits/{id}/professional-reviews')
 async def reviews(id:str,u=Depends(read)):
     await access(id,u); return await db.energy_reviews.find({'audit_id':id,'status':{'$ne':'pending'}},{'_id':0,'bills':0,'analysis':0,'signature_images':0,'building_form':0}).sort('created_at',-1).to_list(100)

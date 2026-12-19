@@ -16,7 +16,7 @@ export default function CertificationTypeSelection() {
   }, []);
 
   if (items === null) {
-    return <div className="flex justify-center py-24"><Loader2 className="h-7 w-7 animate-spin text-[#27F580]" /></div>;
+    return <div className="flex justify-center py-24"><Loader2 className="h-7 w-7 animate-spin text-[#286447]" /></div>;
   }
 
   return (
@@ -29,17 +29,24 @@ export default function CertificationTypeSelection() {
       {items.length === 0 ? (
         <Card className="py-14 text-center text-[#667085]">No certification pathway is currently available.</Card>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => {
             const Icon = ICONS[item.code] || Award;
+            if (item.coming_soon) return <article key={item.code} aria-disabled="true"
+              className="rounded-2xl border border-border bg-white p-6 text-charcoal">
+              <Icon className="mb-5 h-6 w-6" />
+              <h2 className="text-xl font-semibold">{item.name}</h2>
+              <p className="mt-1 text-sm">{item.full_name}</p>
+              <span className="inline-block mt-5 rounded-full bg-stone-100 px-3 py-1 text-sm">Coming soon</span>
+            </article>;
             return (
               <Link
                 key={item.code}
                 to={`/portal/projects/new/${item.code}`}
-                className="group relative overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-[#27F580] hover:shadow-lg"
+                className="group relative overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-[#286447] hover:shadow-lg"
                 data-testid={`certification-type-${item.code}`}
               >
-                <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: item.accent || "#27F580" }} />
+                <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: item.accent || "#286447" }} />
                 <span className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[#E9FFF2] text-[#172033]">
                   <Icon className="h-6 w-6" />
                 </span>

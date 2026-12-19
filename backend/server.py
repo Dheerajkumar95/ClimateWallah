@@ -18,6 +18,7 @@ from fastapi.responses import StreamingResponse, FileResponse, PlainTextResponse
 from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.services.access import admin_view
 from database import db, create_indexes
 from app.services import storage
 from app.api.files import router as files_router
@@ -88,7 +89,7 @@ async def login(data: LoginInput, request: Request, response: Response):
     token = create_access_token(admin["id"])
     csrf = new_csrf_token()
     set_auth_cookies(response, token, csrf)
-    return {"id": admin["id"], "login_id": admin["login_id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
+    return {**admin_view(admin), "id": admin["id"], "login_id": admin["login_id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
 
 
 @api.post("/admin/auth/logout")
@@ -968,8 +969,15 @@ async def sitemap():
 
 from app.energy.routes import router as energy_router
 from app.energy import advanced as _energy_advanced  # registers additional routes
+from app.energy import exchange as _energy_exchange
 from app.energy import workflow as _energy_workflow  # guided audit forms, reports and timeline
 from app.energy.ai_config import router as energy_ai_router
+from app.api.access import router as access_router
+from app.api.collaboration import router as room_router
+from app.api.portfolio_v1 import router as portfolio_router
+app.include_router(portfolio_router)
+app.include_router(room_router)
+app.include_router(access_router)
 app.include_router(energy_ai_router)
 app.include_router(energy_router)
 app.include_router(api)

@@ -54,6 +54,10 @@ def set_auth_cookies(response: Response, token: str, csrf: str):
         key="access_token", value=token, httponly=True, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",
     )
+    set_csrf_cookie(response, csrf)
+
+
+def set_csrf_cookie(response: Response, csrf: str):
     response.set_cookie(
         key="csrf_token", value=csrf, httponly=False, secure=cookie_secure(),
         samesite="lax", max_age=JWT_EXPIRE_MINUTES * 60, path="/",
@@ -84,6 +88,8 @@ async def get_current_admin(request: Request) -> dict:
         admin = await db.admins.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
         if not admin or not admin.get("active", True):
             raise HTTPException(status_code=401, detail="Not authenticated")
+        from app.services.access import enforce
+        enforce(request, admin)
         return admin
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Session expired")

@@ -11,6 +11,21 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
 async def create_indexes():
+    await db.room_messages.create_index([("project",1),("created_at",-1)])
+    await db.room_messages.create_index([("project",1),("created_at",-1),("id",-1)])
+    await db.room_messages.create_index([("project",1),("changed_at",-1),("id",-1)])
+    await db.room_messages.create_index([("project",1),("due",1),("id",1)])
+    await db.certification_projects.create_index("members.id")
+    await db.certification_projects.create_index([("client_id",1),("id",1)])
+    await db.certification_projects.create_index([("id",1),("status",1)])
+    await db.certification_projects.create_index([("client_id",1),("created_at",-1)])
+    await db.certification_projects.create_index([("reviewer_id",1),("submitted_at",-1)])
+    await db.certification_projects.create_index([("reviewer_id",1),("status",1)])
+    await db.certification_projects.create_index("created_at")
+    for col in (db.energy_messages,db.energy_bills):
+        await col.create_index([("audit_id",1),("created_at",1)])
+    for field in ("client_id","auditor_id"):
+        await db.energy_audits.create_index([(field,1),("created_at",-1)])
     await db.admins.create_index("login_id", unique=True)
     await db.admins.create_index("email", unique=True)
     await db.services.create_index("slug", unique=True)
@@ -52,6 +67,7 @@ async def create_indexes():
     await db.audit_logs.create_index([("created_at", -1)])
     await db.audit_logs.create_index([("actor_id", 1), ("created_at", -1)])
 
+    await db.energy_requests.create_index([("requested_by",1),("status",1)])
     await db.energy_audits.create_index("id", unique=True)
     await db.energy_audits.create_index("client_id")
     await db.energy_audits.create_index("auditor_id")

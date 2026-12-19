@@ -1,3 +1,6 @@
+import PortfolioInsights from "@/workspace/PortfolioInsights";
+import AwardPanel from "@/portal/pages/AwardPanel";
+import Room from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
 import { Download, Eye, Gavel, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -23,7 +26,7 @@ export default function PortalProjects() {
   };
 
   const loadReviewers = () => {
-    api.get("/admin/portal/reviewers")
+    api.get("/admin/portal/certification-projects/assignment/options")
       .then(({ data }) => setReviewers(data))
       .catch(() => setReviewers([]));
   };
@@ -40,6 +43,7 @@ export default function PortalProjects() {
       <h1 className="mb-1 text-2xl font-serif text-[#172033]">Certification Projects</h1>
       <p className="mb-6 text-sm text-[#667085]">Assign reviewers to submitted projects, review forwarded projects and record the final certification.</p>
 
+      <PortfolioInsights/>
       <Table head={["Project", "Client", "Type", "Claimed", "Status", "Reviewer", "Actions"]} testid="cert-projects-table">
         {rows.length === 0 ? <Empty text="No certification projects yet." /> : rows.map((project) => (
           <tr key={project.id} data-testid={`cert-project-row-${project.id}`}>
@@ -167,6 +171,8 @@ function ProjectDetailModal({ projectId, onClose }) {
             </div>
           </div>
 
+          <Room key={projectId} pid={projectId}/>
+          {detail.status==="certified" && detail.certification_type==="IGBC" && <AwardPanel admin pid={projectId}/>}
           {!!detail.timeline?.length && (
             <div>
               <h3 className="mb-3 font-semibold text-[#111827]">Activity timeline</h3>
@@ -196,7 +202,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
     api.get(`/admin/portal/certification-projects/${projectId}`)
       .then(({ data }) => {
         setDetail(data);
-        setSelectedReviewer(data.reviewer_id || null);
+        setSelectedReviewer(null);
         if (data.assignment) {
           setMeta({
             due_date: data.assignment.due_date || "",
@@ -250,7 +256,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
           <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
         </div>
 
-        {!detail ? <div className="p-10"><Spin /></div> : detail === false ? (
+        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
           <div className="p-10 text-center text-[#667085]">Project not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">
@@ -261,6 +267,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                 return (
                   <button
                     key={reviewer.id}
+                    disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
                     type="button"
                     onClick={() => setSelectedReviewer(reviewer.id)}
                     data-testid={`assign-reviewer-${reviewer.id}`}
@@ -275,6 +282,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                       </div>
                       <div className="text-right text-xs">
                         <div className={reviewer.available ? "text-[#172033]" : "text-amber-600"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
+                        {!reviewer.available&&<div>{reviewer.eligibility_reason||"Workload full"}</div>}
                         {!typeMatches && <div className="text-amber-600">type mismatch</div>}
                       </div>
                     </div>
@@ -412,7 +420,7 @@ function FinalizeModal({ projectId, onClose, onDone }) {
           <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
         </div>
 
-        {!detail ? <div className="p-10"><Spin /></div> : detail === false ? (
+        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
           <div className="p-10 text-center text-[#667085]">Not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">

@@ -1,3 +1,4 @@
+import {AuditorCredentials} from "@/energy/AuditorOnboarding";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, Banknote, Bell, CalendarClock, CheckCircle2, CreditCard, IndianRupee,
@@ -43,12 +44,15 @@ export default function ReviewerAccount() {
         gstin: data.payout_profile?.gstin || "",
         gst_registered: !!data.payout_profile?.gst_registered,
       }));
+      setQuote(null);setPaymentMethods(null);
       if (data.profile?.reviewer_status === "approved" && data.profile?.requires_subscription) {
+        try {
         const [response, methodsResponse] = await Promise.all([api.get("/reviewer/plan-quote"), api.get("/payments/methods")]);
         setQuote(response.data);
         const methods = methodsResponse.data || {};
         setPaymentMethods(methods);
         setPaymentMethod(methods.razorpay_enabled ? "razorpay" : "qr");
+        } catch { toast.error("Payment options unavailable. Refresh to retry."); }
       }
     } catch (error) {
       toast.error(apiError(error.response?.data?.detail));
@@ -62,14 +66,14 @@ export default function ReviewerAccount() {
     setBusy(true);
     try {
       if (!paymentMethods?.razorpay_enabled && !paymentMethods?.qr_enabled) throw new Error("No payment method is currently available. Please contact Admin.");
-      const { data: order } = await api.post("/reviewer/plan-order", { method: paymentMethod });
+      const { data: order } = await api.post(account?.profile?.role==="auditor"?"/professional/auditor-order":"/reviewer/plan-order", { method: paymentMethod });
       if (paymentMethod === "qr") { setQrOrder(order); return; }
       const result = await openRazorpayCheckout(order, {
-        description: `Reviewer plan · ${order.quote?.plan_days || 30} days`,
+        description: `Professional plan · ${order.quote?.plan_days || 30} days`,
         prefill: { name: user?.name, email: user?.email, contact: account?.profile?.phone },
       });
       await api.post("/reviewer/payments/verify", result);
-      toast.success("Reviewer plan activated successfully");
+      toast.success("Professional plan activated successfully");
       await load();
     } catch (error) {
       const message = error.response?.data?.detail || error.message;
@@ -133,20 +137,33 @@ export default function ReviewerAccount() {
   if (account === false) return <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-700">Unable to load reviewer account.</div>;
 
   const { profile, subscription, earning_totals: totals, earnings = [], documents = [] } = account;
+  const auditor=profile.role==="auditor";
   const approved = profile?.reviewer_status === "approved";
   const statusTone = approved ? "border-[#27F580] bg-[#E9FFF2]" : profile?.reviewer_status === "rejected" ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50";
 
   return (
     <div className="space-y-6" data-testid="reviewer-account">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#667085]">Reviewer account</p><h1 className="mt-1 text-3xl font-semibold text-[#111827]">Profile, plan & earnings</h1><p className="mt-1 text-sm text-[#667085]">{profile?.public_id ? `${profile.public_id} · ` : ""}Manage verification, recharge and payout details.</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#667085]">{auditor?"Auditor":"Reviewer"} account</p><h1 className="mt-1 text-3xl font-semibold text-[#111827]">Profile, plan & earnings</h1><p className="mt-1 text-sm text-[#667085]">{profile?.public_id ? `${profile.public_id} · ` : ""}Manage verification, recharge and payout details.</p></div>
         <button onClick={load} className="inline-flex items-center gap-2 self-start rounded-lg border border-[#E4E7EC] bg-white px-3 py-2 text-sm text-[#172033] hover:bg-[#F6F8FA]"><RefreshCw className="h-4 w-4" /> Refresh</button>
       </div>
 
+      {account.portfolio&&<section className="rounded-2xl border bg-white p-5 text-emerald-950">
+        <h2 className="font-semibold">My portfolio</h2>
+        <p className="mb-4 text-sm text-slate-600">Current assignments and outcomes · {account.portfolio.total} projects</p>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[["Active",account.portfolio.active],["Awaiting changes",account.portfolio.returned],
+            [auditor?"Reviews issued":"Sent for final review",account.portfolio.completed],
+            ["Completion rate",account.portfolio.completion===null?"—":account.portfolio.completion+"%"]].map(([k,v])=>
+              <div key={k} className="rounded-xl bg-emerald-50 p-3"><div className="text-2xl font-semibold">{v}</div>{k}</div>)}
+        </div>
+        <Performance report={account.portfolio} auditor={auditor}/>
+        {!auditor&&<p className="mt-3 text-sm">Final decisions · {account.portfolio.finalized} approved · {account.portfolio.rejected} rejected</p>}
+      </section>}
       <section className={`rounded-2xl border p-5 ${statusTone}`}>
         <div className="flex items-start gap-3">
           {approved ? <CheckCircle2 className="mt-0.5 h-6 w-6 text-[#172033]" /> : <ShieldCheck className="mt-0.5 h-6 w-6 text-amber-700" />}
-          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? "Admin verification complete. Keep the reviewer plan active to receive new assignments." : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
+          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? "Admin verification complete. Keep your plan active to receive new assignments." : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
         </div>
       </section>
 
@@ -158,19 +175,21 @@ export default function ReviewerAccount() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><CreditCard className="h-5 w-5 text-[#3B82F6]" /> Monthly reviewer plan</h2><p className="mt-1 text-sm text-[#667085]">Required only for receiving new project assignments.</p></div><PlanBadge status={subscription?.status} /></div>
-          {subscription?.active && <div className="mb-4 rounded-xl bg-[#E9FFF2] p-4 text-sm text-[#172033]"><div className="font-semibold">Active until {formatDate(subscription.ends_at)}</div><div className="mt-1 text-[#667085]">{subscription.days_remaining} day(s) remaining. Renewal adds time after the current end date.</div></div>}
+          <div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><CreditCard className="h-5 w-5 text-[#3B82F6]" /> Monthly professional plan</h2><p className="mt-1 text-sm text-[#667085]">Required only for receiving new project assignments.</p></div><PlanBadge status={subscription?.status} /></div>
+          {!profile.complimentary&&<p>Monthly assignments · {account.usage||0} / {account.limit||"Unlimited"}</p>}
+          {profile.complimentary && <p className="rounded-xl bg-green-50 p-3">Complimentary access · Payment disabled</p>}
+          {!profile.complimentary && subscription?.active && subscription.ends_at && <div className="mb-4 rounded-xl bg-[#E9FFF2] p-4 text-sm text-[#172033]"><div className="font-semibold">Active until {formatDate(subscription.ends_at)}</div><div className="mt-1 text-[#667085]">{subscription.days_remaining} day(s) remaining. Renewal adds time after the current end date.</div></div>}
           {!approved && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Plan purchase becomes available after admin approval.</div>}
-          {quote && <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><PriceRow label={`Plan (${quote.plan_days} days)`} value={money(quote.subtotal_paise)} /><PriceRow label={`GST (${quote.gst_rate}%)`} value={money(quote.gst_paise)} /><PriceRow label="Total payable" value={money(quote.total_paise)} strong /></div>}
+          {!profile.complimentary && quote && <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><PriceRow label={`Plan (${quote.plan_days} days)`} value={money(quote.subtotal_paise)} /><PriceRow label={`GST (${quote.gst_rate}%)`} value={money(quote.gst_paise)} /><PriceRow label="Total payable" value={money(quote.total_paise)} strong /></div>}
           {approved && profile?.requires_subscription && paymentMethods && <div className="mt-4"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">Payment method</div><div className="grid grid-cols-2 gap-2">{paymentMethods.razorpay_enabled && <button type="button" onClick={() => setPaymentMethod("razorpay")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "razorpay" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>Razorpay</button>}{paymentMethods.qr_enabled && <button type="button" onClick={() => setPaymentMethod("qr")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "qr" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>QR / UPI</button>}</div></div>}
-          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
+          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!(paymentMethods?.razorpay_enabled||paymentMethods?.qr_enabled)} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
         </section>
 
-        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
+        {auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
           <h2 className="flex items-center gap-2 font-semibold text-[#111827]"><ShieldCheck className="h-5 w-5 text-[#7C5CFC]" /> Verification documents</h2>
           <div className="mt-4 space-y-2">{documents.length ? documents.map((document) => <div key={document.id} className="flex items-center justify-between rounded-xl border border-[#E4E7EC] px-4 py-3"><div><div className="text-sm font-medium capitalize text-[#172033]">{document.document_type}</div><div className="max-w-[230px] truncate text-xs text-[#667085]">{document.original_name}</div></div><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold capitalize text-amber-700">{document.status || "pending"}</span></div>) : <p className="rounded-xl border border-dashed border-[#E4E7EC] p-6 text-center text-sm text-[#667085]">No documents uploaded.</p>}</div>
           {["pending_documents", "changes_requested"].includes(profile?.reviewer_status) && <div className="mt-5 rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] p-4"><p className="text-sm font-semibold text-[#172033]">Continue reviewer onboarding</p><p className="mt-1 text-xs text-[#667085]">Upload only missing/corrected files. Existing uploaded files are kept.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="cursor-pointer rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-3 text-center text-sm font-medium text-[#172033]">Upload / replace Identity<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" disabled={onboardingBusy} onChange={(e) => uploadOnboardingDocument("identity", e.target.files?.[0])} /></label><label className="cursor-pointer rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-3 text-center text-sm font-medium text-[#172033]">Upload / replace Qualification<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" disabled={onboardingBusy} onChange={(e) => uploadOnboardingDocument("qualification", e.target.files?.[0])} /></label></div><label className="mt-4 flex items-start gap-2 text-xs text-[#172033]"><input type="checkbox" className="mt-0.5 accent-[#27F580]" checked={onboardingAccepted.guidelines} onChange={(e) => setOnboardingAccepted({ ...onboardingAccepted, guidelines: e.target.checked })} /> I have read and accept the reviewer guidelines.</label><label className="mt-2 flex items-start gap-2 text-xs text-[#172033]"><input type="checkbox" className="mt-0.5 accent-[#27F580]" checked={onboardingAccepted.declaration} onChange={(e) => setOnboardingAccepted({ ...onboardingAccepted, declaration: e.target.checked })} /> I confirm that my submitted information and documents are accurate.</label><button type="button" onClick={submitOnboarding} disabled={onboardingBusy} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-2.5 text-sm font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{onboardingBusy && <Loader2 className="h-4 w-4 animate-spin" />} Submit / resubmit application</button></div>}
-        </section>
+        </section>}
       </div>
 
       <form onSubmit={savePayout} className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
@@ -207,3 +226,37 @@ function PriceRow({ label, value, strong }) { return <div className={`flex justi
 function formatDate(value) { if (!value) return "—"; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN"); }
 
 function reviewerStatusLabel(status) { return ({ pending_documents: "Pending Documents", pending_review: "Under Review", changes_requested: "Changes Requested", approved: "Approved", rejected: "Rejected", suspended: "Suspended" })[status] || "Pending"; }
+
+function Performance({report:r,auditor}){
+  if(!r.months?.length)return null;
+  const peak=Math.max(1,...r.months.map(m=>m.count));
+  const current=r.months.at(-1), previous=r.months.at(-2);
+  const values=[
+    ["Median turnaround",r.timed?r.median_hours+" h":"—",r.timed+" dated reviews"],
+    ...(auditor?[
+      ["Information requests resolved",r.requests?r.resolved+" / "+r.requests:"—","Requests you raised"]
+    ]:[
+      ["On-time handoffs",r.dated?r.on_time+" / "+r.dated:"—",r.overdue+" active past due"],
+      ["Mean score adjustment",r.compared?r.mean_change+" pts":"—",r.compared+" final decisions"]
+    ])
+  ];
+  return <div className="mt-5 grid gap-5 border-t pt-4 lg:grid-cols-2">
+    <div>
+      <h3 className="font-semibold">Review performance</h3>
+      {values.map(([k,v,hint])=><div key={k} className="flex items-center justify-between gap-3 border-b py-2">
+        <div className="text-sm">{k}<small className="block text-slate-500">{hint}</small></div><strong>{v}</strong>
+      </div>)}
+    </div>
+    <div className="rounded-xl bg-slate-50 p-4">
+      <h3 className="font-semibold">Completed reviews</h3>
+      <p className="text-xs text-slate-600">{current.count} this month so far · {previous.count} last month</p>
+      <ol className="mt-3 flex items-end gap-2">
+        {r.months.map(m=><li key={m.month} className="min-w-0 flex-1 text-center text-xs" aria-label={m.month+" · "+m.count}>
+          {m.count}<div className="mx-auto my-1 w-3/4 rounded-t bg-emerald-700" style={{height:Math.max(1,68*m.count/peak)}}/>
+          {new Date(m.month+"-01T12:00:00Z").toLocaleDateString("en-IN",{month:"short",timeZone:"UTC"})}
+        </li>)}
+      </ol>
+      <p className="mt-3 text-xs text-slate-600">Calendar months in India. Missing dates are excluded from time metrics.</p>
+    </div>
+  </div>;
+}

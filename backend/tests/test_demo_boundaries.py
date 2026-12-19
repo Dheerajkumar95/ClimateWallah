@@ -107,6 +107,7 @@ def test_demo_payment_orders_never_reach_gateway(monkeypatch, demo_source):
 
 def test_live_payment_keeps_existing_order_flow(monkeypatch):
     import marketplace
+    monkeypatch.setattr(marketplace, "billing_settings", AsyncMock(return_value={"paid_mode": True}))
     insert = AsyncMock()
     monkeypatch.setattr(marketplace, "db", types.SimpleNamespace(
         users=types.SimpleNamespace(find_one=AsyncMock(return_value={"id": "live", "email": "real@example.com"})),
@@ -129,6 +130,7 @@ def test_live_payment_keeps_existing_order_flow(monkeypatch):
 @pytest.mark.parametrize("paid,demo,expected", [(False, False, 402), (True, False, 200), (False, True, 200)])
 def test_live_submission_requires_payment_and_only_seeded_demo_gets_waiver(monkeypatch, paid, demo, expected):
     import portal
+    monkeypatch.setattr(portal, "billing_settings", AsyncMock(return_value={"paid_mode": True}))
     user = DEMO_USER if demo else {"id": "live", "role": "client", "email": "real@example.com"}
     project = {"id": "p", "client_id": user["id"], "status": "draft", "version": 0, "responses": {},
                **(TAGS if demo else {}), "review_payment": {"status": "paid" if paid else "demo_waived", "provider": "demonstration" if demo else "razorpay", "amount_paise": 0 if demo else 59000}}

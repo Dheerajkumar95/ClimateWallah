@@ -67,7 +67,7 @@ def form_state(audit):
     return form
 
 
-def form_payload(audit, bills=None):
+def form_payload(audit, bills=None, *, progress_only=False):
     form = form_state(audit)
     sections = get_schema()['sections']
     if bills is not None and form['sections'].get('11_Energy_Bills',{}).get('complete'):
@@ -75,6 +75,8 @@ def form_payload(audit, bills=None):
         if len(audit.get('expected',[]))!=12 or not set(audit['expected']).issubset(coverage):
             form['sections']['11_Energy_Bills']['complete']=False
     completed = sum(bool(form['sections'].get(s['id'], {}).get('complete')) for s in sections)
+    if progress_only:
+        return {"progress":{"completed":completed,"total":len(sections)}}
     calculated = {s['id']: calculate_section(s['id'], form['sections'].get(s['id'], {}).get('cells', {}), form['sections'])
                   for s in sections}
     if bills is not None:
@@ -108,7 +110,7 @@ async def report_inputs(audit):
     return bills, rules
 
 
-async def report_state(audit, bills=None, rules=None):
+def generation_status(audit):
     generation = audit.get('analysis_generation') or {}
     if generation.get('state') == 'generating':
         try:
@@ -117,6 +119,20 @@ async def report_state(audit, bills=None, rules=None):
             active = False
         if active:
             return {'status': 'generating', 'started_at': generation['started_at']}
+
+    return None
+
+
+@router.get("/audits/{id}/generation-status")
+async def generation_progress(id:str,u=Depends(read)):
+    audit=await access(id,u,{"_id":0,"analysis_generation.state":1,"analysis_generation.started_at":1})
+    return generation_status(audit) or {"status":"idle"}
+
+
+async def report_state(audit, bills=None, rules=None):
+    active = generation_status(audit)
+    if active:
+        return active
     rid = audit.get('analysis_report_id')
     if not rid:
         return {'status': 'not_generated'}
@@ -147,12 +163,15 @@ async def timeline(audit):
     return events
 
 
-async def enrich_detail(audit):
-    audit['timeline'] = await timeline(audit)
-    audit['form_progress'] = form_payload(audit,audit.get('bills',[]))['progress']
-    audit['report'] = await report_state(audit)
-    audit['documents'] = await db.energy_documents.find({'audit_id': audit['id']}, {'_id': 0, 'file_id': 0}).sort('created_at', 1).to_list(100)
-    audit['assignee'] = await db.users.find_one({'id': audit.get('auditor_id'), 'role': 'auditor'}, {'_id': 0, 'id': 1, 'name': 1}) if audit.get('auditor_id') else None
+async def enrich_detail(audit,rules=None):
+    audit["form_progress"]=form_payload(audit,audit.get("bills",[]),progress_only=True)["progress"]
+    async def assignee():
+        if audit.get("auditor_id"):
+            return await db.users.find_one({"id":audit["auditor_id"],"role":"auditor"},{"_id":0,"id":1,"name":1})
+    audit["timeline"],audit["report"],audit["documents"],audit["assignee"]=await asyncio.gather(
+        timeline(audit),report_state(audit,audit.get("bills"),rules),
+        db.energy_documents.find({"audit_id":audit["id"]},{"_id":0,"file_id":0}).sort("created_at",1).to_list(100),
+        assignee())
     for request in audit.get('requests', []):
         request.setdefault('status', 'open')
         request.setdefault('responses', [])

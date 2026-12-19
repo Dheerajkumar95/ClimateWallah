@@ -9,7 +9,7 @@ const money = (paise = 0) => new Intl.NumberFormat("en-IN", { style: "currency",
 
 export default function Invoices() {
   const { user } = usePortalAuth();
-  const role = user?.role === "reviewer" ? "reviewer" : "client";
+  const role = ["reviewer","auditor"].includes(user?.role) ? "reviewer" : "client";
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(null);
 
@@ -34,7 +34,7 @@ export default function Invoices() {
     <PageHeader title="Invoices & Receipts" subtitle="Download verified payment receipts for your records." />
     {rows.length === 0 ? <Card className="py-12 text-center"><ReceiptIndianRupee className="mx-auto mb-3 h-9 w-9 text-charcoal/30" /><p className="text-sm text-charcoal/60">No paid invoices are available yet.</p></Card> :
       <div className="space-y-3">{rows.map((row) => <Card key={row.id} className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3"><span className="rounded-xl bg-natural-green/10 p-2.5"><FileText className="h-5 w-5 text-natural-green" /></span><div><div className="font-medium text-charcoal">{row.invoice_number}</div><div className="mt-1 text-xs text-charcoal/55">{row.kind === "client_review_fee" ? "Project Review Fee" : "Reviewer Monthly Plan"} · {row.provider === "razorpay" ? "Razorpay" : "QR / UPI"}</div><div className="mt-1 text-xs text-charcoal/45">{row.paid_at ? new Date(row.paid_at).toLocaleString("en-IN") : ""} · {row.transaction_id || ""}</div></div></div>
+        <div className="flex items-start gap-3"><span className="rounded-xl bg-natural-green/10 p-2.5"><FileText className="h-5 w-5 text-natural-green" /></span><div><div className="font-medium text-charcoal">{row.invoice_number}</div><div className="mt-1 text-xs text-charcoal/55">{row.kind === "client_review_fee" ? "Project Review Fee" : row.kind === "auditor_monthly_plan" ? "Auditor Monthly Plan" : "Reviewer Monthly Plan"} · {row.provider === "razorpay" ? "Razorpay" : "QR / UPI"}</div><div className="mt-1 text-xs text-charcoal/45">{row.paid_at ? new Date(row.paid_at).toLocaleString("en-IN") : ""} · {row.transaction_id || ""}</div></div></div>
         <div className="flex items-center gap-3"><div className="text-right"><div className="font-semibold text-deep-forest-green">{money(row.amount_paise)}</div><div className="text-[11px] font-semibold uppercase tracking-wide text-green-700">Paid</div></div><button onClick={() => download(row)} disabled={busy === row.id} className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-charcoal hover:border-natural-green disabled:opacity-60">{busy === row.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} PDF</button></div>
       </Card>)}</div>}
   </div>;

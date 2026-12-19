@@ -17,6 +17,10 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo import ReturnDocument
 
 from app.services import storage
+from app.services.gnb_v4 import missing_evidence
+from app.services.plans import paid, period
+from portal_auth import require_role, require_role_write
+from rating_template import project_view_template
 from app.services.certification_service import (
     DEFAULT_THRESHOLDS,
     normalise_code,
@@ -42,7 +46,7 @@ from app.services.audit_service import record_audit
 from auth import create_access_token, hash_password, new_csrf_token, set_auth_cookies, verify_password
 from database import db
 from email_service import send_email, send_otp_email
-from portal_auth import current_admin_portal, current_admin_portal_write, current_client, current_client_write, current_reviewer, current_reviewer_write
+from portal_auth import get_current_user, current_admin_portal, current_admin_portal_write, current_client, current_client_write, current_reviewer, current_reviewer_write
 from seed import now_iso
 
 
@@ -134,9 +138,11 @@ def _subscription_state(user: dict) -> dict:
         return {"status": "expired", "active": False, "ends_at": ends_at, "days_remaining": 0}
 
 
-async def reviewer_is_eligible(user: dict) -> tuple[bool, str | None]:
+async def reviewer_is_eligible(user: dict, settings=None) -> tuple[bool, str | None]:
     if user.get("reviewer_status", "approved") != "approved":
         return False, "Reviewer KYC is not approved."
+    if not paid(settings if settings is not None else await billing_settings()):
+        return True, None
     subscription = _subscription_state(user)
     if not subscription["active"]:
         return False, "Reviewer monthly plan is inactive or expired."
@@ -145,14 +151,16 @@ async def reviewer_is_eligible(user: dict) -> tuple[bool, str | None]:
 
 async def process_subscription_notifications() -> None:
     """Create idempotent plan-expiry alerts for reviewers and administrators."""
+    if not paid(await billing_settings()):
+        return
     reviewers = db.users.find({
-        "role": "reviewer",
-        "reviewer_status": "approved",
-        "requires_subscription": True,
+        "$or":[{"role":"reviewer","reviewer_status":"approved","requires_subscription":True},
+               {"role":"auditor","auditor_status":"approved"}],
+        "active": True, "is_demo":{"$ne":True},
         "subscription.ends_at": {"$exists": True},
     })
     async for reviewer in reviewers:
-        state = _subscription_state(reviewer)
+        state = _subscription_state({**reviewer, "requires_subscription": True})
         ends_at = state.get("ends_at")
         if not ends_at:
             continue
@@ -163,13 +171,13 @@ async def process_subscription_notifications() -> None:
 
         if state.get("active"):
             key = f"plan-expiry-{ends_at}-{days}"
-            title = "Reviewer plan expiring soon"
-            message = f"Your reviewer plan expires in {days} day(s). Renew it to keep receiving assignments."
+            title = "Professional plan expiring soon"
+            message = f"Your professional plan expires in {days} day(s). Renew it to keep receiving assignments."
             level = "warning"
         else:
             key = f"plan-expired-{ends_at}"
-            title = "Reviewer plan expired"
-            message = "Renew your monthly reviewer plan to receive new assignments. Your existing earnings remain available."
+            title = "Professional plan expired"
+            message = "Renew your monthly professional plan to receive new assignments. Your existing earnings remain available."
             level = "error"
 
         inserted = await _notify(reviewer["id"], key, title, message, level)
@@ -252,6 +260,7 @@ class GuidelinesInput(BaseModel):
 
 
 class CertificationTypeInput(BaseModel):
+    coming_soon: bool = False
     code: str
     name: str
     full_name: str | None = None
@@ -367,6 +376,7 @@ async def public_certification_types():
         configured = await db.certification_checklists.distinct(
             "project_type", {"certification_code": row["code"], "status": "published"}
         )
+        row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
         row["configured_project_types"] = configured
     return rows
 
@@ -376,6 +386,7 @@ async def public_certification_type(code: str):
     row = await db.certification_types.find_one({"code": normalise_code(code), "active": True}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Certification type not found")
+    row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
     row["configured_project_types"] = await db.certification_checklists.distinct(
         "project_type", {"certification_code": row["code"], "status": "published"}
     )
@@ -384,7 +395,10 @@ async def public_certification_type(code: str):
 
 @marketplace.get("/admin/portal/certification-types")
 async def admin_certification_types(user: dict = Depends(current_admin_portal)):
-    return await db.certification_types.find({}, {"_id": 0}).sort("display_order", 1).to_list(100)
+    rows = await db.certification_types.find({}, {"_id": 0}).sort("display_order", 1).to_list(100)
+    for row in rows:
+        row.setdefault("coming_soon", row["code"] in ("LEED", "WELL"))
+    return rows
 
 
 @marketplace.post("/admin/portal/certification-types")
@@ -465,6 +479,31 @@ def _nonnegative_number(value, label: str) -> float:
     return number
 
 
+@marketplace.post("/admin/portal/checklist-guides")
+async def upload_guide(file: UploadFile = File(...), user: dict = Depends(current_admin_portal_write)):
+    content = await file.read(MAX_DOC_BYTES + 1)
+    if len(content) > MAX_DOC_BYTES or not content.startswith(b"%PDF-") or not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(422, "Choose a valid PDF within the document size limit.")
+    guide_id = uuid.uuid4().hex
+    await storage.save_bytes(f"checklist-guides/{guide_id}.pdf", content, "application/pdf",
+                             file.filename, {"uploaded_by": user["id"]})
+    return {"guide_id": guide_id}
+
+
+@marketplace.get("/checklist-guides/{guide_id}")
+async def read_guide(guide_id: str, user: dict = Depends(get_current_user)):
+    if not re.fullmatch("[a-f0-9]{32}", guide_id):
+        raise HTTPException(404, "Guide not found.")
+    result = await storage.open_by_key(f"checklist-guides/{guide_id}.pdf")
+    if not result:
+        raise HTTPException(404, "Guide not found.")
+    return FileResponse(content=result[0], media_type="application/pdf", headers={
+        "Content-Disposition": 'inline; filename="guideline.pdf"',
+        "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    })
+
+
 def _validate_template(template: dict) -> None:
     if not (template.get("name") or "").strip():
         raise HTTPException(400, "Template name is required.")
@@ -491,6 +530,21 @@ def _validate_template(template: dict) -> None:
         if not criteria:
             raise HTTPException(400, "Every section requires at least one checklist item.")
         for criterion in criteria:
+            documents = criterion.get("documents") or {}
+            if not isinstance(documents, dict):
+                raise HTTPException(422, "Invalid document guidance.")
+            if documents:
+                for stage in ("Precertification", "Certification"):
+                    rows = documents.get(stage, [])
+                    if not isinstance(rows, list) or any(not isinstance(row, str) for row in rows):
+                        raise HTTPException(422, "Enter one document per line.")
+                    documents[stage] = [row.strip() for row in rows if row.strip()]
+            if criterion.get("guide_id") and not re.fullmatch("[a-f0-9]{32}", str(criterion["guide_id"])):
+                raise HTTPException(422, "Invalid PDF reference.")
+            if criterion.get("tutorial_url") and not re.fullmatch(
+                    r"https://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)[a-zA-Z0-9_-]{11}(?:[?&][^\s]*)?",
+                    str(criterion["tutorial_url"])):
+                raise HTTPException(422, "Use a YouTube video link or leave the tutorial blank.")
             cid = criterion.get("id")
             if not cid or cid in ids:
                 raise HTTPException(400, "Every checklist item requires a unique ID.")
@@ -737,12 +791,19 @@ async def submit_reviewer_onboarding(data: GuidelinesInput, user: dict = Depends
 
 async def _reviewer_account(user: dict) -> dict:
     full = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0}) or user
+    if full.get("role") == "auditor":
+        full["reviewer_status"] = full.get("auditor_status")
+        full["requires_subscription"] = full.get("requires_subscription",False)
+    policy=await billing_settings()
+    if not paid(policy):
+        full["requires_subscription"] = False
+        full["complimentary"] = True
     subscription = _subscription_state(full)
     if full.get("requires_subscription") and subscription.get("ends_at"):
         days = subscription.get("days_remaining")
         if days in {7, 3, 1}:
             await _notify(full["id"], f"plan-expiry-{subscription['ends_at']}-{days}", "Plan expiring soon",
-                          f"Your reviewer plan expires in {days} day(s).", "warning")
+                          f"Your professional plan expires in {days} day(s).", "warning")
             await _notify_admins(
                 f"reviewer-plan-expiry-{full['id']}-{subscription['ends_at']}-{days}",
                 "Reviewer plan expiring",
@@ -751,10 +812,10 @@ async def _reviewer_account(user: dict) -> dict:
             )
         if not subscription["active"]:
             await _notify(full["id"], f"plan-expired-{subscription['ends_at']}", "Plan expired",
-                          "Renew your monthly reviewer plan to receive new assignments.", "error")
+                          "Renew your monthly professional plan to receive new assignments.", "error")
             await _notify_admins(
                 f"reviewer-plan-expired-{full['id']}-{subscription['ends_at']}",
-                "Reviewer plan expired",
+                "Professional plan expired",
                 f"{full.get('name') or full.get('email')} cannot receive new assignments until renewal.",
                 "error",
             )
@@ -772,7 +833,14 @@ async def _reviewer_account(user: dict) -> dict:
     # Never expose the encrypted bank/UPI payload to a browser.  It is only
     # decrypted inside the server immediately before a payout is created.
     full["payout_profile"] = safe_payout_profile
+    from app.services.portfolio import professional_metrics
+    portfolio=await professional_metrics(db,full,_now())
+    totals["projects_completed"]=portfolio["completed"]
+    usage = await db.plan_usage.find_one({"_id":user["id"]+"-"+period()}) or {}
     return {
+        "portfolio":portfolio,
+        "usage":len(usage.get("projects",[])),
+        "limit":policy.get(full["role"]+"_monthly_limit",0),
         "profile": full,
         "documents": docs,
         "subscription": subscription,
@@ -783,17 +851,17 @@ async def _reviewer_account(user: dict) -> dict:
 
 
 @marketplace.get("/reviewer/account")
-async def reviewer_account(user: dict = Depends(current_reviewer)):
+async def reviewer_account(user: dict = Depends(require_role("reviewer","auditor"))):
     return await _reviewer_account(user)
 
 
 @marketplace.get("/reviewer/notifications")
-async def reviewer_notifications(user: dict = Depends(current_reviewer)):
+async def reviewer_notifications(user: dict = Depends(require_role("reviewer","auditor"))):
     return await db.notifications.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
 
 
 @marketplace.post("/reviewer/notifications/{notification_id}/read")
-async def reviewer_notification_read(notification_id: str, user: dict = Depends(current_reviewer_write)):
+async def reviewer_notification_read(notification_id: str, user: dict = Depends(require_role_write("reviewer","auditor"))):
     await db.notifications.update_one({"id": notification_id, "user_id": user["id"]}, {"$set": {"read": True, "read_at": now_iso()}})
     return {"read": True}
 
@@ -810,7 +878,7 @@ async def client_notification_read(notification_id: str, user: dict = Depends(cu
 
 
 @marketplace.put("/reviewer/payout-profile")
-async def update_payout_profile(data: BankDetailsInput, user: dict = Depends(current_reviewer_write)):
+async def update_payout_profile(data: BankDetailsInput, user: dict = Depends(require_role_write("reviewer","auditor"))):
     holder = data.account_holder_name.strip()
     account = re.sub(r"\s+", "", data.account_number or "")
     confirm_account = re.sub(r"\s+", "", data.confirm_account_number or "")
@@ -910,6 +978,8 @@ async def _assert_live_payment(owner_id: str, project_id: str | None = None, ord
 
 async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id: str | None = None, method: str = "razorpay") -> dict:
     await _assert_live_payment(owner_id, project_id)
+    if not paid(await billing_settings()):
+        raise HTTPException(409,"Complimentary access is active.")
     if quote.get("custom_quote"):
         raise HTTPException(409, quote.get("message"))
     settings = await payment_settings(include_secrets=True)
@@ -944,7 +1014,7 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
     if method == "qr":
         reference = f"QR-{uuid.uuid4().hex[:10].upper()}"
         row = {**base, "provider": "qr_upi", "status": "awaiting_payment", "provider_order_id": reference,
-               "transaction_id": None, "upi_id": settings.get("upi_id"), "payee_name": settings.get("payee_name"),
+               "upi_id": settings.get("upi_id"), "payee_name": settings.get("payee_name"),
                "qr_image_url": settings.get("qr_image_url")}
         await db.payment_orders.insert_one(copy.deepcopy(row))
         return _payment_order_response(row)
@@ -975,11 +1045,13 @@ async def client_payment_order(project_id: str, data: PaymentOrderInput, user: d
         raise HTTPException(404, "Project not found")
     if project.get("status") not in {"draft", "changes_requested"}:
         raise HTTPException(409, "This project is not ready for a new payment.")
+    if missing_evidence(project,project_view_template(project)):
+        raise HTTPException(409, "Complete evidence requirements before paying.")
     return await _make_payment_order("client_review_fee", user["id"], await project_review_quote(project), project_id, data.method)
 
 
 @marketplace.get("/reviewer/plan-quote")
-async def plan_quote(user: dict = Depends(current_reviewer)):
+async def plan_quote(user: dict = Depends(require_role("reviewer","auditor"))):
     return await reviewer_plan_quote()
 
 
@@ -989,6 +1061,40 @@ async def reviewer_plan_order(data: PaymentOrderInput, user: dict = Depends(curr
     if full.get("reviewer_status", "approved") != "approved":
         raise HTTPException(409, "Admin approval is required before purchasing a reviewer plan.")
     return await _make_payment_order("reviewer_monthly_plan", user["id"], await reviewer_plan_quote(), method=data.method)
+
+
+async def _extend_professional_plan(order, payment_id, paid_at):
+    # A retry after a notification/database failure must not grant an extra month.
+    role=order["kind"].removesuffix("_monthly_plan")
+    if role not in ("reviewer","auditor"):
+        raise HTTPException(409,"Invalid subscription type.")
+    owner={"id":order["owner_id"],"role":role}
+    days=int(order["quote"]["plan_days"]) if "plan_days" in order.get("quote",{}) else 30
+    if days<=0:
+        raise HTTPException(409,"Invalid plan duration.")
+    for _ in range(5):
+        user=await db.users.find_one(owner,{"subscription":1,"applied_plan_orders":1,"requires_subscription":1})
+        if not user:
+            raise HTTPException(409,"Plan account unavailable.")
+        previous=user.get("subscription") or {}
+        if order["id"] in user.get("applied_plan_orders",[]):
+            return previous
+        current=_subscription_state(user)
+        extend=current.get("active") and current.get("ends_at")
+        start=datetime.fromisoformat(current["ends_at"]) if extend else datetime.fromisoformat(paid_at)
+        subscription={
+            "status":"active","starts_at":(previous.get("starts_at") or paid_at) if extend else paid_at,
+            "ends_at":(start+timedelta(days=days)).isoformat(),"extended_at":paid_at if extend else None,
+            "order_id":order.get("provider_order_id") or order.get("razorpay_order_id"),
+            "payment_id":payment_id,"transaction_id":payment_id,"provider":order.get("provider","razorpay"),
+            "mode":"live","updated_at":paid_at}
+        applied=await db.users.update_one(
+            {**owner,"subscription":user.get("subscription"),"applied_plan_orders":{"$ne":order["id"]}},
+            {"$addToSet":{"applied_plan_orders":order["id"]},
+             "$set":{"subscription":subscription,"requires_subscription":True,"updated_at":paid_at}})
+        if applied.matched_count:
+            return subscription
+    raise HTTPException(409,"Concurrent renewal. Retry the existing order.")
 
 
 async def _apply_paid_order(order: dict, payment_id: str) -> None:
@@ -1017,22 +1123,9 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
                     "quote": order["quote"], "paid_at": paid_at, "mode": "live",
                 }, "updated_at": paid_at,
             }})
-        elif order["kind"] == "reviewer_monthly_plan":
-            user = await db.users.find_one({"id": order["owner_id"]}) or {}
-            current = _subscription_state(user)
-            start = _now()
-            if current.get("active") and current.get("ends_at"):
-                start = datetime.fromisoformat(current["ends_at"])
-            days = int(order.get("quote", {}).get("plan_days", 30))
-            existing_subscription = user.get("subscription") or {}
-            subscription = {
-                "status": "active", "starts_at": existing_subscription.get("starts_at") or _now().isoformat(),
-                "ends_at": (start + timedelta(days=days)).isoformat(), "extended_at": paid_at if current.get("active") else None,
-                "order_id": order.get("provider_order_id") or order.get("razorpay_order_id"), "payment_id": payment_id,
-                "transaction_id": transaction_id, "provider": provider, "mode": "live", "updated_at": paid_at,
-            }
-            await db.users.update_one({"id": order["owner_id"]}, {"$set": {"subscription": subscription, "updated_at": paid_at}})
-            await _notify(order["owner_id"], f"plan-active-{order['id']}", "Reviewer plan activated",
+        elif order["kind"] in ("reviewer_monthly_plan","auditor_monthly_plan"):
+            subscription=await _extend_professional_plan(claimed,payment_id,paid_at)
+            await _notify(order["owner_id"], f"plan-active-{order['id']}", "Professional plan activated",
                           f"Your plan is active until {subscription['ends_at'][:10]}.", "success")
         else:
             raise RuntimeError("Unsupported payment order type.")
@@ -1059,9 +1152,9 @@ async def verify_payment(data: CheckoutVerifyInput, user: dict = Depends(current
 
 
 @marketplace.post("/reviewer/payments/verify")
-async def verify_reviewer_payment(data: CheckoutVerifyInput, user: dict = Depends(current_reviewer_write)):
+async def verify_reviewer_payment(data: CheckoutVerifyInput, user: dict = Depends(require_role_write("reviewer","auditor"))):
     block_demo_external(user, "Payment verification")
-    order = await db.payment_orders.find_one({"razorpay_order_id": data.razorpay_order_id, "owner_id": user["id"], "kind": "reviewer_monthly_plan", "provider": "razorpay"}, {"_id": 0})
+    order = await db.payment_orders.find_one({"razorpay_order_id": data.razorpay_order_id, "owner_id": user["id"], "kind": user["role"]+"_monthly_plan", "provider": "razorpay"}, {"_id": 0})
     if not order:
         raise HTTPException(404, "Payment order not found.")
     settings = await payment_settings(include_secrets=True)
@@ -1097,8 +1190,8 @@ async def submit_client_qr_payment(data: QrPaymentSubmitInput, user: dict = Depe
 
 
 @marketplace.post("/reviewer/payments/qr-submit")
-async def submit_reviewer_qr_payment(data: QrPaymentSubmitInput, user: dict = Depends(current_reviewer_write)):
-    return await _submit_qr_payment(data.internal_id, data.utr, user["id"], "reviewer_monthly_plan")
+async def submit_reviewer_qr_payment(data: QrPaymentSubmitInput, user: dict = Depends(require_role_write("reviewer","auditor"))):
+    return await _submit_qr_payment(data.internal_id, data.utr, user["id"], user["role"]+"_monthly_plan")
 
 
 @marketplace.get("/payments/orders/{internal_id}/status")
@@ -1110,8 +1203,8 @@ async def client_payment_status(internal_id: str, user: dict = Depends(current_c
 
 
 @marketplace.get("/reviewer/payments/orders/{internal_id}/status")
-async def reviewer_payment_status(internal_id: str, user: dict = Depends(current_reviewer)):
-    row = await db.payment_orders.find_one({"id": internal_id, "owner_id": user["id"], "kind": "reviewer_monthly_plan"}, {"_id": 0})
+async def reviewer_payment_status(internal_id: str, user: dict = Depends(require_role("reviewer","auditor"))):
+    row = await db.payment_orders.find_one({"id": internal_id, "owner_id": user["id"], "kind": user["role"]+"_monthly_plan"}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Payment order not found.")
     return _payment_order_response(row) | {"status": row.get("status"), "paid_at": row.get("paid_at")}
@@ -1128,8 +1221,8 @@ async def client_invoices(user: dict = Depends(current_client)):
 
 
 @marketplace.get("/reviewer/invoices")
-async def reviewer_invoices(user: dict = Depends(current_reviewer)):
-    return await _invoice_rows(user["id"], "reviewer")
+async def reviewer_invoices(user: dict = Depends(require_role("reviewer","auditor"))):
+    return await _invoice_rows(user["id"], user["role"])
 
 
 async def _invoice_pdf(order_id: str, owner: dict):
@@ -1148,7 +1241,7 @@ async def client_invoice_pdf(order_id: str, user: dict = Depends(current_client)
 
 
 @marketplace.get("/reviewer/invoices/{order_id}/pdf")
-async def reviewer_invoice_pdf(order_id: str, user: dict = Depends(current_reviewer)):
+async def reviewer_invoice_pdf(order_id: str, user: dict = Depends(require_role("reviewer","auditor"))):
     return await _invoice_pdf(order_id, user)
 
 
@@ -1163,7 +1256,10 @@ async def razorpay_webhook(request: Request):
     payment = (((payload.get("payload") or {}).get("payment") or {}).get("entity") or {})
     order = await db.payment_orders.find_one({"razorpay_order_id": payment.get("order_id"), "provider": "razorpay"}, {"_id": 0})
     if order and event in {"payment.captured", "order.paid"}:
-        await _apply_paid_order(order, payment.get("id") or "webhook")
+        if (not payment.get("id") or payment.get("currency")!=order.get("currency","INR")
+                or payment.get("amount")!=order.get("amount_paise") or payment.get("status")!="captured"):
+            raise HTTPException(409,"Payment does not match this order.")
+        await _apply_paid_order(order, payment["id"])
     elif order and event == "payment.failed":
         await db.payment_orders.update_one({"id": order["id"], "status": {"$in": ["created", "failed"]}}, {"$set": {"status": "failed", "updated_at": now_iso()}})
     return {"received": True}
@@ -1294,12 +1390,17 @@ async def get_billing_settings(user: dict = Depends(current_admin_portal)):
 
 @marketplace.put("/admin/portal/billing-settings")
 async def put_billing_settings(payload: dict, user: dict = Depends(current_admin_portal_write)):
-    allowed = {"gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
+    allowed = {"paid_mode","auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
     clean = {key: value for key, value in payload.items() if key in allowed}
     if not clean:
         raise HTTPException(400, "No supported billing settings supplied.")
 
     try:
+        if "paid_mode" in clean and type(clean["paid_mode"]) is not bool:
+            raise ValueError
+        for key in ("reviewer_monthly_limit","auditor_monthly_limit","auditor_project_earning_paise"):
+            if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000):
+                raise ValueError
         if "gst_rate" in clean:
             clean["gst_rate"] = float(clean["gst_rate"])
             if not 0 <= clean["gst_rate"] <= 100:
@@ -1454,10 +1555,12 @@ async def admin_reject_qr_payment(transaction_id: str, data: PaymentDecisionInpu
 
 @marketplace.post("/admin/portal/payouts")
 async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_admin_portal_write)):
-    reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
+    reviewer = await db.users.find_one({"id": data.reviewer_id, "role": {"$in":["reviewer","auditor"]}})
     if not reviewer:
         raise HTTPException(404, "Reviewer not found")
     block_demo_external(reviewer, "Payouts")
+    if not paid(await billing_settings()):
+        raise HTTPException(409,"Payouts disabled in complimentary mode.")
     query = {"reviewer_id": data.reviewer_id, "status": "approved"}
     if data.earning_ids:
         query["id"] = {"$in": data.earning_ids}
@@ -1570,3 +1673,23 @@ async def razorpayx_webhook(request: Request):
                 "The bank payout did not complete. Your earnings remain available for a safe retry.", "warning",
             )
     return {"received": True}
+
+@marketplace.get("/professional/plan")
+async def professional_plan(user=Depends(require_role("auditor","reviewer"))):
+    settings=await billing_settings()
+    role=user["role"]
+    usage=await db.plan_usage.find_one({"_id":user["id"]+"-"+period()}) or {}
+    state=_subscription_state({**user,"requires_subscription":True if role=="auditor" else user.get("requires_subscription",False)})
+    return {"paid":paid(settings), "approved":user.get(role+"_status")=="approved",
+            "active":not paid(settings) or state["active"], "ends_at":state.get("ends_at"),
+            "quote":await reviewer_plan_quote(),"used":len(usage.get("projects",[])),
+            "limit":settings.get(role+"_monthly_limit",0),
+            "earnings":await db.reviewer_earnings.find({"reviewer_id":user["id"]},
+                {"_id":0,"project_name":1,"base_paise":1,"status":1}).to_list(500)}
+
+
+@marketplace.post("/professional/auditor-order")
+async def auditor_order(data:PaymentOrderInput,user=Depends(require_role_write("auditor"))):
+    if user.get("auditor_status")!="approved":
+        raise HTTPException(409,"Approval required.")
+    return await _make_payment_order("auditor_monthly_plan",user["id"],await reviewer_plan_quote(),method=data.method)

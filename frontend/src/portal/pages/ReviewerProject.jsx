@@ -1,3 +1,4 @@
+import Room from "@/portal/pages/Room";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Loader2, ShieldCheck, ChevronLeft, Save, Send, MessageSquareWarning, Paperclip, Check, X as XIcon, Download } from "lucide-react";
@@ -27,7 +28,7 @@ export default function ReviewerProject() {
     const seed = {};
     (data.template?.categories || []).forEach((c) => c.criteria.forEach((cr) => {
       const r = existing[cr.id] || data.responses?.[cr.id] || {};
-      seed[cr.id] = cr.mandatory ? { met: !!r.met } : { recommended_points: r.recommended_points ?? r.claimed_points ?? 0 };
+      seed[cr.id] = {feedback:r.feedback || "", ...(cr.mandatory ? {met: !!r.met} : {recommended_points:r.recommended_points ?? r.claimed_points ?? 0})};
     }));
     setRecs(seed);
     setComment(data.reviewer_comment || "");
@@ -57,6 +58,7 @@ export default function ReviewerProject() {
 
   const reviewEvidence = async (criterionId, fileId, status) => {
     try {
+      await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
       await api.post(`/reviewer/projects/${id}/evidence/${fileId}/review`, { criterion_id: criterionId, status });
       toast.success(`Evidence ${status}`);
       await load();
@@ -71,7 +73,9 @@ export default function ReviewerProject() {
   const requestChanges = async () => {
     if (!comment.trim()) { toast.error("Add a comment describing the changes required."); return; }
     setBusy(true);
-    try { await api.post(`/reviewer/projects/${id}/request-changes`, { comment }); toast.success("Changes requested — sent back to client"); await load(); }
+    try {
+      await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
+      await api.post(`/reviewer/projects/${id}/request-changes`, { comment }); toast.success("Changes requested — sent back to client"); await load(); }
     catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
   const forward = async () => {
@@ -87,10 +91,11 @@ export default function ReviewerProject() {
   return (
     <div data-testid="reviewer-project">
       <Link to="/reviewer/assignments" className="inline-flex items-center gap-1 text-sm text-charcoal/60 hover:text-natural-green mb-3"><ChevronLeft className="h-4 w-4" /> Back to assignments</Link>
+      <Room key={id} pid={id}/>
       <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={<StatusBadge status={p.status} />} />
 
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
-        <ShieldCheck className="h-4 w-4 text-natural-green" /> Reviewers recommend points — final certification is issued by RES Admin only.
+        <ShieldCheck className="h-4 w-4 text-natural-green" /> Your recommendation goes to the administrator for internal review. The rating authority issues official certification.
       </div>
 
       {!editable && (
@@ -139,6 +144,9 @@ export default function ReviewerProject() {
                           )}
                         </div>
                       </div>
+                      <input className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" disabled={!editable || busy}
+                        aria-label={`Feedback for ${cr.name}`} maxLength={2000} placeholder="Explain any adjustment or evidence needed"
+                        value={recs[cr.id]?.feedback || ""} onChange={e => setRec(cr.id,{feedback:e.target.value})}/>
                       {files.length > 0 && (
                         <ul className="mt-1.5 space-y-1 pl-1" data-testid={`review-evidence-${cr.id}`}>
                           {files.map((f) => (

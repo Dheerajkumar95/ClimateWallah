@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, apiError } from "@/lib/api";
+import { API, api, apiError } from "@/lib/api";
 import { Btn, Field, TextInput } from "@/admin/components/ui";
 
 const PROJECT_TYPES = ["Residential", "Commercial", "Hotel", "Hospital"];
@@ -414,10 +414,50 @@ function CriteriaSection({ title, items, mandatory = false, onAdd, onChange, onD
                 </label>
               </div>
             </div>
+            <GuideEditor item={item} onChange={onChange}/>
           </article>
         ))}
         {!items.length && <div className="rounded-xl border border-dashed border-[#E4E7EC] p-8 text-center text-sm text-[#667085]">No {title.toLowerCase()} added.</div>}
       </div>
     </section>
   );
+}
+
+function GuideEditor({ item, onChange }) {
+  const [uploading, setUploading] = useState(false);
+  async function upload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const {data} = await api.post("/admin/portal/checklist-guides", form);
+      onChange(item.id, {guide_id:data.guide_id});
+      toast.success("PDF attached. Save and publish your checklist.");
+    } catch (error) {
+      toast.error(apiError(error.response?.data?.detail));
+    } finally { setUploading(false); }
+  }
+  return <details className="mt-3 text-sm">
+    <summary className="cursor-pointer font-medium">Guideline PDF & tutorial</summary>
+    <div className="mt-2 grid gap-2">
+      <label>{uploading ? "Uploading…" : "Upload guideline PDF"}
+        <input className="block w-full" type="file" accept="application/pdf" onChange={upload} disabled={uploading}/>
+      </label>
+      {item.guide_id && <div>
+        <a className="underline" href={API+"/checklist-guides/"+item.guide_id} target="_blank" rel="noopener noreferrer">View PDF ↗</a>
+        <button type="button" className="ml-4" onClick={() => onChange(item.id,{guide_id:""})}>Detach</button>
+      </div>}
+      <p>Start a document line with ! followed by a space to require it, or ? and a space to allow a written exemption. Unmarked lines are guidance.</p>
+      {["Precertification","Certification"].map(stage =>
+        <label key={stage}>{stage} documents · one per line
+          <textarea rows={3} className="mt-1 block w-full rounded-lg border p-2"
+            value={(item.documents?.[stage] || []).join("\n")}
+            onChange={event => onChange(item.id,{documents:{...item.documents,[stage]:event.target.value.split("\n")}})}/>
+        </label>)}
+      <Field label="YouTube video link (optional)"><TextInput value={item.tutorial_url || ""} onChange={url => onChange(item.id,{tutorial_url:url.trim()})}/></Field>
+    </div>
+  </details>;
 }

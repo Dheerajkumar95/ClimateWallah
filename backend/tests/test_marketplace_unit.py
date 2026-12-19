@@ -154,3 +154,115 @@ def test_upload_content_type_is_derived_from_extension():
     assert safe_content_type("evidence/photo.png", "text/html") == "image/png"
     assert safe_content_type("report.pdf", "text/html") == "application/pdf"
     assert safe_content_type("unknown.bin", "text/html") == "application/octet-stream"
+
+
+def test_session_csrf_recovery_and_enforcement():
+    import asyncio
+    from fastapi import Request, Response
+    from portal import session_csrf
+    from auth import verify_csrf
+
+    async def exercise():
+        response = Response()
+        request = Request({"type": "http", "method": "GET", "headers": []})
+        token = (await session_csrf(request, response, {"id": "test"}))["csrf_token"]
+        assert "no-store" in response.headers["cache-control"]
+        assert "csrf_token=" + token in response.headers["set-cookie"]
+        cookie = (b"cookie", ("csrf_token=" + token).encode())
+        for value in [b"", b"wrong", token.encode()]:
+            write = Request({"type": "http", "method": "POST",
+                             "headers": [cookie, (b"x-csrf-token", value)]})
+            if value == token.encode():
+                await verify_csrf(write)
+            else:
+                with pytest.raises(HTTPException) as rejected:
+                    await verify_csrf(write)
+                assert rejected.value.status_code == 403
+    asyncio.run(exercise())
+
+
+def test_delegation_boundaries():
+    from app.services.access import enforce, root
+    from fastapi import Request
+    account = {"delegated":True, "login_id":"admin","permissions":{"energy":"view","billing":"manage"}}
+    assert not root(account)
+    def check(path, method):
+        enforce(Request({"type":"http","path":path,"method":method,"headers":[],"query_string":b""}), account)
+    check("/api/energy/audits","GET")
+    check("/api/admin/portal/payment-settings","PUT")
+    for path, method in [("/api/energy/audits","POST"), ("/api/access/admins","GET"),
+                         ("/api/admin/portal/assign","POST"),("/api/admin/settings","PUT")]:
+        with pytest.raises(HTTPException) as exc:
+            check(path,method)
+        assert exc.value.status_code == 403
+
+
+def test_collaboration_scope_and_lock():
+    from app.api.collaboration import access, edit_allowed
+    project = {"status":"draft","client_id":"owner","members":[{"id":"a","level":"editor","accepted":False}]}
+    user = {"role":"client","id":"a"}
+    assert access(project,user) is None
+    project["members"][0]["accepted"] = True
+    assert edit_allowed(project,access(project,user))
+    assert not edit_allowed(project,"viewer")
+    project.update(status="under_review",reviewer_id="r")
+    assert access(project,{"role":"reviewer","id":"stranger"}) is None
+    assert not edit_allowed(project,"reviewer")
+    project.update(assisted=True)
+    assert edit_allowed(project,"reviewer")
+    project.update(status="forwarded")
+    assert not any(edit_allowed(project,level) for level in ["editor","owner","reviewer"])
+    project["members"]=[]
+    assert access(project,user) is None
+
+
+def test_plan_modes(monkeypatch):
+    import asyncio
+    import marketplace
+    from unittest.mock import AsyncMock
+    from app.services.plans import paid
+    assert paid({}) and not paid({"paid_mode":False})
+    reviewer={"role":"reviewer","reviewer_status":"approved","requires_subscription":True}
+    monkeypatch.setattr(marketplace,"billing_settings",AsyncMock(return_value={"paid_mode":False}))
+    assert asyncio.run(marketplace.reviewer_is_eligible(reviewer))[0]
+    assert not asyncio.run(marketplace.reviewer_is_eligible({**reviewer,"reviewer_status":"pending"}))[0]
+    monkeypatch.setattr(marketplace,"billing_settings",AsyncMock(return_value={"paid_mode":True}))
+    assert not asyncio.run(marketplace.reviewer_is_eligible(reviewer))[0]
+
+
+def test_portfolio_batches_people(monkeypatch):
+    import asyncio
+    import portal
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    async def people():
+        yield {"id":"owner","name":"Client","organization":"Test"}
+        yield {"id":"reviewer","name":"Reviewer","organization":"Private"}
+
+    find=Mock(return_value=people())
+    monkeypatch.setattr(portal,"db",SimpleNamespace(users=SimpleNamespace(find=find)))
+    monkeypatch.setattr(portal,"_project_summary",lambda p:{"id":p["id"]})
+    docs=[{"id":str(n),"client_id":"owner","reviewer_id":"reviewer"} for n in range(1000)]
+    rows=asyncio.run(portal._project_rows(docs,True))
+    assert len(rows)==1000 and find.call_count==1
+    assert rows[0]["client"]["organization"]=="Test"
+    assert rows[-1]["reviewer"]=={"name":"Reviewer"}
+
+
+def test_sensitive_actions_can_be_withheld_independently():
+    from app.services.access import enforce, ACTIONS, action_for
+    from fastapi import Request
+    paths=["/api/admin/portal/assign","/api/admin/portal/projects/id/finalize",
+           "/api/collaboration/project/award/upload","/api/admin/portal/checklists/IGBC/Commercial/publish",
+           "/api/admin/portal/payouts/id","/api/admin/portal/payment-settings",
+           "/api/admin/portal/reviewers/id/password","/api/energy/audits/id/assign"]
+    assert {action_for(path) for path in paths}==set(ACTIONS)
+    for path in paths:
+        request=Request({"type":"http","path":path,"method":"POST","headers":[],"query_string":b""})
+        account={"delegated":True,"permissions":{ACTIONS[action_for(path)]:"manage"}}
+        enforce(request,account)
+        account["blocked_actions"]=[action_for(path)]
+        with pytest.raises(HTTPException) as denied:
+            enforce(request,account)
+        assert denied.value.status_code==403
