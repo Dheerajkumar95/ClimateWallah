@@ -70,31 +70,84 @@ export default function Room({pid,expanded=false}){
   const refresh=useCallback(()=>api.get(base).then(r=>{set(r.data);report("");}).catch(e=>{report(apiError(e.response?.data?.detail));set(null);}),[base]);
   useEffect(()=>{if(open)refresh();},[open,refresh]);
   const me=data?.me;
+  const [more,setMore]=useState(false);
+  const [older,loadingOlder]=useState(false);
+  const [offline,setOffline]=useState(false);
+  const [version,reload]=useState(0);
+  const rowsRef=useRef([]);
+  const merge=useCallback((rows,prepend=false)=>{
+    const old=rowsRef.current;
+    const ids=new Set(rows.map(r=>r.id));
+    const rest=old.filter(r=>!ids.has(r.id));
+    const next=prepend?[...rows,...rest]:[...rest,...rows];
+    rowsRef.current=next;
+    update(next);
+  },[]);
+  async function loadEarlier(){
+    const first=rowsRef.current[0];
+    if(!first||older)return;
+    loadingOlder(true);
+    try{
+      const {data:page}=await api.get(base+"/feed",{params:{before:first.created_at,cursor:first.id}});
+      const el=list.current, height=el?.scrollHeight;
+      merge(page.rows,true);setMore(page.more);
+      if(el)requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-height;});
+    }catch(e){failed(e);}finally{loadingOlder(false);}
+  }
   useEffect(()=>{
-    if(!open||!me)return;
-    let active=true, fetching=false;
+    if(!open||!me||tab!=="Discussion")return;
+    let active=true, fetching=false, revision="", delay=4000, timer, denied=false;
+    const controller=new AbortController();
     async function poll(){
-      if(fetching || document.hidden)return;
+      if(fetching||document.hidden||!active)return;
       fetching=true;
+      clearTimeout(timer);
       try{
-        const {data:rows}=await api.get(base+"/messages");
+        const {data:page}=await api.get(base+"/feed",{params:{revision},signal:controller.signal});
         if(!active)return;
-        const bottom=list.current && list.current.scrollHeight-list.current.scrollTop-list.current.clientHeight<50;
-        update(rows);
-        const visible=tab==="Discussion" && document.hasFocus() && !!list.current &&
-          list.current.getBoundingClientRect().bottom<=window.innerHeight && list.current.getBoundingClientRect().top>=0 && bottom;
-        const ids=rows.filter(m=>m.sender!==me && !(visible?m.seen:m.delivered).includes(me)).map(m=>m.id);
-        if(ids.length) await api.put(base+"/receipts",{ids,seen:!!visible}).catch(e=>{if(e.response?.status!==403)throw e;});
-        if(bottom)requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});
-      }catch(e){if(active && [403,404].includes(e.response?.status)){set(null);report("Access unavailable");}}
-      finally{fetching=false;}
+        setOffline(false);
+        const el=list.current;
+        const bottom=el && el.scrollHeight-el.scrollTop-el.clientHeight<50;
+        if(!page.unchanged){
+          if(rowsRef.current.length<=40)setMore(page.more);
+          merge(page.rows);
+          revision=page.revision;
+          if(bottom)requestAnimationFrame(()=>{if(el)el.scrollTop=el.scrollHeight;});
+        }
+        delay=page.unchanged?Math.min(15000,delay+2000):4000;
+        const visible=new Set();
+        if(el && document.hasFocus()){
+          const bounds=el.getBoundingClientRect();
+          el.querySelectorAll("article[data-message]").forEach(node=>{
+            const r=node.getBoundingClientRect();
+            if(r.bottom>Math.max(0,bounds.top)&&r.top<Math.min(window.innerHeight,bounds.bottom))visible.add(node.dataset.message);
+          });
+        }
+        for(const seen of [true,false]){
+          if(denied)break;
+          const ids=rowsRef.current.filter(m=>m.sender!==me && visible.has(m.id)===seen &&
+            !(seen?m.seen:m.delivered).includes(me)).slice(-100).map(m=>m.id);
+          if(ids.length)await api.put(base+"/receipts",{ids,seen}).then(()=>{
+            for(const m of rowsRef.current)if(ids.includes(m.id)){
+              if(!m.delivered.includes(me))m.delivered.push(me);
+              if(seen&&!m.seen.includes(me))m.seen.push(me);
+            }
+          }).catch(e=>{if(e.response?.status===403)denied=true;else throw e;});
+        }
+      }catch(e){
+        if(!active)return;
+        if([401,403,404].includes(e.response?.status)){
+          active=false;rowsRef.current=[];update([]);set(null);report("Access unavailable");
+        }else{setOffline(true);delay=Math.min(delay*2,30000);}
+      }finally{fetching=false;if(active)timer=setTimeout(poll,delay);}
     }
-    poll();const interval=setInterval(poll,5000);return()=>{active=false;clearInterval(interval);};
-  },[open,me,base,tab]);
-  async function run(fn,form){
+    poll();document.addEventListener("visibilitychange",poll);
+    return()=>{active=false;controller.abort();clearTimeout(timer);document.removeEventListener("visibilitychange",poll);};
+  },[open,me,base,tab,merge,version]);
+  async function run(fn,form,refreshDetails=true){
     if(busy)return;
     lock(true);
-    try{await fn();if(form){form.reset();name("");}await refresh();}
+    try{await fn();if(form){form.reset();name("");}if(refreshDetails)await refresh();}
     catch(e){failed(e);}finally{lock(false);}
   }
   const tabs=["Discussion","Checklist","Readiness","Activity"];
@@ -119,9 +172,11 @@ export default function Room({pid,expanded=false}){
       {tab==="Activity"&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
         {(h.before||h.after)&&<details><summary>View changes</summary><pre className="whitespace-pre-wrap">Before {JSON.stringify(h.before??null,null,2)}<br/>After {JSON.stringify(h.after??null,null,2)}</pre></details>}</li>)}</ol>}
       {tab==="Discussion"&&<>
+        {offline&&<p role="status">Connection interrupted. Retrying…</p>}
+        {more&&<button disabled={older} onClick={loadEarlier}>Earlier messages</button>}
         <div ref={list} className="cr-feed">
           {!messages.length&&<p>Messages and project updates will appear here.</p>}
-          {messages.map(m=><article key={m.id} className={m.sender===me?"mine":""}>
+          {messages.map(m=><article data-message={m.id} key={m.id} className={m.sender===me?"mine":""}>
             <strong>{m.name} · {m.role}</strong> <small>{new Date(m.created_at).toLocaleString()}</small>
             {m.kind!=="Message"&&<p><b>{m.kind}</b> {m.due&&new Date(m.due).toLocaleString()}</p>}
             <p>{m.body}</p>
@@ -129,8 +184,9 @@ export default function Room({pid,expanded=false}){
               {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
               {!data.locked&&data.role!=="viewer"&&(data.role!=="editor"||m.sender===me)&&<button disabled={busy} onClick={()=>run(async()=>{
                 await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
-                update((await api.get(base+"/messages")).data);
-              })}>{m.done?"Reopen":"Mark complete"}</button>}
+                update(rowsRef.current=rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));
+                reload(n=>n+1);
+              },null,false)}>{m.done?"Reopen":"Mark complete"}</button>}
             </div>}
             {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
             {m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
@@ -140,8 +196,8 @@ export default function Room({pid,expanded=false}){
           e.preventDefault();const form=e.currentTarget;const payload=new FormData(form);
           if(!payload.get("file")?.name)payload.delete("file");
           if(payload.get("due"))payload.set("due",new Date(payload.get("due")).toISOString());
-          run(async()=>{await api.post(base+"/messages",payload);update((await api.get(base+"/messages")).data);choose("Message");
-            requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form);
+          run(async()=>{await api.post(base+"/messages",payload);reload(n=>n+1);choose("Message");
+            requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form,false);
         }}>
           <div className="cr-line"><select name="kind" value={kind} onChange={e=>choose(e.target.value)}>{["Message","Meeting","Action","Inspection"].map(k=><option key={k}>{k}</option>)}</select>
           {kind!=="Message"&&<input type="datetime-local" aria-label="Date and time" name="due" required/>}</div>

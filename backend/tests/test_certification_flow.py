@@ -58,6 +58,12 @@ def test_credit_review_flow(monkeypatch):
             feed = await room.messages(project_id,user=reviewer)
             sent = next(m for m in feed if m["id"]==msg["id"])
             assert sent["seen"] == sent["delivered"] == [client["id"]]
+            page=await room.feed(project_id,user=client)
+            assert len(page["rows"])==2 and not page["more"]
+            assert await room.feed(project_id,revision=page["revision"],user=client)=={"unchanged":True}
+            with pytest.raises(HTTPException) as forbidden:
+                await room.feed(project_id,revision=page["revision"],user={"id":"other","role":"client"})
+            assert forbidden.value.status_code==404
             recs = api.RecommendationsInput(recommendations={
                 **prerequisites, credit: {"recommended_points": 1, "feedback": "Provide plan"}})
             await api.reviewer_save_recommendations(project_id, recs, reviewer)

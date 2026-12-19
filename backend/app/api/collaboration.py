@@ -31,8 +31,11 @@ def access(project, user):
         return next((m["level"] for m in project.get("members", []) if m["id"] == user["id"] and m["accepted"]), None)
 
 
-async def room(pid, user):
-    p = await db.certification_projects.find_one({"id":pid}, {"_id":0})
+async def room(pid, user, *, access_only=False):
+    projection={"_id":0}
+    if access_only:
+        projection.update(client_id=1,reviewer_id=1,members=1,status=1)
+    p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if not role:
         raise HTTPException(404, "Project unavailable.")
@@ -184,6 +187,7 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
         key=f"room/{pid}/{mid}.{suffix}"
         await storage.save_bytes(key,content,storage.safe_content_type(key,file.content_type),file.filename,{"project_id":pid})
         message.update(filename=file.filename,key=key)
+    message["changed_at"]=message["created_at"]
     await db.room_messages.insert_one(message)
     targets={p["client_id"]:f"/portal/projects/{pid}"}
     if p.get("reviewer_id"):
@@ -199,7 +203,7 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
 
 @router.get("/{pid}/messages")
 async def messages(pid:str, before:str="", user=Depends(read)):
-    await room(pid,user)
+    await room(pid,user,access_only=True)
     query={"project":pid}
     if before:
         query["created_at"]={"$lt":before}
@@ -214,18 +218,18 @@ class Receipt(BaseModel):
 
 @router.put("/{pid}/receipts")
 async def receipt(pid:str,data:Receipt,user=Depends(write)):
-    await room(pid,user)
+    await room(pid,user,access_only=True)
     patch={"delivered":user["id"]}
     if data.seen:
         patch["seen"]=user["id"]
     await db.room_messages.update_many({"project":pid,"id":{"$in":data.ids},"sender":{"$ne":user["id"]}},
-                                       {"$addToSet":patch})
+                                       {"$addToSet":patch,"$set":{"changed_at":now_iso()}})
     return {"ok":True}
 
 
 @router.get("/{pid}/messages/{mid}/file")
 async def download(pid:str,mid:str,user=Depends(read)):
-    await room(pid,user)
+    await room(pid,user,access_only=True)
     row=await db.room_messages.find_one({"project":pid,"id":mid})
     data=await storage.open_by_key(row["key"]) if row and row.get("key") else None
     if not data:
@@ -332,7 +336,7 @@ async def resolve(pid:str,mid:str,done:bool,user=Depends(write)):
     if role not in ("owner","admin","reviewer"):
         query["sender"]=user["id"]
     event=history(user,"Completed" if done else "Reopened")
-    result=await db.room_messages.update_one(query,{"$set":{"done":done,"last_update":event},
+    result=await db.room_messages.update_one(query,{"$set":{"done":done,"last_update":event,"changed_at":event["at"]},
                                                       "$push":{"updates":event}})
     if not result.matched_count:
         raise HTTPException(404,"This item is unavailable.")
@@ -481,3 +485,20 @@ async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:U
     rec.update(scope="evidence",criterion_id=key,stage=stage,document=document)
     await attach_record(pid,p,user,key,rec,"Evidence")
     return {"saved":True}
+
+
+@router.get("/{pid}/feed")
+async def feed(pid:str,before:str="",cursor:str="",revision:str="",user=Depends(read)):
+    # Check membership on every poll, even when the conversation is unchanged.
+    await room(pid,user,access_only=True)
+    query={"project":pid}
+    if before:
+        query["$or"]=[{"created_at":{"$lt":before}},{"created_at":before,"id":{"$lt":cursor}}]
+    latest=await db.room_messages.find_one({"project":pid},{"_id":0,"changed_at":1,"id":1},
+                                           sort=[("changed_at",-1),("id",-1)])
+    token=(latest.get("changed_at","")+latest["id"]) if latest else "empty"
+    if not before and revision==token:
+        return {"unchanged":True}
+    rows=await db.room_messages.find(query,{"_id":0,"key":0,"updates":0,"changed_at":0}).sort(
+        [("created_at",-1),("id",-1)]).to_list(41)
+    return {"revision":token,"more":len(rows)>40,"rows":list(reversed(rows[:40]))}
