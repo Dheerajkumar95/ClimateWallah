@@ -52,6 +52,18 @@ export default function AssessmentSection() {
 
   const debounceRef = useRef(null);
   const dirtyRef = useRef(false);
+  const revision = useRef(0);
+  const writes = useRef(Promise.resolve());
+  useEffect(() => {
+    function warn(event) {
+      if (dirtyRef.current) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   /*
    * Load section data from MongoDB using backend API.
@@ -191,15 +203,17 @@ export default function AssessmentSection() {
    */
   const saveDraft = useCallback(
     async (showToast = false) => {
+      clearTimeout(debounceRef.current);
+      const version = revision.current;
       setSaveState("saving");
 
       try {
-        const response = await api.put(
-          `/client/projects/${id}/assessment/${slug}`,
-          {
-            responses,
-          }
-        );
+        const request = writes.current.then(() => api.put(
+          `/client/projects/${id}/assessment/${slug}`, {responses}
+        ));
+        writes.current = request.catch(() => undefined);
+        const response = await request;
+        if (version !== revision.current) return false;
 
         const result = response.data;
 
@@ -224,7 +238,9 @@ export default function AssessmentSection() {
             "Draft and claimed score saved"
           );
         }
+        return true;
       } catch (error) {
+        if (version !== revision.current) return false;
         setSaveState("error");
 
         if (showToast) {
@@ -248,6 +264,7 @@ export default function AssessmentSection() {
   ) => {
     if (!editable) return;
 
+    revision.current += 1;
     dirtyRef.current = true;
 
     setResponses((current) => ({
@@ -312,6 +329,7 @@ export default function AssessmentSection() {
     setBusy(true);
 
     try {
+      await writes.current;
       const response = await api.put(
         `/client/projects/${id}/assessment/${slug}`,
         {
@@ -372,9 +390,21 @@ export default function AssessmentSection() {
       ? CloudOff
       : Cloud;
 
+  async function leaveSection(destination) {
+    if (busy) return;
+    if (editable && dirtyRef.current) {
+      setBusy(true);
+      const saved = await saveDraft(true);
+      setBusy(false);
+      if (!saved) return;
+    }
+    navigate(destination);
+  }
+
   return (
     <div data-testid="assessment-section">
       <Link
+        onClick={event => {event.preventDefault(); leaveSection(`/portal/projects/${id}`);}}
         to={`/portal/projects/${id}`}
         className="mb-3 inline-flex items-center gap-1 text-sm text-[#667085] transition-colors hover:text-[#172033]"
       >
@@ -454,7 +484,7 @@ export default function AssessmentSection() {
                     disabled={!clickable}
                     onClick={() => {
                       if (clickable) {
-                        navigate(
+                        leaveSection(
                           `/portal/projects/${id}/assessment/${sectionItem.slug}`
                         );
                       }
@@ -621,7 +651,7 @@ export default function AssessmentSection() {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(
+                      leaveSection(
                         `/portal/projects/${id}/assessment/${data.prev_slug}`
                       )
                     }
@@ -635,6 +665,7 @@ export default function AssessmentSection() {
 
                 <button
                   type="button"
+                  disabled={busy || saveState === "saving"}
                   onClick={() => saveDraft(true)}
                   data-testid="section-save-draft"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2 text-sm font-medium text-[#172033] transition-colors hover:bg-[#F6F8FA]"
@@ -670,6 +701,7 @@ export default function AssessmentSection() {
 }
 function describeScore(entry) {
   if (!entry) return "No previous entry";
+  if (entry.file) return entry.file;
   const points = entry.final_points ?? entry.recommended_points ?? entry.claimed_points;
   const value = points != null ? points + " pts" : entry.met ? "Met" : "Unmet";
   return [value, entry.feedback, entry.notes].filter(Boolean).join(" · ");

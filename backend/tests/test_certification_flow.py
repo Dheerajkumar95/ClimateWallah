@@ -59,6 +59,9 @@ def test_credit_review_flow(monkeypatch):
             with pytest.raises(HTTPException) as closed:
                 await api.save_assessment_section(project_id, slug, patch, client)
             assert closed.value.status_code == 409
+            with pytest.raises(HTTPException) as unassign:
+                await api.admin_unassign_reviewer(project_id, {"id": "admin", "role": "admin"})
+            assert unassign.value.status_code == 409
             doc = await projects.find_one({"id": project_id})
             assert doc["status"] == "forwarded"
             assert doc["shared_review"][credit]["status"] == "Accepted"

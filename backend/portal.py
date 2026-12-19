@@ -926,6 +926,13 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
         update["$set"][f"{path}.$"] = rec
     else:
         update["$push"] = {path: rec}
+    if criterion_id:
+        update.setdefault("$push", {})["score_history"] = {
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "actor": user.get("name"), "at": now_iso(),
+            "before": {"file": previous["original_name"]} if previous else None,
+            "after": {"file": rec["original_name"]},
+        }
     result = await db.certification_projects.update_one(query, update)
     if not result.matched_count:
         await _discard_attachment(project_id, rec)
@@ -944,9 +951,15 @@ async def delete_client_file(project_id: str, file_id: str, criterion_id: str = 
     rec = next((f for f in records if f["id"] == file_id), None)
     if not rec:
         raise HTTPException(404, "Attachment not found.")
+    write = {"$pull": {path: {"id": file_id}}, "$set": {"updated_at": now_iso()}}
+    if criterion_id:
+        write["$push"] = {"score_history": {
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "actor": user.get("name"), "at": now_iso(),
+            "before": {"file": rec["original_name"]}, "after": {"file": "Removed"},
+        }}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": p["status"], f"{path}.id": file_id},
-        {"$pull": {path: {"id": file_id}}, "$set": {"updated_at": now_iso()}},
+        {"id": project_id, "status": p["status"], f"{path}.id": file_id}, write,
     )
     if not result.matched_count:
         raise HTTPException(409, "Project or file changed. Refresh to continue.")
@@ -1534,13 +1547,15 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         "due_date": data.due_date, "priority": data.priority, "instructions": data.instructions,
         "by": user.get("name") or "Admin", "at": now_iso(),
     }
-    await db.certification_projects.update_one(
-        {"id": data.project_id},
+    result = await db.certification_projects.update_one(
+        {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id")},
         {"$set": {"reviewer_id": data.reviewer_id, "status": "assigned",
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},
          "$push": {"assignment_history": hist}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Assignment changed or locked. Refresh before assigning.")
     await db.review_assignments.insert_one({
         **demo_tags(project),
         "id": hist["id"], "project_id": data.project_id, "reviewer_id": data.reviewer_id,
@@ -1622,13 +1637,17 @@ async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_
         raise HTTPException(status_code=404, detail="Project not found")
     if not project.get("reviewer_id"):
         raise HTTPException(status_code=409, detail="No reviewer assigned.")
+    if project.get("status") not in ("submitted", "assigned", "under_review", "changes_requested"):
+        raise HTTPException(409, "A completed review cannot be reopened by unassigning its reviewer.")
     prev = project.get("reviewer_id")
     hist = {"id": str(uuid.uuid4()), "action": "removed", "reviewer_id": prev, "by": user.get("name") or "Admin", "at": now_iso()}
-    await db.certification_projects.update_one(
-        {"id": project_id},
+    result = await db.certification_projects.update_one(
+        {"id": project_id, "status": project["status"], "reviewer_id": prev},
         {"$set": {"reviewer_id": None, "assignment": None, "status": "submitted", "updated_at": now_iso()},
          "$push": {"assignment_history": hist}},
     )
+    if not result.matched_count:
+        raise HTTPException(409, "Assignment changed or locked. Refresh before removing.")
     await _add_timeline(project_id, "Reviewer Removed", project.get("status"), "submitted", user.get("name") or "Admin")
     await _portal_notify(prev, f"assignment-removed-{project_id}-{hist['id']}", "Assignment removed", f"Your assignment for {project.get('name') or 'a project'} has been removed by Admin.", "warning")
     await _portal_notify(project.get("client_id"), f"reviewer-unassigned-{hist['id']}", "Reviewer assignment updated", f"The reviewer assignment for {project.get('name') or 'your project'} is being updated.", "warning")
