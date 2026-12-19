@@ -182,7 +182,7 @@ async def submit(id:str,u=Depends(client_write)):
     await log(id,u,'Audit submitted'); return {'ok':True}
 @router.get('/auditors')
 async def auditors(u=Depends(require_role('admin'))):
-    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0}).to_list(200)
+    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0,'payout_profile':0}).to_list(200)
 @router.post('/auditors')
 async def add_auditor(p:Auditor,u=Depends(admin_write)):
     email=str(p.email).lower()

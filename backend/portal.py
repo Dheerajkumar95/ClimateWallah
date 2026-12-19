@@ -706,6 +706,7 @@ async def get_client_project(project_id: str, user: dict = Depends(current_clien
     p["score"] = score_project(p)
     # Reviewer's internal per-criterion recommendations are confidential — never expose to the client.
     p.pop("reviewer_recommendations", None)
+    p.pop("authority_award", None)
     p.pop("recommended_score", None)
     if p.get("status") in ("certified", "rejected") and p.get("official_record"):
         p["final_score"] = score_project_responses(p, p.get("final_responses") or {}, "final_points")

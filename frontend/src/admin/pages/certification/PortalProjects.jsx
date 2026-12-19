@@ -1,3 +1,4 @@
+import AwardPanel from "@/portal/pages/AwardPanel";
 import Room from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
 import { Download, Eye, Gavel, Loader2, X } from "lucide-react";
@@ -169,6 +170,7 @@ function ProjectDetailModal({ projectId, onClose }) {
           </div>
 
           <Room key={projectId} pid={projectId}/>
+          {detail.status==="certified" && detail.certification_type==="IGBC" && <AwardPanel admin pid={projectId}/>}
           {!!detail.timeline?.length && (
             <div>
               <h3 className="mb-3 font-semibold text-[#111827]">Activity timeline</h3>

@@ -1,3 +1,4 @@
+import AwardPanel from "./AwardPanel";
 import Room from "@/portal/pages/Room";
 import { DeleteDraft, ProjectTools } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
@@ -91,6 +92,7 @@ export default function ProjectOverview() {
         {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
       <Room key={id} pid={id}/>
+      {project.status==="certified" && project.certification_type==="IGBC" && <AwardPanel pid={id}/>}
       <ProjectTools key={project.id} data={d} />
       {!!d.missing_evidence?.length && <details className="cw-room"><summary>{d.evidence_stage} · {d.missing_evidence.length} evidence gaps</summary><ul>{d.missing_evidence.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
 

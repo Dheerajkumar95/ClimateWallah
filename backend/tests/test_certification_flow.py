@@ -41,6 +41,15 @@ def test_credit_review_flow(monkeypatch):
             "status": "assigned", "review_payment": {"status": "paid"}, "version": 1,
         })
         try:
+            from app.api import collaboration as room
+            monkeypatch.setattr(room,"db",api.db)
+            msg = await room.send(project_id,"Check plan","Message","",None,reviewer)
+            with pytest.raises(HTTPException) as denied:
+                await room.messages(project_id,user={"id":"other","role":"client"})
+            assert denied.value.status_code == 404
+            await room.receipt(project_id,room.Receipt(ids=[msg["id"]],seen=True),client)
+            feed = await room.messages(project_id,user=reviewer)
+            assert feed[0]["seen"] == feed[0]["delivered"] == [client["id"]]
             recs = api.RecommendationsInput(recommendations={
                 **prerequisites, credit: {"recommended_points": 1, "feedback": "Provide plan"}})
             await api.reviewer_save_recommendations(project_id, recs, reviewer)
@@ -69,6 +78,8 @@ def test_credit_review_flow(monkeypatch):
             assert [h["kind"] for h in doc["score_history"] if h["criterion"] == credit] == [
                 "Review", "Revision", "Review"]
         finally:
+            await api.db.room_messages.delete_many({"project":project_id})
+            await api.db.notifications.delete_many({"user_id":client["id"]})
             await projects.delete_one({"id": project_id})
             mongo.close()
     asyncio.run(exercise())

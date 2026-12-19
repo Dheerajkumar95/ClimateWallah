@@ -226,3 +226,91 @@ async def download(pid:str,mid:str,user=Depends(read)):
     return Response(content=data[0],media_type="application/octet-stream",headers={
         "Content-Disposition":storage.content_disposition("attachment",row["filename"]),"Cache-Control":"private,no-store",
         "X-Content-Type-Options":"nosniff"})
+
+
+@router.get("/{pid}/award/status")
+async def award_status(pid:str,user=Depends(read)):
+    p,role=await room(pid,user)
+    if role not in ("admin","owner"):
+        raise HTTPException(403,"Owner or administrator required.")
+    award=p.get("authority_award") or {}
+    return {"eligible":p.get("status")=="certified", "award":award if role=="admin" or award.get("verified") else {}}
+
+
+@router.post("/{pid}/award/upload")
+async def upload_award(pid:str,number:str=Form(...),level:Literal["Certified","Silver","Gold","Platinum"]=Form(...),
+                       file:UploadFile=File(...),user=Depends(write)):
+    from demo_guard import block_demo_external
+    p,role=await room(pid,user)
+    if role!="admin" or p["status"]!="certified" or p.get("certification_type")!="IGBC":
+        raise HTTPException(403,"Internal assessment and administrator access required.")
+    block_demo_external(p,"Official certificate")
+    content=await file.read(8388609)
+    if len(content)>8388608 or not content.startswith(b"%PDF-") or b"%%EOF" not in content[-2048:] or not 1<=len(number.strip())<=120:
+        raise HTTPException(422,"Enter a certificate number and select a PDF up to 8 MB.")
+    aid=uuid4().hex
+    key=f"awards/{pid}/{aid}.pdf"
+    await storage.save_bytes(key,content,"application/pdf","IGBC-certificate.pdf",{"uploaded_by":user["id"]})
+    award={"id":aid,"number":number.strip(),"level":level,"uploaded_by":user["id"],"uploaded_at":now_iso(),"verified":False}
+    result=await db.certification_projects.update_one({"id":pid,"status":"certified","authority_award.verified":{"$ne":True}},
+        {"$set":{"authority_award":award},"$push":{"room_history":history(user,"Authority PDF uploaded",award=aid)}})
+    if not result.matched_count:
+        await storage.delete_by_key(key)
+        raise HTTPException(409,"Verified record is locked.")
+    return award
+
+
+async def award_bytes(pid,award):
+    doc=await storage.open_by_key(f"awards/{pid}/{award['id']}.pdf")
+    if not doc:
+        raise HTTPException(404,"Certificate file unavailable.")
+    return doc[0]
+
+
+@router.get("/{pid}/award/pdf")
+async def award_pdf(pid:str,user=Depends(read)):
+    p,role=await room(pid,user)
+    award=p.get("authority_award") or {}
+    if not award or not (role=="admin" or (role=="owner" and award.get("verified"))):
+        raise HTTPException(404,"No verified award available.")
+    return Response(content=await award_bytes(pid,award),media_type="application/pdf",
+        headers={"Cache-Control":"private, no-store","Content-Security-Policy":"sandbox",
+                 "Content-Disposition":'inline; filename="IGBC-certificate.pdf"'})
+
+
+class Confirmation(BaseModel):
+    number:str
+    verified_against_authority:Literal[True]
+
+
+@router.post("/{pid}/award/{aid}/publish")
+async def publish(pid:str,aid:str,confirmation:Confirmation,user=Depends(write)):
+    from demo_guard import block_demo_external
+    from email_service import send_email
+    p,role=await room(pid,user)
+    award=p.get("authority_award") or {}
+    if role!="admin" or not award or award["id"]!=aid or confirmation.number.strip()!=award["number"]:
+        raise HTTPException(403,"Check administrator rights and certificate reference.")
+    block_demo_external(p,"Official certificate delivery")
+    owner=await db.users.find_one({"id":p["client_id"],"active":True,"email_verified":True},{"email":1})
+    if not owner:
+        raise HTTPException(409,"Verified recipient required.")
+    content=await award_bytes(pid,award)
+    result=await db.certification_projects.update_one({"id":pid,"status":"certified","authority_award.id":aid,
+        "authority_award.delivery":{"$nin":["sending","sent"]}},
+        {"$set":{"authority_award.verified":True,"authority_award.verified_at":now_iso(),
+                  "authority_award.verified_by":user["id"],"authority_award.delivery":"sending"},
+         "$push":{"room_history":history(user,"Administrator verified award",award=aid)}})
+    if not result.matched_count:
+        raise HTTPException(409,"Delivery already queued or completed.")
+    text="Congratulations! Your official IGBC certificate is attached. A copy is available in your project."
+    try:
+        sent=await send_email(owner["email"],"Your IGBC certificate is available",text,"<p>"+text+"</p>",
+            attachments=[{"content":content,"filename":"IGBC-certificate.pdf","content_type":"application/pdf"}])
+    except Exception:
+        sent=False
+    state="sent" if sent else "failed"
+    await db.certification_projects.update_one({"id":pid,"authority_award.id":aid},
+        {"$set":{"authority_award.delivery":state}})
+    await notify(p["client_id"],pid,"Official certificate available",f"/portal/projects/{pid}",aid)
+    return {"delivery":state}
