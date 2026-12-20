@@ -1,6 +1,7 @@
 import {Shared} from "@/portal/pages/Room";
 import "@/App.css";
 import "@/enterprise.css";
+import "@/theme/studio.css";
 import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
 import SoftwareTheme from "@/theme/SoftwareTheme";
@@ -105,7 +106,7 @@ function App() {
       <AuthProvider>
         <PortalAuthProvider>
           <SettingsProvider>
-            <Toaster position="bottom-right" richColors closeButton duration={3000} />
+            <Toaster position="top-center" richColors closeButton duration={5200} />
             <FloatingActions />
             <React.Suspense fallback={<div role="status" className="mx-auto max-w-5xl p-8 text-emerald-900">Opening page…</div>}>
             <Routes>

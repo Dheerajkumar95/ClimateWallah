@@ -76,6 +76,7 @@ export function EvidenceUploader({
       if (selected.length) {
         setReplaceId(id);
         setPending(selected);
+        requestAnimationFrame(()=>input.parentElement?.querySelector("[data-local-selection]")?.scrollIntoView({block:"center"}));
       }
     };
     input.click();
@@ -148,8 +149,14 @@ export function EvidenceUploader({
               {name} ({files.filter(file => file.stage===name).length})</button>)}
           </div>
           <p className="mt-3 text-xs font-medium">{initialStage ? "Submission stage · "+initialStage+" · Attach applicable evidence" : "Suggested documents"}</p>
-          <ul className="mt-2 list-disc pl-5 text-sm">{(documents[stage] || []).map((title,i) => <li key={i}>{title.startsWith("! ")?"Required · "+title.slice(2):title.startsWith("? ")?"Conditional · "+title.slice(2):title}
-            {title.startsWith("? ")&&patch&&<input disabled={!editable} className="block w-full rounded-lg border p-2" placeholder="If inapplicable, explain why" maxLength={500} value={response.exceptions?.[title]||""} onChange={e=>patch({exceptions:{...response.exceptions,[title]:e.target.value}})}/>}</li>)}</ul>
+          <ul className="studio-docs">{(documents[stage] || []).map((title,i)=>{
+            const count=files.filter(f=>f.stage===stage&&f.document===title).length;
+            return <li key={i}><div><b>{title.replace(/^[!?] /,"")}</b>
+              <small>{title.startsWith("! ")?"Required":title.startsWith("? ")?"Conditional":"Supporting document"} · {count?count+" attached":"Not uploaded"}</small>
+              {title.startsWith("? ")&&patch&&<input disabled={!editable} className="block w-full rounded-lg border p-2" placeholder="If inapplicable, explain why" maxLength={500} value={response.exceptions?.[title]||""} onChange={e=>patch({exceptions:{...response.exceptions,[title]:e.target.value}})}/>}</div>
+              {editable&&<button type="button" disabled={busy||!!pending.length} onClick={()=>{setLabel(title);choose();}}><Upload size={14}/>Upload</button>}
+            </li>;
+          })}</ul>
         </div>
       )}
       {editable&&hasStages&&<select className="mb-2 w-full rounded-lg border p-2 text-sm" disabled={busy||!!pending.length} aria-label="Evidence type" value={label} onChange={e=>setLabel(e.target.value)}>
@@ -229,7 +236,7 @@ export function EvidenceUploader({
 
       {editable && (
         <>
-          {pending.length > 0 && <div className="my-3 rounded-xl bg-[#f2f7f4] p-3">
+          {pending.length > 0 && <div data-local-selection="" className="my-3 rounded-xl bg-[#f2f7f4] p-3">
             <strong className="text-sm">Local preview · not uploaded</strong>
             {pending.map((file, i) => <LocalPreview key={i} file={file}/>)}
             <button type="button" disabled={busy} onClick={() => choose(replaceId)}>Choose again</button>

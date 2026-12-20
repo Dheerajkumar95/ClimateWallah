@@ -35,9 +35,7 @@ export default function Dashboard() {
 
   return (
     <div data-testid="admin-dashboard">
-      <h1 className="text-3xl font-serif text-deep-forest-green">Dashboard</h1>
-      <p className="text-charcoal/60 mt-1">Overview of your RES website content.</p>
-
+<header className="studio-hero"><div><small>CLIMATEWALLAH · ADMIN</small><h1>Website management</h1><p>Content, enquiries and publishing</p></div></header>
       <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s) => (
           <div key={s.label} className="bg-white border border-border rounded-xl p-5">
@@ -86,3 +84,4 @@ export default function Dashboard() {
     </div>
   );
 }
+

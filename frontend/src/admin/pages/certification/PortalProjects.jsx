@@ -11,6 +11,8 @@ import { Empty, InfoItem, ModalShell, Spin, Table } from "./PortalUi";
 
 export default function PortalProjects() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [status, filterStatus] = useState("");
+  const [search, find] = useState("");
   const [rows, setRows] = useState(null);
   const [reviewers, setReviewers] = useState([]);
   const [reviewId, setReviewId] = useState(null);
@@ -22,7 +24,7 @@ export default function PortalProjects() {
   const load = () => {
     api.get("/admin/portal/certification-projects")
       .then(({ data }) => setRows(data))
-      .catch(() => setRows([]));
+      .catch(() => {toast.error("Unable to load projects");setRows([]);});
   };
 
   const loadReviewers = () => {
@@ -37,15 +39,23 @@ export default function PortalProjects() {
   }, []);
 
   if (rows === null) return <Spin />;
+  const visible=rows.filter(p=>(!status||p.status===status)&&[p.name,p.client?.name,p.reviewer?.name].some(s=>String(s||"").toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-serif text-[#172033]">Certification Projects</h1>
-      <p className="mb-6 text-sm text-[#667085]">Assign reviewers to submitted projects, review forwarded projects and record the final certification.</p>
-
-      <PortfolioInsights/>
+      <header className="studio-hero"><div><small>ADMIN · BUILDING CERTIFICATION</small><h1>Project assignments</h1>
+        <p>{rows.filter(p=>p.status==="submitted"&&!p.reviewer).length} awaiting assignment · {rows.filter(p=>p.status==="forwarded").length} ready for final review</p></div>
+        <strong>{rows.length} projects</strong></header>
+      <details className="studio-tools"><summary>Portfolio insights</summary><PortfolioInsights/></details>
+      <div className="studio-filter">
+        <input type="search" aria-label="Filter projects" placeholder="Find project, client or reviewer" value={search} onChange={e=>find(e.target.value)}/>
+        <select aria-label="Project status" value={status} onChange={e=>filterStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {[...new Set(rows.map(p=>p.status).filter(Boolean))].map(s=><option key={s} value={s}>{s.replace(/_/g," ")}</option>)}
+        </select><span>{visible.length} results</span>
+      </div>
       <Table head={["Project", "Client", "Type", "Claimed", "Status", "Reviewer", "Actions"]} testid="cert-projects-table">
-        {rows.length === 0 ? <Empty text="No certification projects yet." /> : rows.map((project) => (
+        {visible.length === 0 ? <Empty text={rows.length?"No projects match these filters.":"No certification projects yet."} /> : visible.map((project) => (
           <tr key={project.id} data-testid={`cert-project-row-${project.id}`}>
             <td className="px-4 py-3 font-medium text-[#172033]">{project.name}</td>
             <td className="px-4 py-3 text-[#667085]">{project.client?.name || "—"}</td>
@@ -267,6 +277,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                 return (
                   <button
                     key={reviewer.id}
+                    aria-pressed={selectedReviewer===reviewer.id}
                     disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
                     type="button"
                     onClick={() => setSelectedReviewer(reviewer.id)}
@@ -276,7 +287,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-medium text-[#172033]">
-                          {reviewer.name} {detail.reviewer_id === reviewer.id && <span className="text-xs text-[#667085]">· current</span>}
+                          <span className="studio-select" aria-hidden="true">{selectedReviewer===reviewer.id?"✓":""}</span> {reviewer.name} {detail.reviewer_id === reviewer.id && <span className="text-xs text-[#667085]">· current</span>}
                         </div>
                         <div className="text-xs text-[#667085]">{reviewer.specialisation || "General"} · {(reviewer.project_types || []).join(", ") || "all types"}</div>
                       </div>
@@ -430,15 +441,21 @@ function FinalizeModal({ projectId, onClose, onDone }) {
               <ScoreCard label="Final" value={`${finalTotal}/${template?.total_max}`} accent testid="final-total" />
             </div>
 
-            <div className="max-h-[34vh] space-y-3 overflow-y-auto pr-1">
+            <div className="max-h-[44vh] space-y-3 overflow-y-auto pr-1">
               {template?.categories?.map((category) => (
                 <div key={category.id} className="rounded-xl border border-[#E4E7EC] p-3">
                   <div className="mb-2 text-sm font-medium text-[#172033]">{category.name} <span className="text-xs text-[#667085]">(max {category.max_points})</span></div>
                   {category.criteria.map((criterion) => (
-                    <div key={criterion.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 py-1 text-sm">
-                      <span className="text-[#172033]">{criterion.name}</span>
+                    <div key={criterion.id} className="studio-final">
+                      <div><b>{criterion.name}</b>
+                        <small>Claimed · {criterion.mandatory?(detail.responses?.[criterion.id]?.met?"Met":"Pending"):(detail.responses?.[criterion.id]?.claimed_points||0)+" / "+criterion.max_points}</small>
+                        {detail.score_history?.some(h=>h.criterion===criterion.id&&h.kind==="Reviewer update")&&
+                          <details><summary>Updated by reviewer</summary>
+                          {detail.score_history.filter(h=>h.criterion===criterion.id&&h.kind==="Reviewer update").map((h,i)=>
+                            <p key={i}>{h.actor} · {new Date(h.at).toLocaleString()} · {h.reason}</p>)}</details>}
+                      </div>
                       <span className="w-24 text-right text-xs text-[#667085]">
-                        rec: {criterion.mandatory
+                        Review · {criterion.mandatory
                           ? ((detail.reviewer_recommendations || {})[criterion.id]?.met ? "Met" : "—")
                           : ((detail.reviewer_recommendations || {})[criterion.id]?.recommended_points || 0)}
                       </span>

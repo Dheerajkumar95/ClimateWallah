@@ -413,7 +413,7 @@ export default function AssessmentSection() {
         Return to project
       </Link>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_1fr]">
+      <div className="studio-assess">
         {/* Left-side summary */}
         <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
           <Card className="!p-4">
@@ -510,7 +510,7 @@ export default function AssessmentSection() {
                       <SectionIcon className="h-3.5 w-3.5" />
                     </span>
 
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 flex-1">
                       {index + 1}.{" "}
                       {sectionItem.name}
                     </span>

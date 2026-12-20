@@ -191,7 +191,7 @@ export default function Room({pid,expanded=false}){
         <div ref={list} className="cr-feed">
           {!messages.length&&<p>Messages and project updates will appear here.</p>}
           {messages.map(m=><article data-message={m.id} key={m.id} className={m.sender===me?"mine":""}>
-            <strong>{m.name} · {m.role}</strong> <small>{new Date(m.created_at).toLocaleString()}</small>
+            <strong>{m.name}</strong> <span className="studio-role">{m.role}</span> <small>{new Date(m.created_at).toLocaleString()}</small>
             {m.kind!=="Message"&&<p><b>{m.kind}</b> {m.due&&new Date(m.due).toLocaleString()}</p>}
             <p>{m.body}</p>
             {m.kind!=="Message"&&<div className="cr-line">

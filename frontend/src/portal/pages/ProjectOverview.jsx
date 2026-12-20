@@ -3,7 +3,7 @@ import Room from "@/portal/pages/Room";
 import { DeleteDraft, ProjectTools } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Loader2, Lock, Check, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
+import { MapPin, Droplets, Zap, Layers, Wind, Leaf, Loader2, Lock, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import { API, api } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
@@ -11,7 +11,7 @@ import QrPaymentDialog from "@/components/payment/QrPaymentDialog";
 import { apiError } from "../PortalAuthContext";
 import { PageHeader, Card, StatusBadge, BandBadge, ProgressBar } from "./ui";
 
-const STATE_ICON = { complete: Check, current: CircleDot, unlocked: CircleDot, locked: Lock };
+const sectionIcons = [MapPin, Droplets, Zap, Layers, Wind, Leaf];
 
 export default function ProjectOverview() {
   const { id } = useParams();
@@ -91,9 +91,17 @@ export default function ProjectOverview() {
       <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
         {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
+      {!d.under_configuration && <section className="studio-score">
+        <div className="studio-ring" style={{"--progress": 100*score.claimed_total/(score.total_max||1)+"%"}}>
+          <strong data-testid="overview-score">{score.claimed_total}<small>/{score.total_max}</small></strong>
+        </div>
+        <div><b>Claimed score</b><div><BandBadge band={score.band}/></div></div>
+        <div className="studio-progress"><div>{d.evidence_stage || "Assessment"} · {doneCount} of {sections.length} sections complete</div>
+          <ProgressBar value={doneCount} max={sections.length || 1}/></div>
+      </section>}
       <Room key={id} pid={id}/>
       {project.status==="certified" && project.certification_type==="IGBC" && <AwardPanel pid={id}/>}
-      <ProjectTools key={project.id} data={d} />
+      <details className="studio-tools"><summary>Project media & contacts</summary><ProjectTools key={project.id} data={d} /></details>
       {!!d.missing_evidence?.length && <details className="cw-room"><summary>{d.evidence_stage} · {d.missing_evidence.length} evidence gaps</summary><ul>{d.missing_evidence.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
 
       {d.complimentary && <p className="mb-4 text-sm">Complimentary review · No submission fee</p>}
@@ -147,46 +155,27 @@ export default function ProjectOverview() {
       {d.under_configuration ? (
         <Card className="text-center py-12"><AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-3" /><p className="text-charcoal font-medium">Checklist under configuration</p><p className="text-sm text-charcoal/60 mt-1">The checklist for {project.project_type} projects is being finalised.</p></Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+        <div className="studio-project-grid">
           <div className="space-y-6">
-            {/* Score summary */}
-            <Card>
-              <div className="flex items-end justify-between mb-2">
-                <div><div className="text-xs text-charcoal/55">Claimed score</div><div className="text-3xl font-semibold text-deep-forest-green" data-testid="overview-score">{score.claimed_total}<span className="text-base text-charcoal/50">/{score.total_max}</span></div></div>
-                <BandBadge band={score.band} />
-              </div>
-              <ProgressBar value={score.claimed_total} max={score.total_max} />
-              <div className="mt-3 text-xs text-charcoal/55">{doneCount} of {sections.length} sections completed</div>
-            </Card>
-
             {/* Sequential stepper */}
             <div>
               <h2 className="text-lg font-medium text-charcoal mb-3">Certification sections</h2>
-              <div className="space-y-2">
-                {sections.map((s, i) => {
-                  const Icon = STATE_ICON[s.state] || CircleDot;
-                  const clickable = s.state !== "locked";
-                  return (
-                    <button key={s.id} disabled={!clickable} onClick={() => clickable && gotoSection(s.slug)} data-testid={`overview-section-${s.slug}`}
-                      className={`w-full flex items-center justify-between rounded-xl border px-4 py-3.5 text-left transition-colors ${clickable ? "bg-white hover:border-turquoise" : "bg-off-white opacity-60 cursor-not-allowed"} ${s.state === "current" ? "border-turquoise ring-1 ring-turquoise/40" : "border-border"}`}>
-                      <div className="flex items-center gap-3">
-                        <span className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold ${s.state === "complete" ? "bg-natural-green text-deep-forest-green" : s.state === "current" ? "bg-turquoise text-deep-forest-green" : s.state === "locked" ? "bg-warm-beige text-charcoal/40" : "bg-deep-forest-green/10 text-deep-forest-green"}`}>
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="text-sm font-medium text-charcoal">{i + 1}. {s.name}</div>
-                          <div className="text-xs text-charcoal/50">{s.state === "locked" ? "Locked — complete previous section" : s.state === "complete" ? "Completed" : `${s.required_remaining} mandatory item(s) remaining`}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs text-charcoal/60">
-                        <span>{score.categories?.[s.id] || 0}/{s.max_points}</span>
-                        {clickable && <ArrowRight className="h-4 w-4 text-charcoal/30" />}
-                      </div>
-                    </button>
-                  );
+              <div className="studio-tiles">
+                {sections.map((s,i)=>{
+                  const Icon=sectionIcons[i] || CircleDot;
+                  const locked=s.state==="locked";
+                  const pts=score.categories?.[s.id] || 0;
+                  return <button key={s.id} disabled={locked} onClick={()=>gotoSection(s.slug)}
+                    data-testid={`overview-section-${s.slug}`} aria-current={s.state==="current"?"step":undefined}>
+                    <span className="studio-flex"><i><Icon size={19}/></i><strong>{pts}<small> / {s.max_points}</small></strong></span>
+                    <b>{s.name}</b>
+                    <span className="studio-flex"><small>{locked?"Locked":s.state==="complete"?"Completed":s.required_remaining+" mandatory remaining"}</small>
+                      {locked?<Lock size={14}/>:<ArrowRight size={16}/>}</span>
+                    <ProgressBar value={pts} max={s.max_points}/>
+                  </button>;
                 })}
               </div>
-
+              {editable && !!d.missing_evidence?.length && <p className="studio-warning">Submission needs {d.missing_evidence.length} evidence item(s). Open evidence gaps above to check the list.</p>}
               {editable && (
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button onClick={() => gotoSection(currentSection.slug)} data-testid="overview-continue-btn"

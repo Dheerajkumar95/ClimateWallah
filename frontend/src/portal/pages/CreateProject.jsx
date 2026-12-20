@@ -94,7 +94,7 @@ export default function CreateProject() {
       />
 
       {/* Stepper */}
-      <div className="flex flex-wrap items-center gap-2 mb-6 pb-1">
+      <div className="studio-filter studio-steps">
         {STEPS.map((s, i) => (
           <React.Fragment key={s}>
             <button disabled={i > step || saving} aria-current={step === i ? "step" : undefined} onClick={() => setStep(i)} className="flex items-center gap-2 shrink-0" data-testid={`step-${i}`}>
@@ -207,3 +207,4 @@ export default function CreateProject() {
     </div>
   );
 }
+

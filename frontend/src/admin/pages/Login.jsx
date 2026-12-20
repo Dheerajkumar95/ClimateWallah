@@ -31,7 +31,8 @@ export default function Login() {
   };
 
   return (
-    <div className="cw-auth-page min-h-screen flex items-center justify-center px-6 py-10" data-testid="admin-login-page">
+    <div className="cw-auth-page studio-entry min-h-screen flex items-center justify-center px-6 py-10" data-testid="admin-login-page">
+      <section className="studio-intro"><small>CLIMATEWALLAH</small><h2>Administration</h2><p>Manage project assignments, reviews and access.</p></section>
       <div className="w-full max-w-md">
         <div className="cw-auth-brand flex items-center gap-2.5 justify-center mb-8">
           <span className="cw-auth-brand-mark h-11 w-11 rounded-xl flex items-center justify-center"><Leaf className="h-6 w-6" /></span>
@@ -67,3 +68,4 @@ export default function Login() {
     </div>
   );
 }
+
