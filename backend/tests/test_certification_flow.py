@@ -179,6 +179,45 @@ def test_credit_review_flow(monkeypatch):
             assert (await room.award_status(project_id,client))["filing"]["status"]=="Verified"
             with pytest.raises(HTTPException):
                 await room.record_filing(project_id,filing,admin)
+            # A separate assignment can be changed only with active owner permission.
+            pid = uuid4().hex
+            water = "gnb4-wc-credit-6"
+            await projects.insert_one({
+                "id": pid, "name": "Assisted", "client_id": client["id"], "reviewer_id": reviewer["id"],
+                "template_snapshot": template, "occupancy_type": "tenant", "status": "assigned",
+                "current_category_index": 5, "responses": {}, "updated_at": stamp,
+                "reviewer_recommendations": {water: {"recommended_points": 1}},
+            })
+            async def revise(actor=reviewer, version=stamp, points=3, confirmed=True):
+                return await room.reviewer_claim(pid, water, json.dumps({"claimed_points": points}),
+                    "Client provided water balance", confirmed, version, "", None, actor)
+            try:
+                with pytest.raises(HTTPException) as blocked:
+                    await revise()
+                assert blocked.value.status_code == 403
+                await room.assistance(pid, True, client)
+                version = (await projects.find_one({"id":pid}))["updated_at"]
+                for options, code in [({"actor":dict(reviewer,id="other")},404),
+                                      ({"confirmed":False},422), ({"points":5},422)]:
+                    with pytest.raises(HTTPException) as invalid:
+                        await revise(version=version, **options)
+                    assert invalid.value.status_code == code
+                assert (await revise(version=version))["posted"]
+                with pytest.raises(HTTPException) as stale_edit:
+                    await revise(version=version, points=4)
+                assert stale_edit.value.status_code == 409
+                changed = await projects.find_one({"id":pid})
+                assert changed["responses"][water]["claimed_points"] == 3
+                assert water not in changed["reviewer_recommendations"]
+                assert changed["score_history"][-1]["actor_id"] == reviewer["id"]
+                assert await api.db.room_messages.find_one({"project":pid,"sender":reviewer["id"]})
+                await projects.update_one({"id":pid},{"$set":{"status":"forwarded"}})
+                with pytest.raises(HTTPException) as locked_claim:
+                    await revise(version=changed["updated_at"], points=4)
+                assert locked_claim.value.status_code == 403
+            finally:
+                await projects.delete_one({"id":pid})
+                await api.db.room_messages.delete_many({"project":pid})
             mail.assert_awaited_once()
             assert mail.call_args.kwargs["attachments"][0]["content"]==pdf
         finally:
