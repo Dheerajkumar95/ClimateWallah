@@ -602,10 +602,11 @@ export default function AssessmentSection() {
                       </div>}
                       {item.final && <p className="mb-2 font-medium text-sm">Internal decision · {describeScore(item.final)}</p>}
                       {item.history?.length > 0 && <details className="mb-3 rounded-lg bg-slate-50">
-                        <summary><History size={16}/> Change history ({item.history.length})</summary>
+                        <summary className="list-none cursor-pointer" aria-label="View change history" title="View changes"><History size={16}/></summary>
                         <ol className="px-4 pb-3 text-sm">{[...item.history].reverse().map((event,index) =>
                           <li key={index} className="mb-2 break-words">
                             <strong>{event.actor} · {event.kind}</strong> · {new Date(event.at).toLocaleString()}
+                            {event.reason && <p>{event.reason} {event.file}</p>}
                             <p>{describeScore(event.before)} → {describeScore(event.after)}</p>
                           </li>)}</ol>
                       </details>}

@@ -45,7 +45,7 @@ async def room(pid, user, *, access_only=False):
 
 def edit_allowed(p, role):
     if role == "reviewer":
-        return p.get("assisted") and p["status"] in ("assigned","under_review")
+        return p.get("assisted") and p["status"] in ("assigned","submitted","under_review")
     return role in ("owner","editor") and p["status"] in ("draft","changes_requested")
 
 
@@ -59,6 +59,8 @@ async def modify(p, user, fields, event):
         change["$push"]["score_history"] = event
     where={"id":p["id"],"status":p["status"],"updated_at":p.get("updated_at"),
            "reviewer_id":p.get("reviewer_id"),"members":p.get("members")}
+    if event.get("kind") == "Reviewer update":
+        where["assisted"] = True
     for key in ("evidence","responses"):
         if key in fields:
             where[key]=p.get(key)
@@ -135,10 +137,83 @@ class Contribution(BaseModel):
     response:dict
 
 
+@router.post("/{pid}/reviewer-claim")
+async def reviewer_claim(pid: str, key: str = Form(...), response: str = Form(...),
+                         reason: str = Form(...), confirmed: bool = Form(...),
+                         version: str = Form(""), document: str = Form(""),
+                         file: UploadFile | None = File(None), user=Depends(write)):
+    """Save a client-authorised revision separately from the review decision."""
+    import json
+    import logging
+    from portal import _save_upload, MAX_UPLOAD, score_project
+
+    p, role = await room(pid, user)
+    if role != "reviewer" or not edit_allowed(p, role):
+        raise HTTPException(403, "Assigned reviewer and active client permission required.")
+    if (p.get("updated_at") or "") != version:
+        raise HTTPException(409, "Project changed. Refresh before editing.")
+    reason = reason.strip()
+    if not confirmed or not 1 <= len(reason) <= 1000:
+        raise HTTPException(422, "Confirm client details and give a reason of up to 1000 characters.")
+    row = next((r for c in project_view_template(p)["categories"]
+                if c["order"] <= p.get("current_category_index", 0)
+                for r in c["criteria"] if r["id"] == key), None)
+    if not row or len(response) > 100000:
+        raise HTTPException(422, "Invalid criterion or response size.")
+    try:
+        value = validate_claim(row, json.loads(response), p.get("occupancy_type", "owner"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    previous = (p.get("responses") or {}).get(key)
+    if value == previous and not file:
+        raise HTTPException(422, "Change the response or attach evidence first.")
+    fields = {"responses": {**(p.get("responses") or {}), key: value}}
+    for field in ("reviewer_recommendations", "shared_review"):
+        if key in (p.get(field) or {}):
+            fields[field] = {k: v for k, v in p[field].items() if k != key}
+    event = history(user, "Reviewer update", criterion=key, before=previous, after=value,
+                    reason=reason, client_confirmed=True)
+    rec = None
+    if file:
+        stage = p.get("evidence_stage")
+        if document and document not in (row.get("documents") or {}).get(stage, []):
+            raise HTTPException(422, "Unknown evidence label.")
+        content = await file.read(MAX_UPLOAD + 1)
+        if not content:
+            raise HTTPException(422, "Select a non-empty document.")
+        rec = await _save_upload(pid, file, content, p)
+        rec.update(scope="evidence", criterion_id=key, stage=stage, document=document,
+                   uploaded_by=user["id"], uploaded_role=role)
+        evidence = p.get("evidence") or {}
+        fields["evidence"] = {**evidence, key: [*evidence.get(key, []), rec]}
+        event.update(file=rec["original_name"], file_id=rec["id"])
+    try:
+        await modify(p, user, fields, event)
+    except HTTPException as exc:
+        if rec and exc.status_code == 409:
+            await storage.delete_by_key(f"evidence/{pid}/{rec['filename']}")
+        raise
+
+    def label(item):
+        if row["mandatory"]:
+            return "Met" if (item or {}).get("met") else "Pending"
+        return str((item or {}).get("claimed_points", 0)) + " pts"
+
+    posted = True
+    try:
+        body = f"{row['name']} · {label(previous)} → {label(value)}\n{reason}"
+        await send(pid, body, "Message", "", None, user)
+    except Exception:
+        # The project and audit are already committed. Never prompt a duplicate upload.
+        logging.getLogger(__name__).exception("Reviewer update delivery failed for %s", pid)
+        posted = False
+    return {"saved": True, "posted": posted, "score": score_project({**p, **fields})}
+
+
 @router.put("/{pid}/contribute")
 async def contribute(pid:str,data:Contribution,user=Depends(write)):
     p,role=await room(pid,user)
-    if not edit_allowed(p,role):
+    if role == "reviewer" or not edit_allowed(p,role):
         raise HTTPException(403,"Editing unavailable.")
     row = next((r for c in project_view_template(p)["categories"] if c["order"] <= p.get("current_category_index",0)
                 for r in c["criteria"] if r["id"]==data.key),None)
@@ -473,7 +548,7 @@ async def attach_record(pid,p,user,key,rec,kind):
 async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:UploadFile=File(...),user=Depends(write)):
     from portal import _save_upload, MAX_UPLOAD
     p,role=await room(pid,user)
-    if not edit_allowed(p,role):
+    if role == "reviewer" or not edit_allowed(p,role):
         raise HTTPException(403,"Editing unavailable.")
     row=next((i for c in project_view_template(p)["categories"] if c["order"]<=p.get("current_category_index",0)
               for i in c["criteria"] if i["id"]==key),None)

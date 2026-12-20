@@ -1,12 +1,12 @@
 import React from "react";
 import {method,pathways} from "./calculations.mjs";
-export default function Worksheet({item,tenant,response,patch,disabled}){
+export default function Worksheet({item,tenant,response,patch,disabled,expanded=false}){
   const choices=pathways(item.id,tenant);
   const rule=method(item.id,tenant,response.pathway);
   if(!rule)return null;
   const values=response.inputs||[];
   const result=rule.calculate(values,item.mandatory?1:item.max_points);
-  return <details className="cw-evidence mb-4">
+  return <details open={expanded} className="cw-evidence mb-4">
     <summary>Compliance worksheet</summary>
     {!!choices.length&&<label className="mt-3 block text-sm">Calculation method
       <select disabled={disabled} className="mt-1 w-full rounded-lg border p-2" value={response.pathway||choices[0][0]}
@@ -22,6 +22,11 @@ export default function Worksheet({item,tenant,response,patch,disabled}){
         <input className="mt-1 block w-full rounded-lg border p-2" type="number" step="any" min="0" disabled={disabled} value={values[i]??""} onChange={e=>change(e.target.value)}/></label>:
         <label key={label}><input type="checkbox" disabled={disabled} checked={!!values[i]} onChange={e=>change(e.target.checked)}/> {label}</label>;
     })}</div>
+    {item.id==="gnb4-wc-credit-6" && result!==null && <div className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm">
+      <p>Alternate water · {values[1] || 0} / {values[0] || 0} L · {Number(values[0])>0?(100*Number(values[1]||0)/Number(values[0])).toFixed(1)+"%":"—"}</p>
+      <p>Water use · {result-Number(!!values[2])}/3 pts</p>
+      <p>Net zero water roadmap · {Number(!!values[2])}/1 pt</p>
+    </div>}
     <p className="text-sm">{result===null?"Check the input values":item.mandatory?(result?"Checks met":"Checks pending"):"Estimate · "+result+" pts"}</p>
     <p className="text-xs">Indicative for this pathway only. Confirm all conditions in the guideline before claiming.</p>
     {!disabled&&!item.mandatory&&result!==null&&<button type="button" className="mt-2 text-sm font-semibold text-[#19523c]" onClick={()=>patch({claimed_points:result})}>Use estimate</button>}

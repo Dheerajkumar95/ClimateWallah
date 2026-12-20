@@ -159,7 +159,7 @@ export default function Room({pid,expanded=false}){
     try{await fn();if(form){form.reset();name("");}if(refreshDetails)await refresh();}
     catch(e){failed(e);}finally{lock(false);}
   }
-  const tabs=["Discussion","Checklist","Readiness","Agenda","Activity"];
+  const tabs=["Discussion",...(data?.role==="reviewer"?[]:["Checklist"]),"Readiness","Agenda","Activity"];
   if(["owner","admin","reviewer"].includes(data?.role))tabs.push("Building passport");
   if(data?.role==="owner")tabs.push("Access");
   return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
@@ -168,7 +168,7 @@ export default function Room({pid,expanded=false}){
     {open&&data&&<>
       <div className="cr-line">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</div>
       {tab==="Access"&&<>
-        <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow assigned reviewer to edit checklist responses during review</label>
+        <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow my assigned reviewer to edit responses, add claims and attach evidence during review</label>
         <form className="cr-line" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;run(()=>api.post(base+"/invite",Object.fromEntries(new FormData(f))),f);}}>
           <input name="email" type="email" required placeholder="Verified client email"/>
           <select name="level"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
@@ -183,6 +183,7 @@ export default function Room({pid,expanded=false}){
       {tab==="Checklist"&&data.view===view&&<Contribution data={data} base={base} refresh={refresh}/>}
       {tab==="Readiness"&&<Readiness base={base} data={data} refresh={refresh}/> }
       {tab==="Activity"&&data.view===view&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
+        {h.reason&&<p>{h.reason} {h.file}</p>}
         {(h.before||h.after)&&<details><summary>View changes</summary><pre className="whitespace-pre-wrap">Before {JSON.stringify(h.before??null,null,2)}<br/>After {JSON.stringify(h.after??null,null,2)}</pre></details>}</li>)}</ol>}
       {tab==="Discussion"&&<>
         {offline&&<p role="status">Connection interrupted. Retrying…</p>}

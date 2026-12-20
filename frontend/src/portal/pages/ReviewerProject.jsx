@@ -1,3 +1,4 @@
+import ReviewerClaim from "./ReviewerClaim";
 import Room from "@/portal/pages/Room";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
@@ -20,21 +21,26 @@ export default function ReviewerProject() {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (changed) => {
     const { data } = await api.get(`/reviewer/projects/${id}`);
     setP(data);
     const existing = data.reviewer_recommendations || {};
     // seed from client responses if reviewer hasn't started
+    const edited = new Set((data.score_history || []).filter(h => h.kind === "Reviewer update").map(h => h.criterion));
     const seed = {};
     (data.template?.categories || []).forEach((c) => c.criteria.forEach((cr) => {
-      const r = existing[cr.id] || data.responses?.[cr.id] || {};
+      const r = existing[cr.id] || (edited.has(cr.id) ? {} : data.responses?.[cr.id]) || {};
       seed[cr.id] = {feedback:r.feedback || "", ...(cr.mandatory ? {met: !!r.met} : {recommended_points:r.recommended_points ?? r.claimed_points ?? 0})};
     }));
+    if (changed) {
+      setRecs(old => ({...old, [changed]: seed[changed]}));
+      return;
+    }
     setRecs(seed);
     setComment(data.reviewer_comment || "");
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load().catch(() => setP(false)); }, [load]);
 
   const editable = p && EDITABLE.includes(p.status);
   const tpl = p?.template;
@@ -92,6 +98,9 @@ export default function ReviewerProject() {
     <div data-testid="reviewer-project">
       <Link to="/reviewer/assignments" className="inline-flex items-center gap-1 text-sm text-charcoal/60 hover:text-natural-green mb-3"><ChevronLeft className="h-4 w-4" /> Back to assignments</Link>
       <Room key={id} pid={id}/>
+      {editable && !p.assisted && <p className="my-3 rounded-xl bg-slate-50 p-3 text-sm">
+        To edit claims, ask the client to enable reviewer assistance in Project collaboration → Access. Refresh after permission is granted.
+      </p>}
       <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={<StatusBadge status={p.status} />} />
 
       <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
@@ -118,21 +127,21 @@ export default function ReviewerProject() {
                 <span className="text-xs text-charcoal/50">Max {c.max_points}</span>
               </div>
               <div className="space-y-2">
-                <div className="grid grid-cols-[1fr_auto_auto] gap-3 text-[11px] uppercase tracking-wide text-charcoal/40 pb-1 border-b border-border">
-                  <span>Criterion</span><span className="text-right w-20">Claimed</span><span className="text-right w-24">Recommend</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 text-[11px] uppercase tracking-wide text-charcoal/40 pb-1 border-b border-border">
+                  <span>Criterion</span><span className="text-right w-14 sm:w-20">Claimed</span><span className="text-right w-16 sm:w-24">Recommend</span>
                 </div>
                 {c.criteria.map((cr) => {
                   const claimed = p.responses?.[cr.id] || {};
                   const files = (p.evidence || {})[cr.id] || [];
                   return (
                     <div key={cr.id} className="py-1.5" data-testid={`review-crit-${cr.id}`}>
-                      <div className="grid grid-cols-[1fr_auto_auto] gap-3 items-center">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 items-center">
                         <div>
-                          <div className="text-sm text-charcoal/85">{cr.name}</div>
+                          <div className="break-words text-sm text-charcoal/85">{cr.name}</div>
                           <div className="text-[11px] text-charcoal/40">{cr.code}{cr.mandatory ? " · mandatory" : ` · max ${cr.max_points}`}</div>
                         </div>
-                        <div className="text-right w-20 text-sm text-charcoal/60">{cr.mandatory ? (claimed.met ? "Met" : "—") : (claimed.claimed_points || 0)}</div>
-                        <div className="w-24 flex justify-end">
+                        <div className="text-right w-14 sm:w-20 text-sm text-charcoal/60">{cr.mandatory ? (claimed.met ? "Met" : "—") : (claimed.claimed_points || 0)}</div>
+                        <div className="w-16 sm:w-24 flex justify-end">
                           {cr.mandatory ? (
                             <input type="checkbox" disabled={!editable} checked={recs[cr.id]?.met === true}
                               onChange={(e) => setRec(cr.id, { met: e.target.checked })} className="h-4 w-4 accent-natural-green" data-testid={`rec-met-${cr.id}`} />
@@ -140,10 +149,12 @@ export default function ReviewerProject() {
                             <input type="number" min={0} max={cr.max_points} disabled={!editable}
                               value={recs[cr.id]?.recommended_points ?? ""}
                               onChange={(e) => setRec(cr.id, { recommended_points: e.target.value === "" ? "" : Math.max(0, Math.min(cr.max_points, Number(e.target.value))) })}
-                              className="w-20 bg-white border border-border rounded-lg px-2 py-1.5 text-sm text-center outline-none focus:ring-2 focus:ring-turquoise" data-testid={`rec-points-${cr.id}`} />
+                              className="w-14 sm:w-20 bg-white border border-border rounded-lg px-2 py-1.5 text-sm text-center outline-none focus:ring-2 focus:ring-turquoise" data-testid={`rec-points-${cr.id}`} />
                           )}
                         </div>
                       </div>
+                      <ReviewerClaim project={p} item={cr} editable={editable} busy={busy}
+                        onSaved={key=>{setBusy(true);load(key).catch(()=>{setP(false);toast.error("Saved. Refresh to reload the project.");}).finally(()=>setBusy(false));}}/>
                       <input className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" disabled={!editable || busy}
                         aria-label={`Feedback for ${cr.name}`} maxLength={2000} placeholder="Explain any adjustment or evidence needed"
                         value={recs[cr.id]?.feedback || ""} onChange={e => setRec(cr.id,{feedback:e.target.value})}/>
@@ -152,7 +163,7 @@ export default function ReviewerProject() {
                           {files.map((f) => (
                             <li key={f.id} className="flex items-center gap-2 text-xs bg-off-white border border-border rounded-lg px-2.5 py-1.5">
                               <Paperclip className="h-3.5 w-3.5 text-charcoal/40 shrink-0" />
-                              <a href={resolveUploadUrl(f.url)} target="_blank" rel="noreferrer" className="truncate text-charcoal/80 hover:underline flex-1">{f.original_name}</a>
+                              <a href={resolveUploadUrl(f.url)} target="_blank" rel="noreferrer" className="truncate text-charcoal/80 hover:underline flex-1">{f.original_name}</a>{f.uploaded_role==="reviewer" && <span>Reviewer</span>}
                               <span className={`capitalize ${f.status === "approved" ? "text-natural-green" : f.status === "rejected" ? "text-red-500" : "text-amber-600"}`}>{f.status}</span>
                               {editable && (
                                 <span className="flex items-center gap-1 shrink-0">
