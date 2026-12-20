@@ -64,7 +64,8 @@ export default function Register() {
   };
 
   return (
-    <div className="cw-auth-page min-h-screen bg-[var(--cw-canvas)] flex items-center justify-center px-4 py-10">
+    <div className="cw-auth-page studio-entry min-h-screen bg-[var(--cw-canvas)] flex items-center justify-center px-4 py-10">
+      <section className="studio-intro"><small>CLIMATEWALLAH</small><h2>Create your workspace</h2><p>Set up your account to start a building project.</p></section>
       <div className="w-full max-w-md">
         <Link to="/" className="cw-auth-brand flex items-center justify-center gap-2.5 mb-8">
           <span className="cw-auth-brand-mark h-11 w-11 rounded-xl flex items-center justify-center"><Leaf className="h-6 w-6 text-[var(--cw-primary)]" /></span>
@@ -136,3 +137,4 @@ export default function Register() {
     </div>
   );
 }
+

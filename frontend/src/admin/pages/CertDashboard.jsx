@@ -33,9 +33,7 @@ export default function CertDashboard() {
 
   return (
     <div data-testid="cert-dashboard">
-      <h1 className="text-2xl font-serif text-deep-forest-green mb-1">Certification Portal Overview</h1>
-      <p className="text-sm text-charcoal/60 mb-6">Clients, reviewers and the certification project pipeline at a glance.</p>
-
+<header className="studio-hero"><div><small>CLIMATEWALLAH · ADMIN</small><h1>Certification overview</h1><p>Projects, reviews and final decisions</p></div></header>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         <StatCard Icon={Users} label="Clients" value={d.clients} testid="stat-clients" onClick={() => navigate("/admin/certification/clients")} />
         <StatCard Icon={UserCog} label="Reviewers" value={d.reviewers} testid="stat-reviewers" onClick={() => navigate("/admin/certification/reviewers")} />
@@ -76,3 +74,4 @@ export default function CertDashboard() {
     </div>
   );
 }
+
