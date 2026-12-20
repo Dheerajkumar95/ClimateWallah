@@ -18,6 +18,7 @@ export default function ReviewerProject() {
   const { id } = useParams();
   const [p, setP] = useState(null);
   const [recs, setRecs] = useState({});
+  const [chatRequest, requestChat] = useState(0);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -78,7 +79,7 @@ export default function ReviewerProject() {
     catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
   const requestChanges = async () => {
-    if (!comment.trim()) { toast.error("Add a comment describing the changes required."); return; }
+    if (!comment.trim() || comment.split("\n").some(line=>line.trimEnd().endsWith(" —"))) { toast.error("Add a comment describing the changes required."); return; }
     setBusy(true);
     try {
       await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
@@ -98,8 +99,14 @@ export default function ReviewerProject() {
   return (
     <div data-testid="reviewer-project">
       <Link to="/reviewer/assignments" className="inline-flex items-center gap-1 text-sm text-charcoal/60 hover:text-natural-green mb-3"><ChevronLeft className="h-4 w-4" /> Back to assignments</Link>
-      <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={<StatusBadge status={p.status} />} />
-      <Room key={id} pid={id}/>
+      <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={p.status} />
+          <button type="button" className="rounded-xl bg-white border px-4 py-2 text-sm" onClick={()=>requestChat(n=>n+1)}>Chat</button>
+          <button type="button" className="studio-primary" onClick={()=>document.getElementById("review-summary")?.scrollIntoView({block:"start"})}>Review summary</button>
+        </div>
+      } />
+      <Room key={id} pid={id} chatRequest={chatRequest}/>
       {editable && !p.assisted && <p className="my-3 rounded-xl bg-slate-50 p-3 text-sm">
         To edit claims, ask the client to enable reviewer assistance in Project collaboration → Access. Refresh after permission is granted.
       </p>}
@@ -120,7 +127,7 @@ export default function ReviewerProject() {
         </div>
       )}
 
-      <ReviewDesk key={id} p={p} editable={editable} busy={busy} recs={recs} setRec={setRec}
+      <ReviewDesk key={"desk-"+id} p={p} editable={editable} busy={busy} recs={recs} setRec={setRec}
         reviewEvidence={reviewEvidence}
         onSaved={key=>{setBusy(true);load(key).catch(()=>{setP(false);toast.error("Saved. Refresh to reload the project.");}).finally(()=>setBusy(false));}}
         onAsk={(item,feedback)=>{
@@ -128,7 +135,7 @@ export default function ReviewerProject() {
           setComment(prev=>prev.includes(prefix)?prev:[prev,prefix+(feedback||"")].filter(Boolean).join("\n"));
           document.getElementById("review-note")?.focus();
         }}/>
-      <div className="studio-summary">
+      <div id="review-summary" style={{scrollMarginTop:90}} className="studio-summary">
         <div className="space-y-4">
           <h2>Review summary</h2>
           <Card>

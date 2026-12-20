@@ -57,7 +57,7 @@ function Contribution({data,base,refresh}){
   </section>;
 }
 
-export default function Room({pid,expanded=false}){
+export default function Room({pid,expanded=false,chatRequest=0}){
   const base="/collaboration/"+pid;
   const [open,show]=useState(expanded);
   const [data,set]=useState(null);
@@ -65,6 +65,9 @@ export default function Room({pid,expanded=false}){
   const [busy,lock]=useState(false);
   const [error,report]=useState("");
   const [tab,select]=useState("Discussion");
+  useEffect(()=>{
+    if(chatRequest){select("Discussion");show(true);}
+  },[chatRequest]);
   const [kind,choose]=useState("Message");
   const [file,name]=useState("");
   const list=useRef(null);
