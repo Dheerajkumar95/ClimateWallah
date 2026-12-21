@@ -168,10 +168,10 @@ def branded_email(body: str) -> str:
     match=re.search(r'<body\b[^>]*>([\s\S]*?)</body\s*>',body,re.I)
     if match: body=match.group(1)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-    <body style="margin:0;padding:0;background:#f1f5f7;font-family:Arial,Helvetica,sans-serif;color:#243447">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f7"><tr><td align="center" style="padding:24px 12px">
+    <body style="margin:0;padding:0;background:#eff5f2;font-family:Arial,Helvetica,sans-serif;color:#243447">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eff5f2"><tr><td align="center" style="padding:24px 12px">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:white;border:1px solid #dce3e9;border-radius:12px;overflow:hidden">
-    <tr><td style="background:#172033;border-bottom:4px solid #10a878;padding:22px 28px;color:white"><div style="font-size:24px;font-weight:bold;letter-spacing:-.5px">ClimateWallah</div><div style="font-size:11px;color:#b9cbd2;margin-top:5px;letter-spacing:1px">SUSTAINABILITY &amp; ENERGY INTELLIGENCE</div></td></tr>
+    <tr><td style="background:#103e34;border-bottom:4px solid #10a878;padding:22px 28px;color:white"><div style="font-size:24px;font-weight:bold;letter-spacing:-.5px">ClimateWallah</div><div style="font-size:11px;color:#bcdfd1;margin-top:5px;letter-spacing:1px">BUILDINGS &nbsp; / &nbsp; ENERGY &nbsp; / &nbsp; IMPACT</div></td></tr>
     <tr><td style="padding:28px;line-height:1.65;font-size:15px;overflow-wrap:anywhere">{body}</td></tr>
     <tr><td style="padding:20px 28px;background:#f8fafb;border-top:1px solid #dce3e9;color:#64748b;font-size:12px;line-height:1.6"><strong style="color:#243447">ClimateWallah</strong><br>Automated service notification from your ClimateWallah workspace.<br>For help, use the contact details provided by your account administrator.</td></tr>
     </table></td></tr></table></body></html>"""
@@ -299,10 +299,12 @@ async def send_otp_email(to_email: str, name: str, otp: str) -> bool:
     safe_name=escape(name or 'there')
     safe_otp=escape(otp)
     plain_body=f"Hi {name or 'there'},\n\nYour ClimateWallah verification code is: {otp}\nThis code expires in 5 minutes.\nIf you did not request it, ignore this email."
-    html_body=f"""<h1 style="font-size:22px;margin:0 0 18px">Verify your email</h1>
-    <p>Hi {safe_name},</p><p>Use this code to continue securely.</p>
-    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;text-align:center;padding:20px;background:#edf7f2;border:1px solid #bddbce;border-radius:8px;color:#065f46">{safe_otp}</div>
-    <p>This code expires in <strong>5 minutes</strong>. Never share it with anyone.</p>
+    html_body=f"""<div style="display:none;max-height:0;overflow:hidden">Your verification code expires in five minutes. Keep it private.</div>
+    <div style="color:#087555;letter-spacing:1px;font-weight:bold;font-size:12px;margin-bottom:10px">ACCOUNT SECURITY</div>
+    <h1 style="font-size:25px;color:#133e32;margin:0 0 18px">Verify your email</h1>
+    <p>Hi {safe_name},</p><p>Enter this one-time code in your ClimateWallah window to continue.</p>
+    <div style="font-size:32px;font-weight:bold;letter-spacing:5px;text-align:center;padding:18px 4px;background:#edf7f2;border:1px solid #bddbce;border-radius:8px;color:#065f46">{safe_otp}</div>
+    <p>This code expires in <strong>5 minutes</strong>. ClimateWallah staff will never ask for your code.</p>
     <p style="color:#64748b;font-size:13px">If you did not request this code, you may safely ignore this email.</p>"""
     return await send_email(to_email,'Your ClimateWallah verification code',plain_body,html_body)
 
@@ -333,7 +335,7 @@ async def send_enquiry_notification(enquiry: dict) -> bool:
             <td style="
                 padding:8px 12px;
                 font-weight:600;
-                color:#172033;
+                color:#103e34;
             ">
                 {escape(str(key))}
             </td>
@@ -362,7 +364,7 @@ async def send_enquiry_notification(enquiry: dict) -> bool:
         overflow:hidden;
     ">
         <div style="
-            background:#172033;
+            background:#103e34;
             color:#FFFFFF;
             padding:20px;
             font-size:18px;

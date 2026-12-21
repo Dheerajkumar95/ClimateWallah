@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate, Link } from "react-router-do
 import {
   LayoutDashboard, FolderKanban, ClipboardList, LogOut, X,
   Leaf, WalletCards, ReceiptIndianRupee, UserRound, ArrowUpRight, ChevronRight,
-  Building2, ShieldCheck,
+  Building2, ShieldCheck, Users,
 } from "lucide-react";
 import { usePortalAuth } from "./PortalAuthContext";
 import WorkspaceActions from "@/workspace/WorkspaceActions";
@@ -15,6 +15,7 @@ const CLIENT_NAV = [
   { to: "/portal/dashboard", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/portal/energy", label: "AI Energy Audit", Icon: Building2 },
   { to: "/portal/projects", label: "Building Certification", Icon: FolderKanban },
+  { to: "/portal/team", label: "My Team", Icon: Users },
   { to: "/portal/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 const REVIEWER_NAV = [

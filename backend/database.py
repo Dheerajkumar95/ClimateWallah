@@ -10,6 +10,16 @@ mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
+async def workspace_indexes(database):
+    members = database.team_members
+    await members.create_index("id", unique=True)
+    await members.create_index([("owner", 1), ("updated", -1)])
+    await members.create_index([("owner", 1), ("uid", 1), ("status", 1)])
+    await members.create_index([("email", 1), ("status", 1), ("expires", 1)])
+    await members.create_index([("status", 1), ("expires", 1)])
+    await database.notifications.create_index([("user_id", 1), ("id", 1)])
+
+
 async def create_indexes():
     await db.room_messages.create_index([("project",1),("created_at",-1)])
     await db.room_messages.create_index([("project",1),("created_at",-1),("id",-1)])

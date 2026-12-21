@@ -783,6 +783,7 @@ def _section_states(p: dict, tpl: dict):
         out.append({
             "id": c["id"], "slug": c["slug"], "name": c["name"], "order": c["order"],
             "max_points": c["max_points"], "state": state, "required_remaining": remaining,
+            "review_keys":[r["id"] for r in c["criteria"] if r["mandatory"] or responses.get(r["id"],{}).get("claimed_points")],
         })
     return out
 
@@ -799,6 +800,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
                     "rating_system": tpl.get("name"), "version": tpl.get("version")},
         "under_configuration": tpl.get("under_configuration", False),
         "score": score,
+        "decisions": p.get("decisions",{}),
         "sections": _section_states(p, tpl),
         "team": p.get("team", []), "media": p.get("media", []),
         "complimentary": not paid(await billing_settings()),
@@ -831,7 +833,7 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
     for cr in c["criteria"]:
         key = cr["id"]
         claim = responses.get(key, {})
-        prior = (p.get("shared_review") or {}).get(key)
+        prior = p.get("decisions",{}).get(key) or (p.get("shared_review") or {}).get(key)
         criteria.append({**cr, "response": claim, "evidence": evidence.get(key, []),
                          "decision": prior, "final": (p.get("final_responses") or {}).get(key),
                          "history": [event for event in p.get("score_history", []) if event["criterion"] == key]})
@@ -1197,6 +1199,8 @@ async def reviewer_save_recommendations(project_id: str, data: RecommendationsIn
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project is no longer open for review.")
     rec = {**(p.get("reviewer_recommendations") or {}), **(data.recommendations or {})}
+    from app.api.reviews import confirmed
+    rec.update(confirmed(p))
     rec = _validated_scores(p, rec, "recommended_points")
     update = {"reviewer_recommendations": rec, "status": "under_review", "updated_at": now_iso()}
     if data.reviewer_comment is not None:
@@ -1210,6 +1214,8 @@ async def reviewer_request_changes(project_id: str, data: CommentInput, user: di
     p = await _get_reviewer_project(project_id, user)
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project is no longer open for review.")
+    if p.get("decisions"):
+        raise HTTPException(409,"Request changes on the individual criterion.")
     if not (data.comment or "").strip():
         raise HTTPException(422, "Describe the changes requested.")
     await _review_transition(p, user, {
@@ -1218,7 +1224,6 @@ async def reviewer_request_changes(project_id: str, data: CommentInput, user: di
     }, share=True)
     await _add_timeline(project_id, "Changes Requested", p.get("status"), "changes_requested", user.get("name") or "Reviewer", note=data.comment)
     await _portal_notify(p.get("client_id"), f"changes-{project_id}-{now_iso()}", "Changes requested", f"Reviewer requested changes for {p.get('name') or 'your project'}.", "warning")
-    await _portal_email(p.get("client_id"), "Changes requested for your ClimateWallah project", f"The reviewer requested changes for <b>{p.get('name') or 'your project'}</b>. Please sign in to review the comments and update your submission.")
     return {"status": "changes_requested"}
 
 
@@ -1227,20 +1232,24 @@ async def reviewer_forward(project_id: str, data: CommentInput, user: dict = Dep
     p = await _get_reviewer_project(project_id, user)
     if p.get("status") not in REVIEWER_EDITABLE:
         raise HTTPException(status_code=409, detail="This project cannot be forwarded from its current state.")
-    rec = p.get("reviewer_recommendations") or {}
+    from app.api.reviews import confirmed, unresolved
+    pending=unresolved(p)
+    if pending:
+        raise HTTPException(409,"Confirm outstanding decisions for "+", ".join(pending[:6]))
+    rec = confirmed(p)
+    p["reviewer_recommendations"]=rec
     gaps=missing_evidence(p, project_view_template(p), rec, "recommended_points")
     if gaps:
         raise HTTPException(409,"Complete missing or rejected evidence before forwarding: "+", ".join(gaps[:6]))
     rec_score = score_project_responses(p, rec, "recommended_points")
     if not rec_score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="Mark all mandatory criteria as met in your recommendation before forwarding.")
-    update = {"status": "forwarded", "recommended_score": rec_score, "forwarded_at": now_iso(), "updated_at": now_iso()}
+    update = {"status": "forwarded", "reviewer_recommendations":rec, "recommended_score": rec_score, "forwarded_at": now_iso(), "updated_at": now_iso()}
     if data.comment:
         update["reviewer_comment"] = data.comment
     await _review_transition(p, user, update, share=True)
     await _add_timeline(project_id, "Forwarded to Admin", p.get("status"), "forwarded", user.get("name") or "Reviewer")
     await _portal_notify(p.get("client_id"), f"forwarded-{project_id}-{now_iso()}", "Review completed", f"Reviewer completed the assessment of {p.get('name') or 'your project'} and forwarded it for the final decision.", "success")
-    await _portal_email(p.get("client_id"), "Your ClimateWallah review is complete", f"The reviewer has completed the assessment of <b>{p.get('name') or 'your project'}</b>. It is now awaiting the final administrative decision.")
     return {"status": "forwarded", "recommended_score": rec_score}
 
 

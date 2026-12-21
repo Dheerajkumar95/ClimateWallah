@@ -45,7 +45,7 @@ export default function Register() {
     try {
       const user = await verifyOtp(form.email, otp);
       toast.success(`Welcome, ${user.name}!`);
-      navigate("/portal/dashboard");
+      navigate(new URLSearchParams(window.location.search).has("invite") ? "/portal/team" : "/portal/dashboard");
     } catch (err) {
       toast.error(apiError(err.response?.data?.detail) || "Verification failed");
     } finally {

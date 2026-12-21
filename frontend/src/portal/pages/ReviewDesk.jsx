@@ -1,3 +1,5 @@
+import {useLocation} from "react-router-dom";
+import {Difference} from "./Updates";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -106,14 +108,23 @@ export default function ReviewDesk({
   setRec,
   reviewEvidence,
   onSaved,
-  onAsk,
+  publish,
 }) {
   const [category, setCategory] = useState(0);
   const [index, select] = useState(0);
   const [preview, show] = useState(null);
   const panel = useRef(null);
   const [touched, mark] = useState({});
+  const location=useLocation();
   const groups = p.template?.categories || [];
+  useEffect(()=>{
+    const target=new URLSearchParams(location.search).get("credit");
+    if(!target)return;
+    p.template?.categories?.forEach((g,i)=>{
+      const n=g.criteria.findIndex(c=>c.id===target);
+      if(n>=0){setCategory(i);select(n);}
+    });
+  },[location.key,location.search,p.template]);
   const section = groups[category];
   const item = section?.criteria?.[index];
   if (!item) return <p role="status">Assessment criteria unavailable.</p>;
@@ -122,14 +133,16 @@ export default function ReviewDesk({
   const rec = recs[item.id] || {};
   const mandatory = item.mandatory;
   const amount = Number(claim.claimed_points || 0);
-  const canEdit = editable && !busy;
+  const decision=p.decisions?.[item.id];
+  const canEdit = editable && !busy && decision?.status!=="Changes requested" && !!(mandatory||amount);
+  const selected=touched[item.id];
   const change = (patch) => setRec(item.id, patch);
 
   const award = (n) => {
-    mark((old) => ({ ...old, [item.id]: true }));
+    mark((old) => ({ ...old, [item.id]: n===""?null:!n?"reject":mandatory||n===amount?"approve":"partial" }));
     change(mandatory ? { met: !!n } : { recommended_points: n });
   };
-  const decided = !!p.reviewer_recommendations?.[item.id] || !!touched[item.id];
+  const decided = selected!=="request" && !!selected;
   const full = mandatory
     ? rec.met
     : amount > 0 && rec.recommended_points === amount;
@@ -173,6 +186,7 @@ export default function ReviewDesk({
                 <span>
                   <small>{cr.code}</small>
                   {cr.name}
+                  <small>{p.decisions?.[cr.id]?.status||(cr.mandatory||answer?.claimed_points?"Pending review":"Unclaimed")}</small>
                 </span>
                 <b>
                   {cr.mandatory
@@ -204,7 +218,7 @@ export default function ReviewDesk({
             <ReviewerClaim
               project={p}
               item={item}
-              editable={editable}
+              editable={editable&&!decision}
               busy={busy}
               onSaved={(id) => {
                 mark((old) => ({ ...old, [id]: false }));
@@ -279,6 +293,9 @@ export default function ReviewDesk({
               tenant={p.occupancy_type === "tenant"}
             />
             <h3>Review decision</h3>
+            {decision&&<div className="studio-note"><span className="cw-pill" data-state={decision.status}>{decision.status}</span> {decision.recommended_points!=null&&decision.recommended_points+" pts"}
+              <p>{decision.feedback}</p>{decision.reply&&<><p>{decision.author} · {decision.reply}</p><Difference before={decision.previous} after={claim}/></>}
+            </div>}
             {editable && (
               <div className="studio-decisions">
                 <button
@@ -299,7 +316,7 @@ export default function ReviewDesk({
                 )}
                 <button
                   disabled={!canEdit}
-                  onClick={() => onAsk(item, rec.feedback)}
+                  aria-pressed={selected==="request"} onClick={()=>mark(old=>({...old,[item.id]:"request"}))}
                 >
                   <MessageSquare size={14} /> Ask changes
                 </button>
@@ -326,7 +343,7 @@ export default function ReviewDesk({
                 <input
                   type="number"
                   min="0"
-                  max={item.max_points}
+                  max={amount}
                   data-testid={"rec-points-" + item.id}
                   disabled={!canEdit}
                   value={rec.recommended_points ?? ""}
@@ -336,7 +353,7 @@ export default function ReviewDesk({
                         ? ""
                         : Math.max(
                             0,
-                            Math.min(item.max_points, Number(e.target.value)),
+                            Math.min(amount, Number(e.target.value)),
                           ),
                     )
                   }
@@ -353,10 +370,13 @@ export default function ReviewDesk({
               onChange={(e) => change({ feedback: e.target.value })}
             />
             {editable && (
-              <small>
-                Save your recommendation in the review summary. Use Request
-                changes to send the project back.
-              </small>
+              <div className="cw-stack mt-2">
+                <small>{selected&&selected!=="approve"?"Explain the decision before confirming.":"Only confirmed decisions are shared with the client."}</small>
+                <button className="cw-primary" disabled={!canEdit||!selected||(selected!=="approve"&&!rec.feedback?.trim())}
+                  onClick={async()=>{
+                    if(await publish(item,selected,rec))mark(old=>({...old,[item.id]:null}));
+                  }}>{({approve:"Confirm approval",partial:"Confirm partial approval",request:"Send correction request",reject:"Confirm rejection"})[selected]||"Select a decision"}</button>
+              </div>
             )}
           </div>
         </div>

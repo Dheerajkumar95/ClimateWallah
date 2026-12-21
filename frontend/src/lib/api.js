@@ -1,3 +1,5 @@
+import {sessionWrite} from "./errors.mjs";
+export {apiError} from "./errors.mjs";
 import axios from "axios";
 
 const runtimeDefault =
@@ -73,9 +75,7 @@ api.interceptors.request.use(async (config) => {
     const url = new URL(config.url, API + "/");
     if (url.origin !== new URL(API).origin) return config;
     let token = getCookie("csrf_token");
-    if (/^\/(professional|access|collaboration|energy|client|reviewer|admin\/portal)\//.test(config.url) &&
-        (!token || url.origin !== window.location.origin) &&
-        !/\/(register|apply|login|verify|verify-otp|resend-otp)$/.test(config.url)) {
+    if (sessionWrite(config.url) && (!token || url.origin !== window.location.origin)) {
       token = await csrfForSession();
     }
 
@@ -92,25 +92,3 @@ api.interceptors.request.use(async (config) => {
 export const publicApi = axios.create({
   baseURL: `${API}/public`,
 });
-
-export function apiError(detail) {
-  if (detail == null) {
-    return "Something went wrong. Please try again.";
-  }
-
-  if (typeof detail === "string") {
-    return detail;
-  }
-
-  if (Array.isArray(detail)) {
-    return detail
-      .map((error) => (error?.msg ? error.msg : JSON.stringify(error)))
-      .join(" ");
-  }
-
-  if (detail?.msg) {
-    return detail.msg;
-  }
-
-  return String(detail);
-}

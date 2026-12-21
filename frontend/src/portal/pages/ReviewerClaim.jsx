@@ -1,3 +1,4 @@
+import {HistoryList} from "./Updates";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, History, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -20,11 +21,7 @@ export default function ReviewerClaim({ project, item, editable, busy, onSaved }
     </button>}
     {events.length > 0 && <details className="max-w-full">
       <summary className="cursor-pointer list-none p-2" aria-label="View change history" title="View changes"><History size={16}/></summary>
-      {events.map((h,i) => <div className="my-2 break-words rounded-xl bg-slate-50 p-3 text-xs" key={i}>
-        <strong>{h.actor} · {h.kind}</strong> · {new Date(h.at).toLocaleString()}
-        <p>{h.reason} {h.file}</p>
-        <p>Before · {JSON.stringify(h.before ?? null)}</p><p>After · {JSON.stringify(h.after ?? null)}</p>
-      </div>)}
+      <HistoryList items={events}/>
     </details>}
     {events.some(h => h.kind === "Reviewer update") && <span className="text-xs text-natural-green">Updated by reviewer</span>}
     {open && <Editor {...{project,item,original,onSaved}} close={() => setOpen(false)}/>}
@@ -55,7 +52,7 @@ function Editor({ project, item, original, onSaved, close }) {
       close();
       onSaved(item.id);
     } catch (err) {
-      setError(apiError(err.response?.data?.detail) || "Unable to save the update.");
+      setError(apiError(err) || "Unable to save the update.");
       setSaving(false);
     }
   }

@@ -1,3 +1,4 @@
+import {HistoryList} from "./Updates";
 import Worksheet from "./Worksheet";
 import React, {
   useCallback,
@@ -110,7 +111,7 @@ export default function AssessmentSection() {
       });
     } catch (error) {
       toast.error(
-        apiError(error.response?.data?.detail) ||
+        apiError(error) ||
           "Cannot open section"
       );
 
@@ -358,7 +359,7 @@ export default function AssessmentSection() {
       }
     } catch (error) {
       toast.error(
-        apiError(error.response?.data?.detail) ||
+        apiError(error) ||
           "Unable to save section"
       );
     } finally {
@@ -587,6 +588,7 @@ export default function AssessmentSection() {
                     <summary>
                       <span className="text-xs text-[#35624e]">{item.code}</span>
                       <span className="flex-1">{item.name}</span>
+                      {!editable&&(item.decision||item.mandatory||!!response.claimed_points)&&<span className="cw-pill" data-state={item.decision?.status||"pending"}>{item.decision?.status||"Pending review"}</span>}
                       <span className="text-xs">{item.mandatory ? (response.met ? "Met" : "Pending") : `${response.claimed_points || 0} / ${item.max_points} pts`}</span>
                     </summary>
                     <div className="px-4 pb-4">
@@ -597,18 +599,14 @@ export default function AssessmentSection() {
                       </div>
                       {item.decision && <div className="mb-3 rounded-lg bg-[#eff6f2] p-3 text-sm">
                         <strong>Reviewer · {item.decision.status}</strong>
-                        {!item.mandatory && <span> · {item.decision.recommended_points} pts recommended</span>}
+                        {item.decision.status==="Changes requested"&&<button className="cw-primary ml-2" onClick={()=>navigate("/portal/projects/"+id+"?credit="+encodeURIComponent(item.id))}>Update this item →</button>}
+                        {!item.mandatory && item.decision.recommended_points!=null && <span> · {item.decision.recommended_points} pts recommended</span>}
                         {item.decision.feedback && <p className="mt-1 break-words">{item.decision.feedback}</p>}
                       </div>}
                       {item.final && <p className="mb-2 font-medium text-sm">Internal decision · {describeScore(item.final)}</p>}
                       {item.history?.length > 0 && <details className="mb-3 rounded-lg bg-slate-50">
                         <summary className="list-none cursor-pointer" aria-label="View change history" title="View changes"><History size={16}/></summary>
-                        <ol className="px-4 pb-3 text-sm">{[...item.history].reverse().map((event,index) =>
-                          <li key={index} className="mb-2 break-words">
-                            <strong>{event.actor} · {event.kind}</strong> · {new Date(event.at).toLocaleString()}
-                            {event.reason && <p>{event.reason} {event.file}</p>}
-                            <p>{describeScore(event.before)} → {describeScore(event.after)}</p>
-                          </li>)}</ol>
+                        <HistoryList items={[...item.history].reverse()}/>
                       </details>}
                       {item.description && <p className="mb-3 text-sm">{item.description}</p>}
                       <Worksheet item={item} response={response} patch={patch} tenant={data.summary.occupancy_type==="tenant"} disabled={!editable||busy}/>

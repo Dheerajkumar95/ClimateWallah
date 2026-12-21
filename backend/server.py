@@ -19,7 +19,8 @@ from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.services.access import admin_view
-from database import db, create_indexes
+from app.services.api_errors import install as install_errors
+from database import db, create_indexes, workspace_indexes
 from app.services import storage
 from app.api.files import router as files_router
 from auth import (
@@ -34,6 +35,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="RES API")
+install_errors(app)
 api = APIRouter(prefix="/api")
 BACKEND_URL = os.environ.get("FRONTEND_URL", "")
 MAX_SIZE = int(os.environ.get("UPLOAD_MAX_SIZE_MB", "10")) * 1024 * 1024
@@ -977,6 +979,10 @@ from app.api.collaboration import router as room_router
 from app.api.portfolio_v1 import router as portfolio_router
 app.include_router(portfolio_router)
 app.include_router(room_router)
+from app.api.team import router as team_router, reminders
+from app.api.reviews import router as decision_router
+app.include_router(team_router)
+app.include_router(decision_router)
 app.include_router(access_router)
 app.include_router(energy_ai_router)
 app.include_router(energy_router)
@@ -1011,6 +1017,10 @@ async def subscription_notification_loop():
             raise
         except Exception as exc:
             logger.warning(f"subscription notification check: {exc}")
+        try:
+            await reminders()
+        except Exception:
+            logger.exception("Invitation reminder check failed")
         await asyncio.sleep(6 * 60 * 60)
 
 
@@ -1021,6 +1031,10 @@ async def startup():
         await create_indexes()
     except Exception as e:
         logger.warning(f"index creation: {e}")
+    try:
+        await workspace_indexes(db)
+    except Exception:
+        logger.exception("Workspace index creation failed")
     await run_seed()
     from app.services.certification_service import ensure_marketplace_seed
     from app.services.account_ids import ensure_public_ids

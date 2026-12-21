@@ -1,0 +1,102 @@
+// Production bundle, synthetic API responses, no accounts or outbound mail.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const root=path.resolve('build');
+const project={id:'p',name:'Green business centre',status:'under_review',project_type:'Commercial',occupancy_type:'owner'};
+const row={id:'water',code:'WC 1',name:'Water management',mandatory:false,max_points:4};
+const section={id:'wc',name:'Water Conservation',slug:'water',max_points:20,state:'complete',criteria:[row],review_keys:['water']};
+const score={claimed_total:3,total_max:100,band:'Pending',categories:{wc:3}};
+const decision={status:'Changes requested',feedback:'Attach updated plan'};
+const member={id:'m',name:'Ananya Kumar',email:'ananya.long.address@example.com',designation:'Architect',level:'viewer',status:'active',uid:'u',history:[]};
+const state={...project,role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
+async function run(){
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+  const failures=[];
+  try{
+    for(const [width,height] of [[360,800],[390,844],[768,1024],[1366,768],[1536,960],[1920,1080],[2560,1440]]){
+      const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
+      page.setDefaultTimeout(7000);
+      const errors=[];
+      page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
+      let role='client',submitted=false;
+      await page.route('**/*',async r=>{
+        const url=new URL(r.request().url()),p=url.pathname;
+        if(!['localhost','127.0.0.1'].includes(url.hostname))return r.abort();
+        if(p.startsWith('/api/')){
+          const data={
+            '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
+            '/api/admin/portal/certification-projects/assignment/options':[],
+            '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
+            '/api/energy/audits':[],
+            '/api/auth/me':{role,super_admin:role==='admin',id:'demo',name:'Ananya',active:true},
+            '/api/auth/csrf':{csrf_token:'fixture'},
+            '/api/workspace/notifications':{unread_count:0,items:[]},
+            '/api/team':{members:[member],incoming:[],projects:[project]},
+            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:[],decisions:state.decisions},
+            '/api/collaboration/p':state,
+            '/api/collaboration/p/activity':{items:[{actor:'Ananya',kind:'Correction',before:{claimed_points:2},after:{claimed_points:3},at:'2026-01-01T00:00:00Z'}]},
+            '/api/reviewer/projects/p':{...state,score,template:{categories:[section],total_max:100,thresholds:[]},decisions:{},assisted:true}
+          };
+          if(p==='/api/collaboration/p/correction/water')submitted=r.request().postDataJSON().reply==='Updated plan';
+          return r.fulfill({json:data[p]||{}});
+        }
+        let file=path.resolve(root,'.'+p);
+        if(!file.startsWith(root+path.sep))return r.abort();
+        try{await fs.access(file);}catch{file=path.join(root,'index.html');}
+        return r.fulfill({path:file});
+      });
+      async function check(name){
+        const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open]')].filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>[n.nodeName,n.clientWidth,n.scrollWidth]));
+        if(overflow.length){
+          const detail=await page.evaluate(()=>Array.from(document.querySelectorAll("body *")).filter(n=>n.getBoundingClientRect().right>innerWidth+2&&n.getBoundingClientRect().width>0).map(n=>[n.tagName,String(n.className).slice(0,40),n.getBoundingClientRect().right]).slice(-8));
+          console.error(name,width,JSON.stringify(overflow),JSON.stringify(detail));
+          failures.push([name,width,overflow]);
+        }
+        assert.deepEqual(errors,[]);
+      }
+      const open=async p=>page.goto('http://localhost:3000'+p);
+      await open('/portal/team');
+      await page.getByLabel('Manage Ananya Kumar').click();
+      await page.getByText('Project access',{exact:true}).waitFor();
+      await check('member');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Invite member'}).click();
+      await page.getByText('Send invitation').waitFor();
+      await check('invite');
+      await open('/portal/projects/p?credit=water');
+      await page.getByLabel('Reply',{exact:true}).fill('Updated plan');
+      await check('correction');
+      await Promise.all([page.waitForResponse(res=>res.url().endsWith('/correction/water')),page.getByText('Resubmit correction').click()]);
+      assert.equal(submitted,true);
+      await page.keyboard.press('Escape');
+      await page.getByLabel('Activity history').click();
+      await page.locator('.cw-event summary').click();
+      await page.locator('.cw-diff').waitFor();
+      await check('activity');
+      role='reviewer';
+      await open('/reviewer/projects/p');
+      await page.getByRole('button',{name:'Approve',exact:true}).click();
+      await page.getByText('Confirm approval').waitFor();
+      await check('review');
+      role='admin';
+      await open('/admin/certification/projects');
+      await page.getByLabel('Filter projects').fill('Green');
+      await page.getByTestId('cert-project-row-p').waitFor();
+      await check('admin assignments');
+      await open('/admin/certification/access');
+      await page.getByLabel('Manage certification').check();
+      assert.ok(await page.getByLabel('View certification').isChecked());
+      await check('admin permissions');
+      role='auditor';
+      await open('/auditor/energy');
+      await page.getByText('Your audits will appear here').waitFor();
+      await check('auditor');
+      console.log('Workspace checked',width,height);
+      await page.close();
+    }
+    assert.deepEqual(failures,[]);
+  }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
