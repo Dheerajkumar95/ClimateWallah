@@ -12,13 +12,13 @@ const decision={status:'Changes requested',feedback:'Attach updated plan'};
 const member={id:'m',name:'Ananya Kumar',email:'ananya.long.address@example.com',designation:'Architect',level:'viewer',status:'active',uid:'u',history:[]};
 const state={...project,role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
 async function run(){
-  const browser=await chromium.launch();
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
   try{
     for(const [width,height] of [[360,800],[390,844],[768,1024],[1366,768],[1536,960],[1920,1080],[2560,1440]]){
       const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
       page.setDefaultTimeout(7000);
       const errors=[];
-      page.on('pageerror',e=>errors.push(e.message));
+      page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
       let role='client',submitted=false;
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url()),p=url.pathname;

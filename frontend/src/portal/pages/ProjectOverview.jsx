@@ -42,7 +42,7 @@ export default function ProjectOverview() {
   const performSubmit = async () => {
     setSubmitting(true);
     try { const { data } = await api.post(`/client/projects/${id}/submit`); toast.success(`Submitted for review (v${data.version})`); load(); }
-    catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setSubmitting(false); }
+    catch (e) { toast.error(apiError(e)); } finally { setSubmitting(false); }
   };
 
   const prepareSubmit = async () => {

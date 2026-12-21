@@ -111,7 +111,7 @@ export default function AssessmentSection() {
       });
     } catch (error) {
       toast.error(
-        apiError(error.response?.data?.detail) ||
+        apiError(error) ||
           "Cannot open section"
       );
 
@@ -359,7 +359,7 @@ export default function AssessmentSection() {
       }
     } catch (error) {
       toast.error(
-        apiError(error.response?.data?.detail) ||
+        apiError(error) ||
           "Unable to save section"
       );
     } finally {

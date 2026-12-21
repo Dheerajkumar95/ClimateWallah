@@ -1,0 +1,106 @@
+"""CI-only regression checks with synthetic data and an isolated database."""
+import asyncio
+import os
+from statistics import median
+from time import perf_counter
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
+
+class Form(BaseModel):
+    points: int
+
+
+def test_error_contract():
+    from app.services.api_errors import install
+    app = FastAPI()
+    install(app)
+
+    @app.post("/data")
+    def data(body: Form):
+        if body.points == 1:
+            raise HTTPException(409, "Refresh first")
+        raise RuntimeError("private diagnostic")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        bad = client.post("/data", json={"points":"sensitive input"})
+        assert bad.status_code == 422 and "sensitive input" not in bad.text
+        assert bad.json()["detail"][0]["loc"] == ["body", "points"]
+        conflict = client.post("/data", json={"points":1})
+        assert conflict.status_code == 409 and conflict.json()["detail"] == "Refresh first"
+        error = client.post("/data", json={"points":2})
+        assert error.status_code == 500 and "private diagnostic" not in error.text
+        assert error.headers["x-request-id"] == error.json()["request_id"]
+        assert error.headers["cache-control"] == "no-store"
+
+
+def test_decision_limits():
+    from app.api.reviews import Decision, decide
+    row = {"mandatory":False}
+    claim = {"claimed_points":3}
+    for action, points, reason in [("partial",3,"Reason"),("partial",0,"Reason"),("reject",0," "),("request",0,"")]:
+        with pytest.raises(HTTPException) as error:
+            decide(row,claim,Decision(action=action,feedback=reason,points=points,version="1"))
+        assert error.value.status_code == 422
+    assert decide(row,claim,Decision(action="partial",feedback="One missing",points=2,version="1"))["recommended_points"] == 2
+
+
+@pytest.mark.skipif(os.getenv("RUN_CERT_FLOW") != "1",reason="Requires isolated MongoDB")
+def test_workspace_queries_and_access(monkeypatch):
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from app.api import collaboration, team
+    from database import workspace_indexes
+    assert os.environ["DB_NAME"]=="cw_ci_energy" and os.environ["MONGO_URL"]=="mongodb://127.0.0.1:27017"
+
+    async def check():
+        client=AsyncIOMotorClient(os.environ["MONGO_URL"])
+        db=client["cw_ci_"+uuid4().hex]
+        monkeypatch.setattr(collaboration,"db",db)
+        monkeypatch.setattr(team,"db",db)
+        try:
+            await workspace_indexes(db)
+            await workspace_indexes(db)
+            await db.team_members.insert_many([
+                {"id":str(i),"owner":str(i%100),"uid":"u"+str(i),"updated":i,
+                 "email":str(i)+"@example.com","status":"active","expires":"2030"}
+                for i in range(5000)])
+            for label,query,sort in [
+                ("directory",{"owner":"1","status":{"$ne":"removed"}},{"updated":-1}),
+                ("grant",{"owner":"1","uid":"u1","status":"active"},{}),
+                ("inbox",{"email":"1@example.com","status":"active","expires":{"$gt":"2026"}},{})]:
+                cmd={"find":"team_members","filter":query,"limit":1000}
+                if sort:
+                    cmd["sort"]=sort
+                plan=await db.command("explain",cmd,verbosity="executionStats")
+                stats=plan["executionStats"]
+                assert "COLLSCAN" not in str(plan["queryPlanner"]["winningPlan"])
+                assert stats["nReturned"] and stats["totalDocsExamined"]<=stats["nReturned"]+1
+                elapsed=[]
+                for _ in range(15):
+                    start=perf_counter()
+                    await db.command(cmd)
+                    elapsed.append((perf_counter()-start)*1000)
+                print(f"WORKSPACE {label} docs={stats['totalDocsExamined']} returned={stats['nReturned']} median_ms={median(elapsed):.2f}")
+            user={"role":"client","id":"u1","email":"1@example.com","email_verified":True,"name":"Editor"}
+            member={"id":"u1","team_id":"1","level":"editor","accepted":True}
+            await db.certification_projects.insert_one({"id":"p","name":"Project","status":"draft",
+                "client_id":"1","members":[member],"evidence":{"large":["omitted"]}})
+            assert len(await collaboration.shared(user))==1
+            doc,role=await collaboration.room("p",user,access_only=True)
+            assert role=="editor" and "evidence" not in doc
+            await db.team_members.update_one({"id":"1"},{"$set":{"status":"blocked"}})
+            assert not await collaboration.shared(user)
+            with pytest.raises(HTTPException):
+                await collaboration.room("p",user)
+            with pytest.raises(HTTPException):
+                await team.manage("2","block",user=user)
+            assert not collaboration.edit_allowed({"status":"draft"},"viewer")
+            assert not collaboration.edit_allowed({"status":"forwarded"},"editor")
+        finally:
+            await client.drop_database(db.name)
+            client.close()
+    asyncio.run(check())

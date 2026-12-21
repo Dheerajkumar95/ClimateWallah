@@ -63,13 +63,13 @@ export default function ReviewerProject() {
       await api.post(`/reviewer/projects/${id}/evidence/${fileId}/review`, { criterion_id: criterionId, status });
       toast.success(`Evidence ${status}`);
       await load();
-    } catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
+    } catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
 
   const saveRecs = async () => {
     setBusy(true);
     try { await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment }); toast.success("Recommendation saved"); await load(); }
-    catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
+    catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
   const publish=async(item,action,rec)=>{
     setBusy(true);
@@ -80,7 +80,7 @@ export default function ReviewerProject() {
       toast.success("Decision shared in the project");
       await load(item.id);
       return true;
-    }catch(e){toast.error(apiError(e.response?.data?.detail));return false;}
+    }catch(e){toast.error(apiError(e));return false;}
     finally{setBusy(false);}
   };
   const pending=(p?.template?.categories||[]).flatMap(s=>s.criteria).filter(i=>
@@ -89,7 +89,7 @@ export default function ReviewerProject() {
     setBusy(true);
     try { await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
       await api.post(`/reviewer/projects/${id}/forward`, { comment }); toast.success("Forwarded to admin for final decision"); await load(); }
-    catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
+    catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
 
   if (p === null) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-natural-green" /></div>;

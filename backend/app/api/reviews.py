@@ -101,24 +101,25 @@ class Correction(BaseModel):
 async def correct(pid:str,key:str,data:Correction,user=Depends(current_client_write)):
     p,role=await room(pid,user)
     old=p.get("decisions",{}).get(key,{})
-    if role not in ("owner","editor") or p["status"]!="under_review" or old.get("status")!="Changes requested":
+    row=rows(p).get(key)
+    if not row or role not in ("owner","editor") or p["status"]!="under_review" or old.get("status")!="Changes requested":
         raise HTTPException(403,"Only a requested correction is editable.")
     if data.version!=p.get("updated_at") or not data.reply.strip():
         raise HTTPException(409,"Check your reply and refresh the latest version.")
     try:
-        value=validate_claim(rows(p)[key],data.response,p.get("occupancy_type","owner"))
+        value=validate_claim(row,data.response,p.get("occupancy_type","owner"))
     except ValueError as e:
         raise HTTPException(422,str(e)) from e
     before=p.get("responses",{}).get(key,{})
-    if not rows(p)[key]["mandatory"] and not value.get("claimed_points"):
+    if not row["mandatory"] and not value.get("claimed_points"):
         raise HTTPException(422,"Enter a positive claim for resubmission.")
-    if rows(p)[key]["mandatory"]:
+    if row["mandatory"]:
         if not value.get("met"):
             raise HTTPException(422,"Confirm mandatory compliance before resubmitting.")
     update={**old,"status":"Resubmitted","reply":data.reply.strip(),"author":user["name"],"at":now_iso(),"previous":before}
     await modify(p,user,{"responses":{**p["responses"],key:value},"decisions":{**p["decisions"],key:update}},
         history(user,"Correction submitted",criterion=key,before=before,after=value,reason=data.reply.strip()))
-    await notify(p["reviewer_id"],pid,rows(p)[key]["name"]+" · Resubmitted","/reviewer/projects/"+pid+"?credit="+quote(key,safe=""),uuid4().hex)
+    await notify(p["reviewer_id"],pid,row["name"]+" · Resubmitted","/reviewer/projects/"+pid+"?credit="+quote(key,safe=""),uuid4().hex)
     return {"saved":True}
 
 
@@ -145,12 +146,14 @@ async def activity(pid:str,offset:int=Query(0,ge=0),user=Depends(read)):
 
 @router.get("/{pid}/project-files")
 async def project_files(pid:str,user=Depends(read)):
-    p,role=await room(pid,user)
-    result=[{**f,"group":"Project"} for f in p.get("media",[]) if role in ("owner","admin","reviewer")]
+    p,role=await room(pid,user,fields=("template_snapshot","project_type","occupancy_type","media","evidence"))
+    def public_file(f):
+        return {key:f[key] for key in ("filename","original_name","id") if key in f}
+    result=[{**public_file(f),"group":"Project"} for f in p.get("media",[]) if role in ("owner","admin","reviewer")]
     index=rows(p)
     for k,files in p.get("evidence",{}).items():
-        result.extend({**f,"group":"Evidence","title":index.get(k,{}).get("name")} for f in files)
-    async for m in db.room_messages.find({"project":pid,"filename":{"$ne":None}}).sort("created_at",-1):
+        result.extend({**public_file(f),"group":"Evidence","title":index.get(k,{}).get("name")} for f in files)
+    async for m in db.room_messages.find({"project":pid,"filename":{"$ne":None}},{"id":1,"filename":1}).sort("created_at",-1):
         if m.get("filename"):
             result.append({"group":"Chat","original_name":m["filename"],"id":m["id"]})
     return result

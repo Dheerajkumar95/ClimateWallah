@@ -52,7 +52,7 @@ function Editor({ project, item, original, onSaved, close }) {
       close();
       onSaved(item.id);
     } catch (err) {
-      setError(apiError(err.response?.data?.detail) || "Unable to save the update.");
+      setError(apiError(err) || "Unable to save the update.");
       setSaving(false);
     }
   }

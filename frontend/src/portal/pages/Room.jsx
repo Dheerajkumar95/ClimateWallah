@@ -11,7 +11,7 @@ import {toast} from "sonner";
 import {MessagesSquare,Paperclip,Send} from "lucide-react";
 import "./room.css";
 
-const failed=e=>toast.error(apiError(e.response?.data?.detail));
+const failed=e=>toast.error(apiError(e));
 export function Invitations(){
   const [items,set]=useState([]);
   const load=()=>api.get("/collaboration/shared").then(r=>set(r.data)).catch(failed);
@@ -109,7 +109,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     try{
       const r=await api.get(base,{params:{view}});
       if(token===sequence.current){set({...r.data,view});report("");}
-    }catch(e){if(token===sequence.current){report(apiError(e.response?.data?.detail));set(null);}}
+    }catch(e){if(token===sequence.current){report(apiError(e));set(null);}}
   },[base,view]);
   useEffect(()=>{if(open)refresh();return()=>{sequence.current+=1;};},[open,refresh]);
   const me=data?.me;

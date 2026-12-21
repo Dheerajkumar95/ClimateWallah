@@ -39,7 +39,7 @@ export function Updates({base,files}){
     wait(true);report("");
     api.get(base+(files?"/project-files":"/activity?offset="+offset)).then(({data})=>{
       if(active)set(old=>files?{items:data}:{items:[...old.items.slice(0,offset),...data.items],more:data.more});
-    }).catch(e=>{if(active)report(apiError(e.response?.data?.detail)||"Could not load updates.");}).finally(()=>{if(active)wait(false);});
+    }).catch(e=>{if(active)report(apiError(e)||"Could not load updates.");}).finally(()=>{if(active)wait(false);});
     return ()=>{active=false;};
   },[base,offset,files,attempt]);
   return <>

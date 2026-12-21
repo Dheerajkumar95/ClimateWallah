@@ -32,10 +32,11 @@ def access(project, user):
         return next((m["level"] for m in project.get("members", []) if m["id"] == user["id"] and m["accepted"] and not m.get("blocked")), None)
 
 
-async def room(pid, user, *, access_only=False):
+async def room(pid, user, *, access_only=False, fields=()):
     projection={"_id":0}
-    if access_only:
-        projection.update(updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
+    if access_only or fields:
+        projection.update({key:1 for key in fields})
+        projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if role in ("viewer","editor"):
@@ -59,9 +60,8 @@ def history(user, kind, **values):
 
 
 async def modify(p, user, fields, event):
-    change = {"$set":{**fields, "updated_at":now_iso()}, "$push":{"room_history":event}}
-    if "criterion" in event:
-        change["$push"]["score_history"] = event
+    bucket = "score_history" if "criterion" in event else "room_history"
+    change = {"$set":{**fields, "updated_at":now_iso()}, "$push":{bucket:event}}
     where={"id":p["id"],"status":p["status"],"updated_at":p.get("updated_at"),
            "reviewer_id":p.get("reviewer_id"),"members":p.get("members")}
     if event.get("kind") == "Reviewer update":
@@ -88,9 +88,14 @@ class Invite(BaseModel):
 @router.get("/shared")
 async def shared(user=Depends(current_client)):
     rows = await db.certification_projects.find({"members.id":user["id"],"status":{"$ne":"deleted"}},
-        {"_id":0,"id":1,"name":1,"members":1}).to_list(500)
+        {"_id":0,"id":1,"name":1,"members":{"$elemMatch":{"id":user["id"]}}}).to_list(500)
+    team_ids={m["team_id"] for p in rows for m in p["members"] if m.get("team_id")}
+    active=set()
+    if team_ids:
+        active=set(await db.team_members.distinct("id",{"id":{"$in":list(team_ids)},"uid":user["id"],"status":"active"}))
     return [{"id":p["id"],"name":p["name"],"accepted":m["accepted"],"level":m["level"]}
             for p in rows for m in p["members"] if m["id"] == user["id"] and not m.get("blocked")
+            and (not m.get("team_id") or m["team_id"] in active)
             and (m["accepted"] or m.get("expires","9")>now_iso())]
 
 
@@ -124,6 +129,9 @@ async def accept(pid:str,user=Depends(current_client_write)):
     m=next(m for m in p["members"] if m["id"]==user["id"])
     if m.get("blocked") or m.get("expires","9")<=now_iso() or not user.get("email_verified"):
         raise HTTPException(409,"Invitation unavailable or expired.")
+    if m.get("team_id") and not await db.team_members.find_one(
+            {"id":m["team_id"],"owner":p["client_id"],"uid":user["id"],"status":"active"},{"_id":1}):
+        raise HTTPException(409,"Team membership unavailable.")
     members = [{**m,"accepted":True} if m["id"]==user["id"] else m for m in p["members"]]
     await modify(p,user,{"members":members},history(user,"Invitation accepted"))
     await notify(p["client_id"],pid,user["name"]+" accepted the invitation","/portal/team",uuid4().hex)
@@ -277,7 +285,9 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
 @router.get("/{pid}")
 async def details(pid:str,user=Depends(read),view:Literal["summary","checklist","activity","full"]="full"):
     lite=view=="summary"
-    p,role=await room(pid,user,access_only=lite)
+    fields=("template_snapshot","occupancy_type","project_type","current_category_index",
+            "responses","evidence","decisions") if view=="checklist" else ()
+    p,role=await room(pid,user,access_only=lite,fields=fields)
     sections=project_view_template(p).get("categories",[]) if view in ("checklist","full") else []
     events=[h for h in p.get("room_history",[]) if "criterion" not in h and
             (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])

@@ -33,3 +33,15 @@ button.cw-primary,.cw-panel button.cw-primary,.cw-team button.cw-primary{backgro
 .cw-panel button:disabled,.cw-team button:disabled,button.cw-primary:disabled{opacity:.52;cursor:default}
 @media(prefers-reduced-motion:no-preference){.cw-panel[open]{animation:cw-enter .25s ease-out}@keyframes cw-enter{from{opacity:0;transform:translateX(30px)}}}
 @media(max-width:600px){.cw-panel .cw-body{padding:14px}.cw-tools button{flex:auto;min-height:44px}.cw-person{gap:8px}.cw-panel .cr-line{flex-wrap:wrap}.cw-panel input,.cw-panel select,.cw-panel textarea{font-size:16px}}
+.cw-panel .cw-stack,.cw-panel .grid,.cw-team .cw-person>div,.cw-stack label{min-width:0;overflow-wrap:anywhere}
+.cw-panel .cw-stack{grid-template-columns:minmax(0,1fr)}
+.cw-panel .cw-diff{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cw-panel :is(input[type=file],select,textarea){max-width:100%;min-width:0}
+.cw-panel :is(button,summary),.cw-team button{min-height:40px}
+@media(max-width:600px){
+  .cw-panel header{gap:6px;padding:10px 14px}
+  .cw-panel header h2{min-width:0;flex:1}
+  .cw-panel :is(button,summary),.cw-team button{min-height:44px}
+  .cw-panel .cw-person>div{flex-basis:60%}
+  .cw-panel .cw-room{margin:0}
+}

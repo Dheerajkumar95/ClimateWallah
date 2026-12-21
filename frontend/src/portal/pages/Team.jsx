@@ -5,7 +5,7 @@ import {api,apiError} from "@/lib/api";
 import {toast,Toaster} from "sonner";
 import "./team.css";
 
-const failure=e=>toast.error(apiError(e.response?.data?.detail)||"Could not save. Please retry.");
+const failure=e=>toast.error(apiError(e)||"Could not save. Please retry.");
 const date=s=>new Date(s).toLocaleString();
 const blank={name:"",designation:"",email:"",level:"viewer"};
 

@@ -19,7 +19,8 @@ from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.services.access import admin_view
-from database import db, create_indexes
+from app.services.api_errors import install as install_errors
+from database import db, create_indexes, workspace_indexes
 from app.services import storage
 from app.api.files import router as files_router
 from auth import (
@@ -34,6 +35,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="RES API")
+install_errors(app)
 api = APIRouter(prefix="/api")
 BACKEND_URL = os.environ.get("FRONTEND_URL", "")
 MAX_SIZE = int(os.environ.get("UPLOAD_MAX_SIZE_MB", "10")) * 1024 * 1024
@@ -1029,6 +1031,10 @@ async def startup():
         await create_indexes()
     except Exception as e:
         logger.warning(f"index creation: {e}")
+    try:
+        await workspace_indexes(db)
+    except Exception:
+        logger.exception("Workspace index creation failed")
     await run_seed()
     from app.services.certification_service import ensure_marketplace_seed
     from app.services.account_ids import ensure_public_ids
