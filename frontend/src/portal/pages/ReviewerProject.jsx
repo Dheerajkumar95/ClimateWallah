@@ -18,7 +18,6 @@ export default function ReviewerProject() {
   const { id } = useParams();
   const [p, setP] = useState(null);
   const [recs, setRecs] = useState({});
-  const [chatRequest, requestChat] = useState(0);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,15 +25,9 @@ export default function ReviewerProject() {
     const { data } = await api.get(`/reviewer/projects/${id}`);
     setP(data);
     const existing = data.reviewer_recommendations || {};
-    // seed from client responses if reviewer hasn't started
-    const edited = new Set((data.score_history || []).filter(h => h.kind === "Reviewer update").map(h => h.criterion));
-    const seed = {};
-    (data.template?.categories || []).forEach((c) => c.criteria.forEach((cr) => {
-      const r = existing[cr.id] || (edited.has(cr.id) ? {} : data.responses?.[cr.id]) || {};
-      seed[cr.id] = {feedback:r.feedback || "", ...(cr.mandatory ? {met: !!r.met} : {recommended_points:r.recommended_points ?? r.claimed_points ?? 0})};
-    }));
+    const seed = existing;
     if (changed) {
-      setRecs(old => ({...old, [changed]: seed[changed]}));
+      setRecs(old => ({...old, [changed]: seed[changed]||{}}));
       return;
     }
     setRecs(seed);
@@ -78,14 +71,20 @@ export default function ReviewerProject() {
     try { await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment }); toast.success("Recommendation saved"); await load(); }
     catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
-  const requestChanges = async () => {
-    if (!comment.trim() || comment.split("\n").some(line=>line.trimEnd().endsWith(" —"))) { toast.error("Add a comment describing the changes required."); return; }
+  const publish=async(item,action,rec)=>{
     setBusy(true);
-    try {
-      await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
-      await api.post(`/reviewer/projects/${id}/request-changes`, { comment }); toast.success("Changes requested — sent back to client"); await load(); }
-    catch (e) { toast.error(apiError(e.response?.data?.detail)); } finally { setBusy(false); }
+    try{
+      await api.post("/collaboration/"+id+"/decision/"+item.id,{
+        action,feedback:rec.feedback||"",points:action==="partial"?Number(rec.recommended_points):0,version:p.updated_at||""
+      });
+      toast.success("Decision shared in the project");
+      await load(item.id);
+      return true;
+    }catch(e){toast.error(apiError(e.response?.data?.detail));return false;}
+    finally{setBusy(false);}
   };
+  const pending=(p?.template?.categories||[]).flatMap(s=>s.criteria).filter(i=>
+    (i.mandatory||p.responses?.[i.id]?.claimed_points)&&!["Approved","Partial approval","Rejected"].includes(p.decisions?.[i.id]?.status));
   const forward = async () => {
     setBusy(true);
     try { await api.put(`/reviewer/projects/${id}/recommendations`, { recommendations: recs, reviewer_comment: comment });
@@ -102,13 +101,12 @@ export default function ReviewerProject() {
       <PageHeader title={p.name} subtitle={`${p.project_type} · ${p.occupancy_type}-occupied · ${p.client?.name || ""}`} action={
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={p.status} />
-          <button type="button" className="rounded-xl bg-white border px-4 py-2 text-sm" onClick={()=>requestChat(n=>n+1)}>Chat</button>
           <button type="button" className="studio-primary" onClick={()=>document.getElementById("review-summary")?.scrollIntoView({block:"start"})}>Review summary</button>
         </div>
       } />
-      <Room key={id} pid={id} chatRequest={chatRequest}/>
+      <Room key={id} pid={id} status={p.status}/>
       {editable && !p.assisted && <p className="my-3 rounded-xl bg-slate-50 p-3 text-sm">
-        To edit claims, ask the client to enable reviewer assistance in Project collaboration → Access. Refresh after permission is granted.
+        To edit claims, ask the client to enable reviewer assistance in Team &amp; access. Refresh after permission is granted.
       </p>}
 
 
@@ -130,11 +128,7 @@ export default function ReviewerProject() {
       <ReviewDesk key={"desk-"+id} p={p} editable={editable} busy={busy} recs={recs} setRec={setRec}
         reviewEvidence={reviewEvidence}
         onSaved={key=>{setBusy(true);load(key).catch(()=>{setP(false);toast.error("Saved. Refresh to reload the project.");}).finally(()=>setBusy(false));}}
-        onAsk={(item,feedback)=>{
-          const prefix=item.code+" · "+item.name+" — ";
-          setComment(prev=>prev.includes(prefix)?prev:[prev,prefix+(feedback||"")].filter(Boolean).join("\n"));
-          document.getElementById("review-note")?.focus();
-        }}/>
+        publish={publish}/>
       <div id="review-summary" style={{scrollMarginTop:90}} className="studio-summary">
         <div className="space-y-4">
           <h2>Review summary</h2>
@@ -152,7 +146,7 @@ export default function ReviewerProject() {
               <BandBadge band={p.score?.band} />
             </div>
             <div className="h-px bg-border my-3" />
-            <div className="text-xs text-charcoal/55 mb-1">Your recommendation</div>
+            <div className="text-xs text-charcoal/55 mb-1">Draft recommendation</div>
             <div className="flex items-end justify-between mb-2">
               <div className="text-3xl font-semibold text-deep-forest-green" data-testid="rec-total">{recScore.total}<span className="text-base text-charcoal/50">/{recScore.max}</span></div>
               <BandBadge band={recScore.band} />
@@ -162,9 +156,9 @@ export default function ReviewerProject() {
 
           {editable && (
             <Card className="space-y-2">
-              <button onClick={saveRecs} disabled={busy} data-testid="review-save-btn" className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-charcoal/80 hover:bg-warm-beige transition-colors">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save recommendation</button>
-              <button onClick={requestChanges} disabled={busy} data-testid="review-request-btn" className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 text-white px-4 py-2.5 text-sm font-medium hover:bg-amber-600 transition-colors"><MessageSquareWarning className="h-4 w-4" /> Request changes</button>
-              <button onClick={forward} disabled={busy} data-testid="review-forward-btn" className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><Send className="h-4 w-4" /> Forward to admin</button>
+              <button onClick={saveRecs} disabled={busy} data-testid="review-save-btn" className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-charcoal/80 hover:bg-warm-beige transition-colors">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save draft</button>
+              {!!pending.length&&<p className="text-sm mb-2">{pending.length} decisions remaining · {pending.slice(0,3).map(i=>i.code).join(", ")}</p>}
+              <button onClick={forward} disabled={busy||!!pending.length} data-testid="review-forward-btn" className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><Send className="h-4 w-4" /> Forward to admin</button>
             </Card>
           )}
         </div>

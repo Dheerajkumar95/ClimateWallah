@@ -1,7 +1,11 @@
 import Passport from "./Passport";
-import Readiness from "./Readiness";
+import {Directory,Panel} from "./Team";
+import {Updates} from "./Updates";
+import {ProjectTools} from "./ProjectTools";
+import Worksheet from "./Worksheet";
+import {History,Users,FolderOpen} from "lucide-react";
 import React,{useCallback,useEffect,useRef,useState} from "react";
-import {Link,useParams} from "react-router-dom";
+import {Link,useParams,useLocation} from "react-router-dom";
 import {api,API,apiError} from "@/lib/api";
 import {toast} from "sonner";
 import {MessagesSquare,Paperclip,Send} from "lucide-react";
@@ -15,7 +19,7 @@ export function Invitations(){
   return items.length?<section className="cw-room"><strong>Shared with me</strong>
     {items.map(item=><div className="cr-line" key={item.id}>{item.name} · {item.level}
       {item.accepted?<Link to={"/portal/shared/"+item.id}>Open workspace →</Link>:
-      <button onClick={()=>api.post("/collaboration/"+item.id+"/accept").then(load).catch(failed)}>Accept invitation</button>}
+      <><button onClick={()=>api.post("/collaboration/"+item.id+"/decline").then(load).catch(failed)}>Decline</button><button onClick={()=>api.post("/collaboration/"+item.id+"/accept").then(load).catch(failed)}>Accept invitation</button></>}
     </div>)}</section>:null;
 }
 export function Shared(){
@@ -23,26 +27,47 @@ export function Shared(){
   return <Room key={id} pid={id} expanded/>;
 }
 
-function Contribution({data,base,refresh}){
-  const [key,pick]=useState("");
-  const [value,change]=useState({});
-  const [pending,setPending]=useState(false);
-  const choices=data.sections.flatMap(s=>s.criteria);
-  const row=choices.find(r=>r.id===key);
+function Contribution({data,base,refresh,credit,onUpdate}){
+  const [selected,pick]=useState(credit);
+  const rows=data.sections.flatMap(s=>s.criteria);
+  const row=rows.find(r=>r.id===selected)||rows.find(r=>data.decisions[r.id]?.status==="Changes requested")||rows[0];
+  if(!row)return <p>No available sections.</p>;
   return <section>
-    <select aria-label="Requirement" value={key} onChange={e=>{pick(e.target.value);change(data.responses[e.target.value]||{});}}>
-      <option value="">Choose a requirement</option>
-      {choices.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+    <select aria-label="Requirement" className="w-full" value={row.id} onChange={e=>pick(e.target.value)}>
+      {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
+        <option key={c.id} value={c.id}>{c.code} · {c.name} {data.decisions[c.id]?.status}</option>)}</optgroup>)}
     </select>
-    {row&&<div className="grid gap-3 py-3">
-      {row.mandatory?<label><input type="checkbox" disabled={!data.editable} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
-        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!data.editable} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
-      <textarea placeholder="Evidence and notes" disabled={!data.editable} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
+    <Claim key={row.id} {...{row,base,data,refresh,onUpdate}}/>
+  </section>;
+}
+function Claim({row,base,data,refresh,onUpdate}){
+  const key=row.id,decision=data.decisions[key];
+  const [value,change]=useState(data.responses[key]||{});
+  const [reply,write]=useState("");
+  const [pending,setPending]=useState(false);
+  const correction=decision?.status==="Changes requested"&&data.status==="under_review"&&["owner","editor"].includes(data.role);
+  const editable=correction||data.editable;
+  async function save(){
+    setPending(true);
+    try{
+      if(correction)await api.post(base+"/correction/"+key,{response:value,reply,version:data.version});
+      else await api.put(base+"/contribute",{key,response:value});
+      toast.success(correction?"Correction sent to reviewer":"Contribution saved");
+      await refresh();onUpdate?.();
+    }catch(e){failed(e);}finally{setPending(false);}
+  }
+  return <div className="grid gap-3 py-3">
+      <h3>{row.code} · {row.name}</h3>
+      {decision&&<div className="rounded-xl bg-emerald-50 p-3"><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
+      <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending}/>
+      {row.mandatory?<label><input type="checkbox" disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
+        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!editable||pending} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
+      <textarea placeholder="Evidence and notes" disabled={!editable||pending} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
       {(data.evidence[key]||[]).map(f=><a key={f.id} href={API+"/uploads/evidence/"+base.split("/").pop()+"/"+f.filename} target="_blank" rel="noreferrer">{f.original_name} ↗</a>)}
-      {data.editable&&<form key={key} className="cr-line" onSubmit={async e=>{
+      {editable&&<form key={key} className="cr-line" onSubmit={async e=>{
         e.preventDefault();const form=e.currentTarget;
         setPending(true);
-        try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();toast.success("Evidence attached");}
+        try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();onUpdate?.();toast.success("Evidence attached");}
         catch(err){failed(err);}finally{setPending(false);}
       }}>
         <input type="hidden" name="key" value={key}/>
@@ -52,26 +77,30 @@ function Contribution({data,base,refresh}){
         <input type="file" name="file" required aria-label="Evidence" className="max-w-full"/>
         <button disabled={pending}>Upload evidence</button>
       </form>}
-      {data.editable&&<button onClick={()=>api.put(base+"/contribute",{key,response:value}).then(()=>{toast.success("Contribution saved"); refresh();}).catch(failed)}>Save contribution</button>}
-    </div>}
-  </section>;
+      {correction&&<textarea aria-label="Reply" placeholder="What did you change?" maxLength={1500} value={reply} onChange={e=>write(e.target.value)}/>}
+      {editable&&<button className="cw-primary" disabled={pending||(correction&&!reply.trim())} onClick={save}>{correction?"Resubmit correction":"Save contribution"}</button>}
+    </div>;
 }
 
-export default function Room({pid,expanded=false,chatRequest=0}){
+export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate,status}){
   const base="/collaboration/"+pid;
-  const [open,show]=useState(expanded);
+  const location=useLocation();
+  const credit=new URLSearchParams(location.search).get("credit");
+  const linked=!!credit&&(expanded||!!overview);
+  const [open,show]=useState(linked);
   const [data,set]=useState(null);
   const [messages,update]=useState([]);
   const [busy,lock]=useState(false);
   const [error,report]=useState("");
-  const [tab,select]=useState("Discussion");
+  const [tab,select]=useState(linked?"Assessment":"Discussion");
+  useEffect(()=>{if(linked){select("Assessment");show(true);}},[linked,location.key]);
   useEffect(()=>{
     if(chatRequest){select("Discussion");show(true);}
   },[chatRequest]);
   const [kind,choose]=useState("Message");
   const [file,name]=useState("");
   const list=useRef(null);
-  const view=tab==="Checklist"?"checklist":tab==="Activity"?"activity":"summary";
+  const view=tab==="Assessment"?"checklist":"summary";
   const sequence=useRef(0);
   const refresh=useCallback(async()=>{
     const token=++sequence.current;
@@ -162,32 +191,35 @@ export default function Room({pid,expanded=false,chatRequest=0}){
     try{await fn();if(form){form.reset();name("");}if(refreshDetails)await refresh();}
     catch(e){failed(e);}finally{lock(false);}
   }
-  const tabs=["Discussion",...(data?.role==="reviewer"?[]:["Checklist"]),"Readiness","Agenda","Activity"];
-  if(["owner","admin","reviewer"].includes(data?.role))tabs.push("Building passport");
-  if(data?.role==="owner")tabs.push("Access");
-  return <details className="cw-room" open={open} onToggle={e=>{if(e.target===e.currentTarget)show(e.currentTarget.open);}}>
-    <summary><MessagesSquare size={19}/> {expanded&&data?data.name:"Project collaboration"} <span>⌄</span></summary>
-    {error&&<p role="alert">{error}</p>}
-    {open&&data&&<>
-      <div className="cr-line">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</div>
-      {tab==="Access"&&<>
+  function enter(t){select(t);show(true);}
+  const count=Object.values(overview?.decisions||{}).filter(d=>d.status==="Changes requested").length;
+  return <>
+    {expanded&&<h2 className="text-xl font-semibold">{data?.name||"Shared project"}</h2>}
+    <div className="cw-tools">
+      {expanded&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
+      {count>0&&<button className="cw-primary" onClick={()=>enter("Assessment")}>{count} changes requested →</button>}
+      <button onClick={()=>enter("Discussion")}><MessagesSquare size={16}/>Project chat</button>
+      <button onClick={()=>enter("Project files")}><FolderOpen size={16}/>Project files</button>
+      {overview&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
+      {!expanded&&["forwarded","certified","rejected"].includes(status||overview?.project.status)&&<button onClick={()=>enter("Certification record")}>Certification record</button>}
+      <button aria-label="Activity history" title="Activity history" onClick={()=>enter("Activity")}><History size={17}/></button>
+    </div>
+    {open&&<Panel close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
+    {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
+    {!error&&(!data||view!==data.view)&&<p role="status">Loading…</p>}
+    {data&&view===data.view&&<div className="cw-room">
+      {tab==="Team & access"&&data.role==="owner"&&<>
         <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow my assigned reviewer to edit responses, add claims and attach evidence during review</label>
-        <form className="cr-line" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;run(()=>api.post(base+"/invite",Object.fromEntries(new FormData(f))),f);}}>
-          <input name="email" type="email" required placeholder="Verified client email"/>
-          <select name="level"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
-          <button disabled={busy||data.locked}>Invite</button>
-        </form>
-        {data.members.map(m=><div key={m.id} className="cr-line">{m.name} · {m.level} · {m.accepted?"Active":"Invited"}
+        <Directory pid={pid} refresh={refresh}/>
+        {data.members.filter(m=>!m.team_id).map(m=><div key={m.id} className="cr-line">{m.name} · {m.level}
           <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
       </>}
-      {tab==="Building passport"&&<Passport base={base}/>}
-      {view!==data.view&&<p role="status">Updating…</p>}
-      {tab==="Agenda"&&<Agenda base={base} data={data}/>}
-      {tab==="Checklist"&&data.view===view&&<Contribution data={data} base={base} refresh={refresh}/>}
-      {tab==="Readiness"&&<Readiness base={base} data={data} refresh={refresh}/> }
-      {tab==="Activity"&&data.view===view&&<ol>{[...data.history].reverse().map((h,i)=><li key={i}>{h.actor} · {h.kind} {h.criterion||h.member?.name} · {new Date(h.at).toLocaleString()}
-        {h.reason&&<p>{h.reason} {h.file}</p>}
-        {(h.before||h.after)&&<details><summary>View changes</summary><pre className="whitespace-pre-wrap">Before {JSON.stringify(h.before??null,null,2)}<br/>After {JSON.stringify(h.after??null,null,2)}</pre></details>}</li>)}</ol>}
+      {tab==="Certification record"&&<Passport base={base}/>}
+      {tab==="Assessment"&&<Contribution key={location.key} {...{data,base,refresh,credit,onUpdate}}/>}
+      {tab==="Activity"&&<Updates base={base}/>}
+      {tab==="Project files"&&<>{overview&&<ProjectTools data={overview}/>}<Updates files base={base}/></>}
+      {["Discussion","Meetings"].includes(tab)&&<div className="cr-line">{["Discussion","Meetings"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</div>}
+      {tab==="Meetings"&&<Agenda base={base} data={data}/>}
       {tab==="Discussion"&&<>
         {offline&&<p role="status">Connection interrupted. Retrying…</p>}
         {more&&<button disabled={older} onClick={loadEarlier}>Earlier messages</button>}
@@ -224,8 +256,9 @@ export default function Room({pid,expanded=false,chatRequest=0}){
           <button disabled={busy}><Send size={16} className="inline"/> Send</button></div>
         </form>}
       </>}
-    </>}
-  </details>;
+    </div>}
+    </Panel>}
+  </>;
 }
 
 

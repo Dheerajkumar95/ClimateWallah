@@ -77,6 +77,7 @@ const Leads = React.lazy(() => import("@/admin/pages/Leads"));
 const Bookings = React.lazy(() => import("@/admin/pages/Bookings"));
 const ForgotPassword = React.lazy(() => import("@/portal/pages/ForgotPassword"));
 const Register = React.lazy(() => import("@/portal/pages/Register"));
+const Team = React.lazy(() => import("@/portal/pages/Team"));
 const MyProjects = React.lazy(() => import("@/portal/pages/MyProjects"));
 const CreateProject = React.lazy(() => import("@/portal/pages/CreateProject"));
 const ProjectOverview = React.lazy(() => import("@/portal/pages/ProjectOverview"));
@@ -218,6 +219,7 @@ function App() {
               <Route path="/portal/login" element={<PortalLogin />} />
               <Route path="/portal/forgot-password" element={<ForgotPassword />} />
               <Route path="/portal/register" element={<Register />} />
+              <Route path="/portal/join" element={<Team join />} />
               <Route path="/portal/reviewer-register" element={<ReviewerRegister />} />
               <Route path="/portal/auditor-register" element={<AuditorApply />} />
               <Route path="/energy/verify/:rid" element={<VerifyEnergyReview />} />
@@ -237,6 +239,7 @@ function App() {
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="energy" element={<EnergyWorkspace role="client" />} />
                 <Route path="projects" element={<MyProjects />} />
+                <Route path="team" element={<Team />} />
                 <Route path="shared/:id" element={<Shared />} />
                 <Route path="projects/new" element={<CertificationTypeSelection />} />
                 <Route path="projects/new/:certificationCode" element={<CreateProject />} />

@@ -1,6 +1,6 @@
 import AwardPanel from "./AwardPanel";
 import Room from "@/portal/pages/Room";
-import { DeleteDraft, ProjectTools } from "./ProjectTools";
+import { DeleteDraft } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { MapPin, Droplets, Zap, Layers, Wind, Leaf, Loader2, Lock, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
@@ -99,10 +99,8 @@ export default function ProjectOverview() {
         <div className="studio-progress"><div>{d.evidence_stage || "Assessment"} · {doneCount} of {sections.length} sections complete</div>
           <ProgressBar value={doneCount} max={sections.length || 1}/></div>
       </section>}
-      <Room key={id} pid={id}/>
+      <Room key={id} pid={id} overview={d} onUpdate={load}/>
       {project.status==="certified" && project.certification_type==="IGBC" && <AwardPanel pid={id}/>}
-      <details className="studio-tools"><summary>Project media & contacts</summary><ProjectTools key={project.id} data={d} /></details>
-      {!!d.missing_evidence?.length && <details className="cw-room"><summary>{d.evidence_stage} · {d.missing_evidence.length} evidence gaps</summary><ul>{d.missing_evidence.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
 
       {d.complimentary && <p className="mb-4 text-sm">Complimentary review · No submission fee</p>}
       {d.review_payment?.status === "paid" && (
@@ -164,18 +162,23 @@ export default function ProjectOverview() {
                 {sections.map((s,i)=>{
                   const Icon=sectionIcons[i] || CircleDot;
                   const locked=s.state==="locked";
+                  const states=(s.review_keys||[]).map(k=>d.decisions?.[k]?.status||"Pending");
+                  const summary=Object.entries(states.reduce((acc,k)=>({...acc,[k]:(acc[k]||0)+1}),{})).map(([k,n])=>n+" "+k).join(" · ");
                   const pts=score.categories?.[s.id] || 0;
                   return <button key={s.id} disabled={locked} onClick={()=>gotoSection(s.slug)}
                     data-testid={`overview-section-${s.slug}`} aria-current={s.state==="current"?"step":undefined}>
                     <span className="studio-flex"><i><Icon size={19}/></i><strong>{pts}<small> / {s.max_points}</small></strong></span>
                     <b>{s.name}</b>
+                    {!editable&&summary&&<small>{summary}</small>}
                     <span className="studio-flex"><small>{locked?"Locked":s.state==="complete"?"Completed":s.required_remaining+" mandatory remaining"}</small>
                       {locked?<Lock size={14}/>:<ArrowRight size={16}/>}</span>
                     <ProgressBar value={pts} max={s.max_points}/>
                   </button>;
                 })}
               </div>
-              {editable && !!d.missing_evidence?.length && <p className="studio-warning">Submission needs {d.missing_evidence.length} evidence item(s). Open evidence gaps above to check the list.</p>}
+              {editable&&<details className="cw-room"><summary>Submission readiness · {allComplete&&!d.missing_evidence?.length?"Ready":(sections.length-doneCount)+" sections remaining · "+(d.missing_evidence?.length||0)+" evidence gaps"} <span>⌄</span></summary>
+                {sections.filter(s=>s.state!=="complete").map(s=><p key={s.id}>{s.name} · {s.required_remaining} mandatory remaining</p>)}
+                <ul>{d.missing_evidence?.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
               {editable && (
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button onClick={() => gotoSection(currentSection.slug)} data-testid="overview-continue-btn"
