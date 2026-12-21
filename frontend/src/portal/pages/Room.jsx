@@ -56,7 +56,7 @@ function Claim({row,base,data,refresh,onUpdate}){
       await refresh();onUpdate?.();
     }catch(e){failed(e);}finally{setPending(false);}
   }
-  return <div className="grid gap-3 py-3">
+  return <div className="cw-claim grid gap-3 py-3">
       <h3>{row.code} · {row.name}</h3>
       {decision&&<div className="rounded-xl bg-emerald-50 p-3"><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
       <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending}/>

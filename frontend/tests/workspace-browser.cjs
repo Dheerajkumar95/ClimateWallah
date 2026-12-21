@@ -13,6 +13,7 @@ const member={id:'m',name:'Ananya Kumar',email:'ananya.long.address@example.com'
 const state={...project,role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+  const failures=[];
   try{
     for(const [width,height] of [[360,800],[390,844],[768,1024],[1366,768],[1536,960],[1920,1080],[2560,1440]]){
       const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
@@ -25,7 +26,11 @@ async function run(){
         if(!['localhost','127.0.0.1'].includes(url.hostname))return r.abort();
         if(p.startsWith('/api/')){
           const data={
-            '/api/auth/me':{role,id:'demo',name:'Ananya',active:true},
+            '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
+            '/api/admin/portal/certification-projects/assignment/options':[],
+            '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
+            '/api/energy/audits':[],
+            '/api/auth/me':{role,super_admin:role==='admin',id:'demo',name:'Ananya',active:true},
             '/api/auth/csrf':{csrf_token:'fixture'},
             '/api/workspace/notifications':{unread_count:0,items:[]},
             '/api/team':{members:[member],incoming:[],projects:[project]},
@@ -44,7 +49,11 @@ async function run(){
       });
       async function check(name){
         const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open]')].filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>[n.nodeName,n.clientWidth,n.scrollWidth]));
-        assert.deepEqual(overflow,[],name+' '+width+' '+JSON.stringify(overflow));
+        if(overflow.length){
+          const detail=await page.evaluate(()=>Array.from(document.querySelectorAll("body *")).filter(n=>n.getBoundingClientRect().right>innerWidth+2&&n.getBoundingClientRect().width>0).map(n=>[n.tagName,String(n.className).slice(0,40),n.getBoundingClientRect().right]).slice(-8));
+          console.error(name,width,JSON.stringify(overflow),JSON.stringify(detail));
+          failures.push([name,width,overflow]);
+        }
         assert.deepEqual(errors,[]);
       }
       const open=async p=>page.goto('http://localhost:3000'+p);
@@ -71,9 +80,23 @@ async function run(){
       await page.getByRole('button',{name:'Approve',exact:true}).click();
       await page.getByText('Confirm approval').waitFor();
       await check('review');
-      console.log('Workspace passed',width,height);
+      role='admin';
+      await open('/admin/certification/projects');
+      await page.getByLabel('Filter projects').fill('Green');
+      await page.getByTestId('cert-project-row-p').waitFor();
+      await check('admin assignments');
+      await open('/admin/certification/access');
+      await page.getByLabel('Manage certification').check();
+      assert.ok(await page.getByLabel('View certification').isChecked());
+      await check('admin permissions');
+      role='auditor';
+      await open('/auditor/energy');
+      await page.getByText('Your audits will appear here').waitFor();
+      await check('auditor');
+      console.log('Workspace checked',width,height);
       await page.close();
     }
+    assert.deepEqual(failures,[]);
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

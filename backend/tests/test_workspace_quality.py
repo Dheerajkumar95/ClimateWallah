@@ -104,3 +104,26 @@ def test_workspace_queries_and_access(monkeypatch):
             await client.drop_database(db.name)
             client.close()
     asyncio.run(check())
+
+
+def test_delegated_permission_matrix():
+    from types import SimpleNamespace
+    from app.services.access import enforce
+
+    def authorize(path, method, permissions, blocked=()):
+        req = SimpleNamespace(method=method, url=SimpleNamespace(path=path))
+        enforce(req, {"delegated":True, "permissions":permissions, "blocked_actions":blocked})
+
+    authorize("/api/collaboration/p/activity", "GET", {"certification":"view"})
+    authorize("/api/energy/audits", "GET", {"energy":"view"})
+    for path, method, rights, blocked in [
+        ("/api/collaboration/p/messages", "POST", {"certification":"view"}, []),
+        ("/api/uploads/evidence/p/document", "GET", {"energy":"manage"}, []),
+        ("/api/admin/portal/payment-settings", "PUT", {"billing":"manage"}, ["gateway"]),
+        ("/api/energy/audits/p/assign", "POST", {"energy":"manage"}, ["assign_audits"]),
+        ("/api/admin/portal/projects/p/finalize", "POST", {"certification":"manage"}, ["finalize"]),
+        ("/api/access/admins", "POST", {"people":"manage"}, []),
+    ]:
+        with pytest.raises(HTTPException) as denied:
+            authorize(path, method, rights, blocked)
+        assert denied.value.status_code == 403

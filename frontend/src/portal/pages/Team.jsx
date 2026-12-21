@@ -12,7 +12,7 @@ const blank={name:"",designation:"",email:"",level:"viewer"};
 export function Panel({title,close,children}){
   const ref=useRef(null);
   useEffect(()=>{const n=ref.current;n.showModal();return ()=>n.close();},[]);
-  return <dialog ref={ref} aria-label={title} className="cw-panel" onCancel={close}>
+  return <dialog ref={ref} aria-label={title} className="cw-project-panel" onCancel={close}>
     <Toaster position="top-center" richColors closeButton duration={5200}/>
     <header><h2>{title}</h2><button aria-label="Close" onClick={close}><X size={19}/></button></header>
     <div className="cw-body">{children}</div>
