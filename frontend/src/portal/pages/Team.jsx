@@ -2,7 +2,7 @@ import React,{useState,useEffect,useRef} from "react";
 import {Link} from "react-router-dom";
 import {Users,UserPlus,X,History} from "lucide-react";
 import {api,apiError} from "@/lib/api";
-import {toast} from "sonner";
+import {toast,Toaster} from "sonner";
 import "./team.css";
 
 const failure=e=>toast.error(apiError(e.response?.data?.detail)||"Could not save. Please retry.");
@@ -13,6 +13,7 @@ export function Panel({title,close,children}){
   const ref=useRef(null);
   useEffect(()=>{const n=ref.current;n.showModal();return ()=>n.close();},[]);
   return <dialog ref={ref} aria-label={title} className="cw-panel" onCancel={close}>
+    <Toaster position="top-center" richColors closeButton duration={5200}/>
     <header><h2>{title}</h2><button aria-label="Close" onClick={close}><X size={19}/></button></header>
     <div className="cw-body">{children}</div>
   </dialog>;

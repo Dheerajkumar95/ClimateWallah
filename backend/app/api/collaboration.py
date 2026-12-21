@@ -157,7 +157,12 @@ async def revoke(pid:str,uid:str,user=Depends(current_client_write)):
     p,role = await room(pid,user)
     if role != "owner":
         raise HTTPException(403,"Owner only.")
-    await modify(p,user,{"members":[m for m in p.get("members",[]) if m["id"]!=uid]},history(user,"Revoked",member_id=uid))
+    member=next((m for m in p.get("members",[]) if m["id"]==uid),None)
+    if not member:
+        raise HTTPException(404,"Member unavailable.")
+    await modify(p,user,{"members":[m for m in p["members"] if m["id"]!=uid]},
+                 history(user,"Revoked · "+member["name"],member_id=uid,before={"role":member["level"]}))
+    await notify(uid,pid,"Access revoked · "+p["name"],"/portal/projects",uuid4().hex)
     return {"removed":True}
 
 
@@ -315,7 +320,7 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
             targets[member["id"]]=f"/portal/shared/{pid}"
     for uid,href in targets.items():
         if uid!=user["id"]:
-            await notify(uid,pid,f"{kind} · {p['name']}",href,mid)
+            await notify(uid,pid,f"{kind} · {p['name']}",href+"?chat=1",mid)
     return {"id":mid}
 
 

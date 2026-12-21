@@ -82,7 +82,7 @@ async def publish_decision(pid:str,key:str,data:Decision,user=Depends(current_re
     fields={"status":"under_review","decisions":{**p.get("decisions",{}),key:d},"reviewer_recommendations":rec}
     await modify(p,user,fields,history(user,d["status"],criterion=key,before=previous,after=d))
     url="?credit="+quote(key,safe="")
-    title=row["name"]+" · "+d["status"]
+    title=p["name"]+" · "+row["code"]+" · "+d["status"]
     await notify(p["client_id"],pid,title,"/portal/projects/"+pid+url,uuid4().hex)
     if data.action=="request":
         for m in p.get("members",[]):
@@ -112,6 +112,9 @@ async def correct(pid:str,key:str,data:Correction,user=Depends(current_client_wr
     before=p.get("responses",{}).get(key,{})
     if not rows(p)[key]["mandatory"] and not value.get("claimed_points"):
         raise HTTPException(422,"Enter a positive claim for resubmission.")
+    if rows(p)[key]["mandatory"]:
+        if not value.get("met"):
+            raise HTTPException(422,"Confirm mandatory compliance before resubmitting.")
     update={**old,"status":"Resubmitted","reply":data.reply.strip(),"author":user["name"],"at":now_iso(),"previous":before}
     await modify(p,user,{"responses":{**p["responses"],key:value},"decisions":{**p["decisions"],key:update}},
         history(user,"Correction submitted",criterion=key,before=before,after=value,reason=data.reply.strip()))
@@ -133,8 +136,8 @@ async def activity(pid:str,offset:int=Query(0,ge=0),user=Depends(read)):
         {"$replaceRoot":{"newRoot":"$events"}}]
     events=await db.certification_projects.aggregate(pipeline).to_list(11)
     if events:
-        proj,_=await room(pid,user)
-        index=rows(proj)
+        proj=await db.certification_projects.find_one({"id":pid},{"template_snapshot":1,"project_type":1,"occupancy_type":1})
+        index=rows(proj) if proj else {}
         for h in events:
             h["title"]=index.get(h.get("criterion"),{}).get("name","")
     return {"items":events[:10],"more":len(events)>10}

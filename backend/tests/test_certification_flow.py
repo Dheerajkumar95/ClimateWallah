@@ -280,3 +280,72 @@ def test_renewal_retries(monkeypatch):
             await database.users.delete_one({"id":uid})
             mongo.close()
     asyncio.run(run())
+
+
+def test_verification_and_invitation_email(monkeypatch):
+    import email_service
+    from app.api import team
+    mail = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "send_email", mail)
+    monkeypatch.setattr(team, "send_email", mail)
+    monkeypatch.setenv("FRONTEND_URL", "https://example.com/")
+    asyncio.run(email_service.send_otp_email("member@example.com", "A <B>", "012345"))
+    subject, plain, html = mail.call_args.args[1:]
+    assert "012345" not in subject and "012345" in plain and "012345" in html
+    assert "A &lt;B&gt;" in html and "5 minutes" in html
+    assert "ClimateWallah" in email_service.branded_email(html)
+    assert asyncio.run(team.invitation({"name":"A&B"}, "member@example.com", team.deadline())) == "sent"
+    assert "A&amp;B" in mail.call_args.args[3] and "https://example.com/portal/join" in mail.call_args.args[3]
+
+
+@pytest.mark.skipif(os.getenv("RUN_CERT_FLOW") != "1", reason="Requires isolated MongoDB")
+def test_directory_and_project_access(monkeypatch):
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from app.api import team, collaboration
+    assert os.getenv("DB_NAME")=="cw_ci_energy" and os.environ["MONGO_URL"]=="mongodb://127.0.0.1:27017"
+
+    async def exercise():
+        mongo=AsyncIOMotorClient(os.environ["MONGO_URL"],io_loop=asyncio.get_running_loop())
+        database=mongo[os.environ["DB_NAME"]]
+        for module in (team,collaboration):
+            monkeypatch.setattr(module,"db",database)
+        monkeypatch.setattr(team,"invitation",AsyncMock(return_value="sent"))
+        def person(name):
+            uid=uuid4().hex
+            return dict(name=name,email=uid+"@example.com",id=uid,role="client",active=True,email_verified=True)
+        owner,member=person("Owner"),person("Member")
+        pid=uuid4().hex
+        try:
+            await database.users.insert_one(dict(member))
+            await database.certification_projects.insert_one(dict(id=pid,name="Test",status="draft",client_id=owner["id"]))
+            await team.create(team.Person(name="Member",designation="Architect",email=member["email"],level="viewer"),owner)
+            mid=(await team.directory(member))["incoming"][0]["id"]
+            await database.team_members.update_one({"id":mid},{"$set":{"expires":"2020-01-01T00:00:00+00:00"}})
+            with pytest.raises(HTTPException):
+                await team.manage(mid,"accept",user=member)
+            await team.manage(mid,"resend",user=owner)
+            fresh=(await team.directory(member))["incoming"][0]["id"]
+            assert fresh!=mid
+            await team.manage(fresh,"accept",user=member)
+            await collaboration.invite(pid,collaboration.Invite(level="editor",email=member["email"]),owner)
+            with pytest.raises(HTTPException):
+                await collaboration.room(pid,member)
+            await collaboration.accept(pid,member)
+            assert (await collaboration.room(pid,member))[1]=="editor"
+            await collaboration.permission(pid,member["id"],"viewer",owner)
+            assert (await collaboration.room(pid,member))[1]=="viewer"
+            await team.manage(fresh,"block",user=owner)
+            with pytest.raises(HTTPException):
+                await collaboration.room(pid,member)
+            await team.manage(fresh,"unblock",user=owner)
+            assert (await collaboration.room(pid,member))[1]=="viewer"
+            await team.manage(fresh,"remove",user=owner)
+            with pytest.raises(HTTPException):
+                await collaboration.room(pid,member)
+        finally:
+            await database.users.delete_one({"id":member["id"]})
+            await database.team_members.delete_many({"owner":owner["id"]})
+            await database.notifications.delete_many({"user_id":{"$in":[owner["id"],member["id"]]}})
+            await database.certification_projects.delete_one({"id":pid})
+            mongo.close()
+    asyncio.run(exercise())

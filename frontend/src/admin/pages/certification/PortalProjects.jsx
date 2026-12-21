@@ -181,7 +181,7 @@ function ProjectDetailModal({ projectId, onClose }) {
             </div>
           </div>
 
-          <Room key={projectId} pid={projectId}/>
+          <Room key={projectId} pid={projectId} status={detail.status}/>
           {detail.status==="certified" && detail.certification_type==="IGBC" && <AwardPanel admin pid={projectId}/>}
           {!!detail.timeline?.length && (
             <div>

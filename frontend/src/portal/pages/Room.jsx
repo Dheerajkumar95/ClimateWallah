@@ -86,6 +86,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   const base="/collaboration/"+pid;
   const location=useLocation();
   const credit=new URLSearchParams(location.search).get("credit");
+  const chat=new URLSearchParams(location.search).has("chat");
   const linked=!!credit&&(expanded||!!overview);
   const [open,show]=useState(linked);
   const [data,set]=useState(null);
@@ -93,6 +94,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   const [busy,lock]=useState(false);
   const [error,report]=useState("");
   const [tab,select]=useState(linked?"Assessment":"Discussion");
+  useEffect(()=>{if(chat){select("Discussion");show(true);}},[chat,location.key]);
   useEffect(()=>{if(linked){select("Assessment");show(true);}},[linked,location.key]);
   useEffect(()=>{
     if(chatRequest){select("Discussion");show(true);}

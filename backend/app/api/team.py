@@ -90,7 +90,7 @@ async def create(data:Person,user=Depends(current_client_write)):
     target=await db.users.find_one({"email":email})
     if target:
         require_same_demo_scope(user,target)
-        if target.get("role")!="client" or not target.get("active"):
+        if target.get("role")!="client" or not target.get("active") or not target.get("email_verified"):
             raise HTTPException(422,"Use an active client account or a new email.")
     elif is_demo_principal(user):
         raise HTTPException(422,"Select a verified member of the same demonstration batch.")
@@ -139,12 +139,16 @@ async def manage(mid:str,action:str,data:Person|None=None,user=Depends(current_c
     if not result.modified_count:
         raise HTTPException(409,"Team changed. Refresh and retry.")
     uid=m.get("uid")
+    if not uid and action in ("resend","block","remove"):
+        target=await db.users.find_one({"email":m["email"],"role":"client"},{"id":1})
+        uid=target.get("id") if target else None
     if action in ("block","unblock","remove") and uid:
         change={"$pull":{"members":{"id":uid}}} if action=="remove" else {"$set":{"members.$.blocked":action=="block"}}
         change["$push"]={"room_history":event(user,action_label+" · "+m["name"])}
+        change.setdefault("$set",{})["updated_at"]=now_iso()
         await db.certification_projects.update_many({"client_id":user["id"],"members.id":uid},change)
     if action=="remove":
-        await db.team_members.update_one({"id":mid},{"$unset":{"email":"","name":""}})
+        await db.team_events.insert_one({"owner":m["owner"],"member":mid,"history":m["history"]+[event(user,"Removed")]})
         await db.team_members.delete_one({"id":mid,"status":"removed"})
     if action=="resend":
         delivery=await invitation(user,m["email"],patch["expires"])
