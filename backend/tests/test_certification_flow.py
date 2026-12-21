@@ -103,7 +103,27 @@ def test_credit_review_flow(monkeypatch):
             patch = api.ResponsesInput(responses={credit: {"claimed_points": 1, "notes": "Revised"}})
             await api.save_assessment_section(project_id, slug, patch, client)
             await api.submit_client_project(project_id, client)
+            from app.api import reviews
+            monkeypatch.setattr(reviews,"db",api.db)
+            async def version():
+                return (await projects.find_one({"id":project_id}))["updated_at"]
+
+            with pytest.raises(HTTPException):
+                await api.reviewer_forward(project_id, api.CommentInput(), reviewer)
+            request=reviews.Decision(version=await version(),action="request",feedback="Confirm revisions")
+            await reviews.publish_decision(project_id,credit,request,reviewer)
+            with pytest.raises(HTTPException):
+                await reviews.publish_decision(project_id,credit,request,reviewer)
+            correction=reviews.Correction(version=await version(),reply="Updated",response={"claimed_points":1,"notes":"Updated"})
+            with pytest.raises(HTTPException):
+                await reviews.correct(project_id,credit,correction,reviewer)
+            await reviews.correct(project_id,credit,correction,client)
+            for key in [*prerequisites,credit]:
+                await reviews.publish_decision(project_id,key,reviews.Decision(version=await version(),action="approve"),reviewer)
+            first_page=await reviews.activity(project_id,0,client)
+            assert len(first_page["items"])==10 and first_page["more"]
             await api.reviewer_forward(project_id, api.CommentInput(), reviewer)
+            api._portal_email.assert_not_awaited()
             with pytest.raises(HTTPException) as locked:
                 await api.reviewer_save_recommendations(project_id, recs, reviewer)
             assert locked.value.status_code == 409
@@ -117,7 +137,7 @@ def test_credit_review_flow(monkeypatch):
             assert doc["status"] == "forwarded"
             assert doc["shared_review"][credit]["status"] == "Accepted"
             assert [h["kind"] for h in doc["score_history"] if h["criterion"] == credit] == [
-                "Review", "Revision", "Review"]
+                "Review", "Revision", "Changes requested", "Correction submitted", "Approved", "Review"]
             with pytest.raises(HTTPException) as locked_room:
                 await room.resolve(project_id,task["id"],False,client)
             assert locked_room.value.status_code == 403

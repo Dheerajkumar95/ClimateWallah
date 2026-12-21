@@ -29,15 +29,20 @@ def access(project, user):
     if user["role"] == "client":
         if user["id"] == project["client_id"]:
             return "owner"
-        return next((m["level"] for m in project.get("members", []) if m["id"] == user["id"] and m["accepted"]), None)
+        return next((m["level"] for m in project.get("members", []) if m["id"] == user["id"] and m["accepted"] and not m.get("blocked")), None)
 
 
 async def room(pid, user, *, access_only=False):
     projection={"_id":0}
     if access_only:
-        projection.update(client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
+        projection.update(updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
+    if role in ("viewer","editor"):
+        member = next(m for m in p["members"] if m["id"]==user["id"])
+        if member.get("team_id") and not await db.team_members.find_one(
+                {"id":member["team_id"],"owner":p["client_id"],"uid":user["id"],"status":"active"},{"_id":1}):
+            role=None
     if not role:
         raise HTTPException(404, "Project unavailable.")
     return p, role
@@ -50,7 +55,7 @@ def edit_allowed(p, role):
 
 
 def history(user, kind, **values):
-    return {"actor_id":user["id"], "actor":user.get("name"), "at":now_iso(), "kind":kind, **values}
+    return {"role":user.get("role"),"actor_id":user["id"], "actor":user.get("name"), "at":now_iso(), "kind":kind, **values}
 
 
 async def modify(p, user, fields, event):
@@ -85,7 +90,8 @@ async def shared(user=Depends(current_client)):
     rows = await db.certification_projects.find({"members.id":user["id"],"status":{"$ne":"deleted"}},
         {"_id":0,"id":1,"name":1,"members":1}).to_list(500)
     return [{"id":p["id"],"name":p["name"],"accepted":m["accepted"],"level":m["level"]}
-            for p in rows for m in p["members"] if m["id"] == user["id"]]
+            for p in rows for m in p["members"] if m["id"] == user["id"] and not m.get("blocked")
+            and (m["accepted"] or m.get("expires","9")>now_iso())]
 
 
 @router.post("/{pid}/invite")
@@ -97,11 +103,17 @@ async def invite(pid:str, data:Invite, user=Depends(current_client_write)):
     if not other or other["id"] == user["id"]:
         raise HTTPException(422,"Enter another verified client account email.")
     require_same_demo_scope(p,other)
+    from app.api.team import deadline, invitation
+    team=await db.team_members.find_one({"owner":user["id"],"uid":other["id"],"status":"active"})
+    if not team:
+        raise HTTPException(409,"Invite this person to My Team and wait for acceptance first.")
+    if any(m["id"]==other["id"] and m["accepted"] for m in p.get("members",[])):
+        raise HTTPException(409,"This project is already assigned.")
     members = [m for m in p.get("members",[]) if m["id"] != other["id"]]
-    member = {"id":other["id"],"name":other["name"],"level":data.level,"accepted":False}
+    member = {"id":other["id"],"name":other["name"],"level":data.level,"team_id":team["id"],"expires":deadline(),"accepted":False}
     await modify(p,user,{"members":members+[member]},history(user,"Invitation",member=member))
     await notify(other["id"],pid,"Project invitation","/portal/projects",uuid4().hex)
-    return {"invited":True}
+    return {"invited":True,"delivery":await invitation(user,other["email"],member["expires"],p["name"])}
 
 
 @router.post("/{pid}/accept")
@@ -109,9 +121,35 @@ async def accept(pid:str,user=Depends(current_client_write)):
     p = await db.certification_projects.find_one({"id":pid,"members":{"$elemMatch":{"id":user["id"],"accepted":False}}})
     if not p or p["status"] in LOCKED | {"deleted"}:
         raise HTTPException(409,"Invitation unavailable.")
+    m=next(m for m in p["members"] if m["id"]==user["id"])
+    if m.get("blocked") or m.get("expires","9")<=now_iso() or not user.get("email_verified"):
+        raise HTTPException(409,"Invitation unavailable or expired.")
     members = [{**m,"accepted":True} if m["id"]==user["id"] else m for m in p["members"]]
     await modify(p,user,{"members":members},history(user,"Invitation accepted"))
+    await notify(p["client_id"],pid,user["name"]+" accepted the invitation","/portal/team",uuid4().hex)
     return {"accepted":True}
+
+
+@router.post("/{pid}/decline")
+async def decline(pid:str,user=Depends(current_client_write)):
+    p=await db.certification_projects.find_one({"id":pid,"members":{"$elemMatch":{"id":user["id"],"accepted":False}}})
+    if not p:
+        raise HTTPException(409,"Invitation unavailable.")
+    await modify(p,user,{"members":[m for m in p["members"] if m["id"]!=user["id"]]},history(user,"Invitation declined"))
+    await notify(p["client_id"],pid,user["name"]+" declined the invitation","/portal/team",uuid4().hex)
+    return {"declined":True}
+
+
+@router.put("/{pid}/members/{uid}")
+async def permission(pid:str,uid:str,level:Literal["viewer","editor"],user=Depends(current_client_write)):
+    p,role=await room(pid,user)
+    m=next((m for m in p.get("members",[]) if m["id"]==uid),None)
+    if role!="owner" or not m or m.get("blocked") or p["status"] in LOCKED:
+        raise HTTPException(403,"Cannot change this access.")
+    members=[{**i,"level":level} if i["id"]==uid else i for i in p["members"]]
+    await modify(p,user,{"members":members},history(user,"Access · "+m["name"],before={"role":m["level"]},after={"role":level}))
+    await notify(uid,pid,"Access updated · "+p["name"],"/portal/projects",uuid4().hex)
+    return {"saved":True}
 
 
 @router.delete("/{pid}/members/{uid}")
@@ -150,6 +188,8 @@ async def reviewer_claim(pid: str, key: str = Form(...), response: str = Form(..
     p, role = await room(pid, user)
     if role != "reviewer" or not edit_allowed(p, role):
         raise HTTPException(403, "Assigned reviewer and active client permission required.")
+    if key in p.get("decisions",{}):
+        raise HTTPException(409,"Request a correction before changing a reviewed claim.")
     if (p.get("updated_at") or "") != version:
         raise HTTPException(409, "Project changed. Refresh before editing.")
     reason = reason.strip()
@@ -236,7 +276,8 @@ async def details(pid:str,user=Depends(read),view:Literal["summary","checklist",
     sections=project_view_template(p).get("categories",[]) if view in ("checklist","full") else []
     events=[h for h in p.get("room_history",[]) if "criterion" not in h and
             (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
-    return {"stage":p.get("evidence_stage"),"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
+    return {"decisions":p.get("decisions",{}) if sections else {},"version":p.get("updated_at",""),
+        "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
         "editable":bool(edit_allowed(p,role)), "members":p.get("members",[]) if role=="owner" else [],
         "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")) if view in ("activity","full") else [],
         "responses":p.get("responses",{}) if sections else {},"evidence":p.get("evidence",{}) if sections else {},
@@ -270,7 +311,7 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
     if p.get("reviewer_id"):
         targets[p["reviewer_id"]]=f"/reviewer/projects/{pid}"
     for member in p.get("members",[]):
-        if member["accepted"]:
+        if member["accepted"] and not member.get("blocked"):
             targets[member["id"]]=f"/portal/shared/{pid}"
     for uid,href in targets.items():
         if uid!=user["id"]:
@@ -548,7 +589,8 @@ async def attach_record(pid,p,user,key,rec,kind):
 async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:UploadFile=File(...),user=Depends(write)):
     from portal import _save_upload, MAX_UPLOAD
     p,role=await room(pid,user)
-    if role == "reviewer" or not edit_allowed(p,role):
+    correction=p["status"]=="under_review" and p.get("decisions",{}).get(key,{}).get("status")=="Changes requested"
+    if role not in ("owner","editor") or not (edit_allowed(p,role) or correction):
         raise HTTPException(403,"Editing unavailable.")
     row=next((i for c in project_view_template(p)["categories"] if c["order"]<=p.get("current_category_index",0)
               for i in c["criteria"] if i["id"]==key),None)

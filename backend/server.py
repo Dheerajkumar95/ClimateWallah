@@ -977,6 +977,10 @@ from app.api.collaboration import router as room_router
 from app.api.portfolio_v1 import router as portfolio_router
 app.include_router(portfolio_router)
 app.include_router(room_router)
+from app.api.team import router as team_router, reminders
+from app.api.reviews import router as decision_router
+app.include_router(team_router)
+app.include_router(decision_router)
 app.include_router(access_router)
 app.include_router(energy_ai_router)
 app.include_router(energy_router)
@@ -1011,6 +1015,10 @@ async def subscription_notification_loop():
             raise
         except Exception as exc:
             logger.warning(f"subscription notification check: {exc}")
+        try:
+            await reminders()
+        except Exception:
+            logger.exception("Invitation reminder check failed")
         await asyncio.sleep(6 * 60 * 60)
 
 
