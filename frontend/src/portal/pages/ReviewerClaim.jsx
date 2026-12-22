@@ -1,6 +1,6 @@
-import {HistoryList} from "./Updates";
+import {ItemHistory} from "./Updates";
 import React, { useEffect, useRef, useState } from "react";
-import { Check, History, Pencil, Plus, X } from "lucide-react";
+import { Check, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
@@ -19,10 +19,7 @@ export default function ReviewerClaim({ project, item, editable, busy, onSaved }
       {add ? <Plus size={14}/> : <Pencil size={14}/>}
       {item.mandatory ? "Edit response" : add ? "Add claim" : "Edit claim"}
     </button>}
-    {events.length > 0 && <details className="max-w-full">
-      <summary className="cursor-pointer list-none p-2" aria-label="View change history" title="View changes"><History size={16}/></summary>
-      <HistoryList items={events}/>
-    </details>}
+    <div className="ml-auto"><ItemHistory items={events} pid={project.id} files={project.evidence?.[item.id]}/></div>
     {events.some(h => h.kind === "Reviewer update") && <span className="text-xs text-natural-green">Updated by reviewer</span>}
     {open && <Editor {...{project,item,original,onSaved}} close={() => setOpen(false)}/>}
   </div>;

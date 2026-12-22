@@ -1,6 +1,7 @@
+import {Panel} from "./Team";
 import React,{useEffect,useState} from "react";
 import {api,API,apiError} from "@/lib/api";
-import {ChevronDown,FileText} from "lucide-react";
+import {ChevronDown,FileText,History} from "lucide-react";
 import "./team.css";
 
 function fields(value,path="",out={}){
@@ -21,34 +22,70 @@ export function Difference({before,after}){
     {keys.map(k=><React.Fragment key={k}><span>{k}</span><span>{a[k]||a[k]===0?a[k]:"—"}</span><strong>{b[k]||b[k]===0?b[k]:"—"}</strong></React.Fragment>)}
   </div>;
 }
-export function HistoryList({items}){
-  const [limit,set]=useState(10);
-  return <>{items.slice(0,limit).map((h,i)=><details className="cw-event" key={i}>
-    <summary><div><b>{h.kind||h.event} {h.member?.name}</b> {h.title}
-      <small>{h.actor} {h.role&&"· "+h.role} · {new Date(h.at).toLocaleString()}</small></div><ChevronDown size={16}/></summary>
-    <p>{h.reason||h.note||h.file}</p>
-    <Difference before={h.before|| (h.from?{status:h.from}:undefined)} after={h.after||h.member||(h.to?{status:h.to}:h.enabled!==undefined?{enabled:h.enabled}:{})}/>
-  </details>)}
-    {limit<items.length&&<button type="button" onClick={()=>set(limit+10)}>Show 10 more ↓</button>}</>;
+function Preview({url}){
+  const [page,pick]=useState(1),[result,set]=useState(null),[err,report]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    set(null);report("");
+    api.get(url,{params:{page},signal:controller.signal}).then(r=>set(r.data))
+      .catch(e=>{if(!controller.signal.aborted)report(apiError(e)||"Preview unavailable.");});
+    return ()=>controller.abort();
+  },[page,url]);
+  if(err)return <p role="alert">{err}</p>;
+  if(!result)return <p role="status">Preparing preview…</p>;
+  return <>{result.pages>1&&<div className="cr-line">
+    <button type="button" disabled={page<=1} onClick={()=>pick(page-1)}>Previous</button>
+    {page} / {result.pages}<button type="button" disabled={page>=result.pages} onClick={()=>pick(page+1)}>Next</button>
+  </div>}<img className="mx-auto max-w-full" alt={"Page "+page} src={"data:image/png;base64,"+result.image}/></>;
 }
-export function Updates({base,files}){
+export function Attachment({file,base,chat=false,download=true}){
+  const [open,show]=useState(false);
+  const pid=base.split("/").pop(),title=file.original_name||file.filename;
+  const src=chat?base+"/messages/"+file.id+"/file":"/uploads/evidence/"+pid+"/"+encodeURIComponent(file.filename);
+  const supported=/\.(pdf|jpe?g|png|webp)$/i.test(title);
+  return <div className="cw-file">
+    {supported?<button type="button" onClick={()=>show(true)}><FileText size={16}/>{title}</button>:<span>{title} · Preview unavailable</span>}
+    {download&&<a rel="noreferrer" href={API+src} target="_blank">Open original ↗</a>}
+    {open&&<Panel title={title} close={()=>show(false)}><Preview url={"/uploads/evidence/preview/"+pid+"/"+(chat?"chat":"evidence")+"/"+file.id}/></Panel>}
+  </div>;
+}
+function More({onClick}){
+  return <div className="cw-more"><button type="button" onClick={onClick}>Show 10 more <ChevronDown size={16}/></button></div>;
+}
+export function ItemHistory({items,pid,files=[]}){
+  const [open,show]=useState(false);
+  if(!items?.length)return null;
+  return <><button type="button" className="p-1" aria-label="View change history" title="View changes" onClick={()=>show(true)}><History size={17}/></button>
+    {open&&<Panel title="Change history" close={()=>show(false)}><HistoryList base={"/collaboration/"+pid} items={items} files={files}/></Panel>}</>;
+}
+export function HistoryList({items,base,files=[],download=true}){
+  const [limit,set]=useState(10);
+  return <>{items.slice(0,limit).map((h,i)=>{
+    const matches=files.filter(f=>h.file_id?f.id===h.file_id:f.original_name===(h.after?.file||h.file));
+    const file=h.attachment||(h.filename&&h.message_id?{id:h.message_id,filename:h.filename}:matches.length===1?matches[0]:null);
+    return <details className="cw-event" key={i}>
+      <summary><div><b>{h.kind||h.event} {h.member?.name}</b> {h.title}
+        <small>{h.actor} {h.role&&"· "+h.role} · {new Date(h.at).toLocaleString()}</small>
+        {file&&<small>📎 {file.original_name||file.filename}</small>}</div><ChevronDown size={16}/></summary>
+      <p>{h.reason||h.note||h.file}</p>
+      {file&&base&&<Attachment {...{base,file,download}} chat={!!h.message_id}/>}
+      <Difference before={h.before||(h.from?{status:h.from}:undefined)} after={h.after||h.member||(h.to?{status:h.to}:h.enabled!==undefined?{enabled:h.enabled}:{})}/>
+    </details>;
+  })}{limit<items.length&&<More onClick={()=>set(limit+10)}/>}</>;
+}
+export function Updates({base,download}){
   const [page,set]=useState({items:[],more:false}),[loading,wait]=useState(true),[error,report]=useState("");
   const [offset,next]=useState(0),[attempt,retry]=useState(0);
   useEffect(()=>{
     let active=true;
     wait(true);report("");
-    api.get(base+(files?"/project-files":"/activity?offset="+offset)).then(({data})=>{
-      if(active)set(old=>files?{items:data}:{items:[...old.items.slice(0,offset),...data.items],more:data.more});
+    api.get(base+"/activity?offset="+offset).then(({data})=>{
+      if(active)set(old=>({items:[...old.items.slice(0,offset),...data.items],more:data.more}));
     }).catch(e=>{if(active)report(apiError(e)||"Could not load updates.");}).finally(()=>{if(active)wait(false);});
     return ()=>{active=false;};
-  },[base,offset,files,attempt]);
+  },[base,offset,attempt]);
   return <>
-    {files?["Project","Evidence","Chat"].map(group=>{
-      const docs=page.items.filter(f=>f.group===group);
-      return docs.length?<div key={group}><h3>{group} · {docs.length}</h3>{docs.map((f,i)=>
-        <a key={i} className="cw-person" target="_blank" rel="noreferrer" href={group==="Chat"?API+base+"/messages/"+f.id+"/file":API+"/uploads/evidence/"+base.split("/").pop()+"/"+encodeURIComponent(f.filename)}>
-          <FileText size={18}/><div>{f.original_name||f.filename}<small>{f.title}</small></div>↗</a>)}</div>:null;
-    }):page.items.map((h,i)=><HistoryList key={i} items={[h]}/>)}
-    {error?<button onClick={()=>retry(n=>n+1)}>{error} Retry</button>:loading?<p role="status">Loading…</p>:page.more?<button onClick={()=>next(page.items.length)}>Show 10 more ↓</button>:!page.items.length&&<p>Nothing here yet.</p>}
+    {page.items.map((h,i)=><HistoryList key={i} items={[h]} {...{base,download}}/>)}
+    {error?<button onClick={()=>retry(n=>n+1)}>{error} Retry</button>:loading?<p role="status">Loading…</p>:page.more?<More onClick={()=>next(page.items.length)}/>:!page.items.length&&<p>Nothing here yet.</p>}
   </>;
 }

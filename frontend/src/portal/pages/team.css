@@ -49,3 +49,45 @@ button.cw-primary,.cw-project-panel button.cw-primary,.cw-team button.cw-primary
 .cw-claim>*,.cw-claim .cr-line>*{min-width:0;max-width:100%}
 .cw-project-panel .cw-claim :is(input[type=number],input[type=file]){display:block;width:100%;margin-top:5px}
 .cw-project-panel .cw-claim .cr-line select{width:100%}
+
+/* Project dialogs share a single centered, responsive surface. */
+dialog.cw-project-panel.cw-center{margin:auto;width:min(760px,calc(100vw - 24px));height:fit-content;max-height:92dvh;border-radius:22px;box-shadow:0 22px 90px #0e332f38;overflow:auto}
+.cw-project-panel.cw-center::backdrop{background:#112d2b54;backdrop-filter:blur(6px)}
+.cw-project-panel header h2{flex:1;min-width:0}
+.cw-project-panel header .cw-close{padding:0;width:30px;height:30px;min-height:30px;border-radius:50%;border:0;background:#fee8e6;color:#ad241e}
+.cw-project-panel header .cw-close:hover{background:#b02c25;color:white}
+.cw-project-panel .cw-body>.cw-room{margin:0;border:0;padding:0}
+.cw-project-panel .cw-room button.cw-quiet{color:#536a62;background:transparent;border:0;font-size:12px;padding:5px 8px}
+.cw-project-panel .cw-more{display:flex;justify-content:center;padding:18px 0}
+.cw-project-panel .cw-more button{border:1px solid #dce9e4;border-radius:30px;color:#215444;background:#f3f9f6}
+.cw-project-panel .cw-file{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 0;white-space:normal}
+.cw-project-panel .cw-file button{background:#f3faf7;color:#134833;font-size:13px;text-align:left;overflow-wrap:anywhere}
+.cw-file a{font-size:12px}
+.cw-channels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#eef3f1;padding:5px;gap:4px;border-radius:15px;margin-bottom:14px}
+.cw-project-panel .cw-channels button{background:transparent;border:0;padding:8px 4px;position:relative}
+.cw-project-panel .cw-channels button[aria-pressed=true]{background:white;box-shadow:0 2px 8px #24493d17;color:#175b43}
+.cw-channels i{position:absolute;top:5px;right:5px;height:8px;width:8px;border-radius:50%;background:#0b9765;box-shadow:0 0 0 2px white}
+.cw-project-panel .cr-feed{height:clamp(170px,40dvh,480px);max-height:none;border-radius:16px;background:#f1f5f3}
+.cw-project-panel .cr-feed article{padding:12px 16px;box-shadow:0 1px 3px #123b2b0d;border-radius:16px 16px 16px 4px}
+.cw-project-panel .cr-feed article.mine{border-radius:16px 16px 4px 16px;background:#dcefe5}
+.cw-project-panel .cr-feed small{color:#526c60;margin-top:4px}
+.cw-project-panel .cr-feed p{margin:5px 0}
+.cw-project-panel .cw-room form .cr-line:last-child button{margin-left:auto}
+.cw-access{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.cw-access label{display:flex;align-items:center;gap:9px;min-width:0}
+.cw-access label span:last-child{min-width:0}
+.cw-access .cw-person{padding:10px 0}
+.cw-directory{max-height:230px;overflow:auto}
+.cw-options{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:12px}
+.cw-options select{margin-left:auto}
+.cw-editor{background:#f6f9f7;border-radius:14px;padding:14px}
+.cw-editor summary{min-height:36px}
+.cw-editor summary:after{content:"＋";margin-left:auto}
+.cw-editor[open]>summary:after{content:"−"}
+.cw-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]{appearance:none;flex:none;width:19px;height:19px;border-radius:50%;border:1.5px solid #97b0a5;background:white;vertical-align:middle;cursor:pointer}
+:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:checked{background:#156047;border-color:#156047}
+:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:checked:after{content:"";display:block;width:6px;height:10px;transform:rotate(45deg);margin:2px auto;border:solid white;border-width:0 2px 2px 0}
+:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:disabled{opacity:.55;cursor:default}
+@media(max-width:560px){.cw-channels{grid-template-columns:repeat(2,minmax(0,1fr))}.cw-checks{grid-template-columns:1fr}.cw-project-panel .cr-feed article{max-width:96%}.cw-project-panel .cr-feed{height:31dvh}}
+@media(prefers-reduced-motion:no-preference){.cw-center[open].cw-project-panel{animation:cw-rise .24s ease-out}@keyframes cw-rise{from{opacity:0;transform:translateY(15px) scale(.99)}}}

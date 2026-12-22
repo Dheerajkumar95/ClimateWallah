@@ -10,7 +10,7 @@ const section={id:'wc',name:'Water Conservation',slug:'water',max_points:20,stat
 const score={claimed_total:3,total_max:100,band:'Pending',categories:{wc:3}};
 const decision={status:'Changes requested',feedback:'Attach updated plan'};
 const member={id:'m',name:'Ananya Kumar',email:'ananya.long.address@example.com',designation:'Architect',level:'viewer',status:'active',uid:'u',history:[]};
-const state={...project,role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
+const state={...project,me:'demo',role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
   const failures=[];
@@ -36,6 +36,10 @@ async function run(){
             '/api/team':{members:[member],incoming:[],projects:[project]},
             '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:[],decisions:state.decisions},
             '/api/collaboration/p':state,
+            '/api/collaboration/p/access':{owner:true,team:[member],members:[],version:'v1',sections:[section],
+              presets:{viewer:['project','assessment','documents','read_chat'],manager:['project','assessment','documents','read_chat','info']}},
+            '/api/collaboration/p/feed':{revision:'r',unread:['Meeting'],rows:[{id:'one',kind:url.searchParams.get('kind'),due:'2099-01-01T00:00:00Z',
+              created_at:'2026-12-01T00:00:00Z',seen:[],delivered:[],sender:'other',name:'Test',body:url.searchParams.get('kind')+' item'}]},
             '/api/collaboration/p/activity':{items:[{actor:'Ananya',kind:'Correction',before:{claimed_points:2},after:{claimed_points:3},at:'2026-01-01T00:00:00Z'}]},
             '/api/reviewer/projects/p':{...state,score,template:{categories:[section],total_max:100,thresholds:[]},decisions:{},assisted:true}
           };
@@ -75,6 +79,21 @@ async function run(){
       await page.locator('.cw-event summary').click();
       await page.locator('.cw-diff').waitFor();
       await check('activity');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Project chat'}).click();
+      await page.getByText('Message item',{exact:true}).waitFor();
+      await page.getByRole('button',{name:/Meetings/}).click();
+      await page.getByText('Meeting item',{exact:true}).waitFor();
+      assert.equal(await page.getByText('Message item',{exact:true}).count(),0);
+      assert.equal(await page.getByText('Mark complete').isDisabled(),true);
+      await check('meeting');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Team & access'}).click();
+      await page.getByLabel(/Select all results/).check();
+      await page.getByLabel('Project role').selectOption('manager');
+      await page.getByRole('checkbox',{name:/Submit for review/}).check();
+      await check('permissions');
+      await page.keyboard.press('Escape');
       role='reviewer';
       await open('/reviewer/projects/p');
       await page.getByRole('button',{name:'Approve',exact:true}).click();

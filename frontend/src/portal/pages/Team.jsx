@@ -9,12 +9,17 @@ const failure=e=>toast.error(apiError(e)||"Could not save. Please retry.");
 const date=s=>new Date(s).toLocaleString();
 const blank={name:"",designation:"",email:"",level:"viewer"};
 
-export function Panel({title,close,children}){
+export function Panel({title,close,children,side=false}){
   const ref=useRef(null);
   useEffect(()=>{const n=ref.current;n.showModal();return ()=>n.close();},[]);
-  return <dialog ref={ref} aria-label={title} className="cw-project-panel" onCancel={close}>
+  return <dialog ref={ref} aria-label={title} className={"cw-project-panel"+(side?"":" cw-center")} onCancel={close}
+    onClick={e=>{
+      if(e.target!==e.currentTarget)return;
+      const r=e.currentTarget.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
+    }}>
     <Toaster position="top-center" richColors closeButton duration={5200}/>
-    <header><h2>{title}</h2><button aria-label="Close" onClick={close}><X size={19}/></button></header>
+    <header><h2>{title}</h2><button type="button" className="cw-close" aria-label="Close" onClick={close}><X size={19}/></button></header>
     <div className="cw-body">{children}</div>
   </dialog>;
 }
@@ -24,17 +29,12 @@ function Grants({member,projects,run,busy}){
     {projects.length===0&&<p>No projects available.</p>}
     {projects.map(p=>{
       const m=p.members?.find(i=>i.id===member.uid);
-      const base="/collaboration/"+p.id;
+
       const locked=["certified","rejected","forwarded"].includes(p.status);
       const expired=m&&!m.accepted&&Date.parse(m.expires)<=Date.now();
       return <div className="cw-person" key={p.id}>
         <div><strong>{p.name}</strong><small>{m?(m.accepted?"Active":expired?"Expired":"Pending"):"Unassigned"}</small></div>
-        {m&&<select aria-label={"Access for "+p.name} disabled={busy||locked} value={m.level} onChange={e=>{
-          const level=e.target.value;
-          run(()=>api.put(base+"/members/"+member.uid+"?level="+level));
-        }}><option value="viewer">View</option><option value="editor">Edit</option></select>}
-        {(!m||!m.accepted)&&!locked&&<button disabled={busy} onClick={()=>run(()=>api.post(base+"/invite",{email:member.email,level:m?.level||member.level}))}>{m?"Resend":"Invite · "+member.level}</button>}
-        {m&&<button disabled={busy} onClick={()=>window.confirm("Remove access to "+p.name+"?")&&run(()=>api.delete(base+"/members/"+member.uid))}>Revoke</button>}
+        <Link to={"/portal/projects/"+p.id+"?access=1&member="+encodeURIComponent(member.uid)}>{locked?"View":m?"Manage":"Assign"} →</Link>
       </div>;
     })}
   </div>;
@@ -92,7 +92,7 @@ export function Directory({pid,refresh}){
       }}>
         {["name","email","designation"].map(k=><label key={k}>{k==="designation"?"Designation":k==="name"?"Full name":"Work email"}
           <input required maxLength={k==="email"?254:100} type={k==="email"?"email":"text"} readOnly={!!member&&k==="email"} name={k} defaultValue={(member||blank)[k]}/></label>)}
-        <label>Default access for new invitations<select name="level" defaultValue={member?.level||"viewer"}><option value="viewer">Viewer</option><option value="editor">Editor</option></select></label>
+        <label>Default access for new invitations<select name="level" defaultValue={member?.level||"viewer"}><option value="viewer">Viewer</option><option value="contributor">Contributor</option><option value="editor">Editor</option><option value="manager">Project Manager</option></select></label>
         {!member&&<small>Invitation valid for 7 days. The recipient signs in or verifies their email and creates a password. Assign projects after acceptance.</small>}
         <button className="cw-primary" disabled={busy}>{member?"Save changes":"Send invitation"}</button>
       </form>:<>
