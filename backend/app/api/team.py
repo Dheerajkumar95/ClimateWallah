@@ -35,7 +35,7 @@ class Person(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
     designation: str = Field(min_length=1, max_length=100)
-    level: Literal["viewer", "editor"]
+    level: Literal["viewer", "contributor", "editor", "manager"]
 
 
 async def invitation(owner, email, expires, project=None, reminder=False):

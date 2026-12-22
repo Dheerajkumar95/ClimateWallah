@@ -127,3 +127,35 @@ def test_delegated_permission_matrix():
         with pytest.raises(HTTPException) as denied:
             authorize(path, method, rights, blocked)
         assert denied.value.status_code == 403
+
+
+def test_scoped_grants():
+    from app.services.project_access import Grant, permitted_keys, rights
+    p={"template_snapshot":{"categories":[{"slug":s,"criteria":[{"id":s}]} for s in ("water","energy")]}}
+    member={"id":"u","accepted":True,**Grant(uid="u",level="editor",sections={"water":"edit","energy":"view"}).policy(p)}
+    p["members"]=[member]
+    assert permitted_keys(p,member,"editor","edit")=={"water"}
+    assert permitted_keys(p,member,"editor","documents")=={"water","energy"}
+    assert "download" not in rights({"level":"viewer"})
+    assert "submit" not in rights({"level":"manager"})
+    assert "submit" in rights(Grant(uid="u",level="manager",submit=True).policy(p))
+    for opts in [dict(level="editor",submit=True),dict(level="custom",permissions=["manage_team"]),
+                 dict(level="custom",permissions=["claim"]),dict(level="manager",manage_team=True,sections=member["sections"])]:
+        with pytest.raises(HTTPException):
+            Grant(uid="u",**opts).policy(p)
+
+
+def test_meeting_time_and_roles(monkeypatch):
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    from app.api import collaboration as c
+    user={"id":"u","role":"client"}
+    messages=SimpleNamespace(find_one=AsyncMock(return_value={"kind":"Meeting","due":"2099-01-01T10:00:00+05:30"}),
+                             update_one=AsyncMock())
+    monkeypatch.setattr(c,"db",SimpleNamespace(room_messages=messages))
+    for role,code in [("viewer",403),("owner",409)]:
+        monkeypatch.setattr(c,"room",AsyncMock(return_value=({"status":"draft"},role)))
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(c.resolve("p","m",True,user))
+        assert exc.value.status_code==code
+    messages.update_one.assert_not_called()

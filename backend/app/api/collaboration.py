@@ -1,3 +1,5 @@
+from app.services import project_access as policy
+from datetime import datetime, timezone
 """Project room with individual identities, scoped grants and acknowledged messages."""
 from uuid import uuid4
 from io import BytesIO
@@ -39,12 +41,12 @@ async def room(pid, user, *, access_only=False, fields=()):
         projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
-    if role in ("viewer","editor"):
+    if role in policy.MEMBER:
         member = next(m for m in p["members"] if m["id"]==user["id"])
         if member.get("team_id") and not await db.team_members.find_one(
                 {"id":member["team_id"],"owner":p["client_id"],"uid":user["id"],"status":"active"},{"_id":1}):
             role=None
-    if not role:
+    if role not in policy.MEMBER | {"owner","admin","reviewer"}:
         raise HTTPException(404, "Project unavailable.")
     return p, role
 
@@ -154,7 +156,7 @@ async def permission(pid:str,uid:str,level:Literal["viewer","editor"],user=Depen
     m=next((m for m in p.get("members",[]) if m["id"]==uid),None)
     if role!="owner" or not m or m.get("blocked") or p["status"] in LOCKED:
         raise HTTPException(403,"Cannot change this access.")
-    members=[{**i,"level":level} if i["id"]==uid else i for i in p["members"]]
+    members=[{**i,"level":level,"permissions":sorted(policy.PRESETS[level])} if i["id"]==uid else i for i in p["members"]]
     await modify(p,user,{"members":members},history(user,"Access · "+m["name"],before={"role":m["level"]},after={"role":level}))
     await notify(uid,pid,"Access updated · "+p["name"],"/portal/projects",uuid4().hex)
     return {"saved":True}
@@ -163,10 +165,9 @@ async def permission(pid:str,uid:str,level:Literal["viewer","editor"],user=Depen
 @router.delete("/{pid}/members/{uid}")
 async def revoke(pid:str,uid:str,user=Depends(current_client_write)):
     p,role = await room(pid,user)
-    if role != "owner":
-        raise HTTPException(403,"Owner only.")
+    team_admin(p,user,role)
     member=next((m for m in p.get("members",[]) if m["id"]==uid),None)
-    if not member:
+    if p["status"] in LOCKED or not member or (role!="owner" and member["level"]=="manager"):
         raise HTTPException(404,"Member unavailable.")
     await modify(p,user,{"members":[m for m in p["members"] if m["id"]!=uid]},
                  history(user,"Revoked · "+member["name"],member_id=uid,before={"role":member["level"]}))
@@ -247,14 +248,9 @@ async def reviewer_claim(pid: str, key: str = Form(...), response: str = Form(..
             await storage.delete_by_key(f"evidence/{pid}/{rec['filename']}")
         raise
 
-    def label(item):
-        if row["mandatory"]:
-            return "Met" if (item or {}).get("met") else "Pending"
-        return str((item or {}).get("claimed_points", 0)) + " pts"
-
     posted = True
     try:
-        body = f"{row['name']} · {label(previous)} → {label(value)}\n{reason}"
+        body = "I updated the assessment. Please check the project activity."
         await send(pid, body, "Message", "", None, user)
     except Exception:
         # The project and audit are already committed. Never prompt a duplicate upload.
@@ -266,7 +262,10 @@ async def reviewer_claim(pid: str, key: str = Form(...), response: str = Form(..
 @router.put("/{pid}/contribute")
 async def contribute(pid:str,data:Contribution,user=Depends(write)):
     p,role=await room(pid,user)
-    if role == "reviewer" or not edit_allowed(p,role):
+    if role=="reviewer" or p["status"] not in ("draft","changes_requested"):
+        raise HTTPException(403,"Editing unavailable.")
+    policy.criterion(p,user,role,"edit",data.key,data.response)
+    if role=="admin":
         raise HTTPException(403,"Editing unavailable.")
     row = next((r for c in project_view_template(p)["categories"] if c["order"] <= p.get("current_category_index",0)
                 for r in c["criteria"] if r["id"]==data.key),None)
@@ -276,6 +275,7 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
         result=validate_claim(row,data.response,p.get("occupancy_type","owner"))
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
+    policy.criterion(p,user,role,"edit",data.key,result)
     responses=p.get("responses") or {}
     await modify(p,user,{"responses":{**responses,data.key:result}},history(user,"Contribution",
         criterion=data.key,before=responses.get(data.key),after=result))
@@ -285,18 +285,62 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
 @router.get("/{pid}")
 async def details(pid:str,user=Depends(read),view:Literal["summary","checklist","activity","full"]="full"):
     lite=view=="summary"
-    fields=("template_snapshot","occupancy_type","project_type","current_category_index",
+    fields=("template_snapshot","occupancy_type","project_type","location","current_category_index",
             "responses","evidence","decisions") if view=="checklist" else ()
     p,role=await room(pid,user,access_only=lite,fields=fields)
     sections=project_view_template(p).get("categories",[]) if view in ("checklist","full") else []
-    events=[h for h in p.get("room_history",[]) if "criterion" not in h and
-            (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
-    return {"decisions":p.get("decisions",{}) if sections else {},"version":p.get("updated_at",""),
-        "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),"name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
-        "editable":bool(edit_allowed(p,role)), "members":p.get("members",[]) if role=="owner" else [],
-        "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")) if view in ("activity","full") else [],
-        "responses":p.get("responses",{}) if sections else {},"evidence":p.get("evidence",{}) if sections else {},
-        "sections":[c for c in sections if c["order"]<=p.get("current_category_index",0)]}
+    member=policy.grant(p,user)
+    rights=policy.rights(member) if role in policy.MEMBER else policy.CUSTOM
+    visible=[c for c in sections if c["order"]<=p.get("current_category_index",0)
+             and policy.scope(member,c)!="none" and ("assessment" in rights or "documents" in rights)]
+    keys={r["id"] for c in visible for r in c["criteria"]}
+    def subset(field,cap):
+        return {k:v for k,v in (p.get(field) or {}).items() if k in keys} if cap in rights else {}
+    events=[]
+    if view in ("activity","full") and role not in policy.MEMBER:
+        events=[h for h in p.get("room_history",[]) if "criterion" not in h and
+                (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
+    return {"decisions":subset("decisions","assessment"),"version":p.get("updated_at",""),
+        "city":(p.get("location") or {}).get("city","") if "info" in rights else "",
+        "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),
+        "name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
+        "editable":"edit" in rights and p["status"] in ("draft","changes_requested"),
+        "members":p.get("members",[]) if role=="owner" else [],"permissions":sorted(rights),
+        "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")),
+        "responses":subset("responses","assessment"),"evidence":subset("evidence","documents"),
+        "sections":[{**c,"can_edit":policy.scope(member,c)=="edit"} for c in visible]}
+
+
+async def alert(p,user,kind,mid):
+    pid=p["id"]
+    targets={p["client_id"]:f"/portal/projects/{pid}"}
+    if p.get("reviewer_id"):
+        targets[p["reviewer_id"]]=f"/reviewer/projects/{pid}"
+    for member in p.get("members",[]):
+        if "read_chat" in policy.rights(member) and member["accepted"] and not member.get("blocked"):
+            targets[member["id"]]=f"/portal/shared/{pid}"
+    for uid,href in targets.items():
+        if uid!=user["id"]:
+            await notify(uid,pid,f"{kind} · {p['name']}",href+"?chat="+kind,mid)
+
+
+async def record_event(pid,row,event):
+    entry={**event,"channel":row["kind"],"message_id":row["id"],"filename":row.get("filename"),
+           "title":row["body"][:96]}
+    await db.certification_projects.update_one({"id":pid},{"$push":{"room_history":entry}})
+
+
+def schedule(value,legacy=False):
+    try:
+        at=datetime.fromisoformat(value)
+        if at.tzinfo is None:
+            if not legacy:
+                raise ValueError
+            from zoneinfo import ZoneInfo
+            at=at.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+        return at.astimezone(timezone.utc)
+    except (ValueError,TypeError,OverflowError):
+        raise HTTPException(422,"Select a valid date and time with timezone.")
 
 
 @router.post("/{pid}/messages")
@@ -307,6 +351,11 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
         raise HTTPException(403,"Discussion is read-only.")
     if (not body.strip() and not file) or len(body)>4000 or len(due)>40:
         raise HTTPException(422,"Provide a message or attachment.")
+    policy.require(p,user,role,policy.CHANNEL[kind])
+    if file:
+        policy.require(p,user,role,"upload")
+    if kind=="Meeting" or due:
+        due=schedule(due).isoformat()
     mid=uuid4().hex
     message={"id":mid,"project":pid,"body":body.strip(),"kind":kind,"due":due,"role":role,
              "sender":user["id"],"name":user.get("name"),"created_at":now_iso(),"delivered":[],"seen":[]}
@@ -322,21 +371,16 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
         message.update(filename=file.filename,key=key)
     message["changed_at"]=message["created_at"]
     await db.room_messages.insert_one(message)
-    targets={p["client_id"]:f"/portal/projects/{pid}"}
-    if p.get("reviewer_id"):
-        targets[p["reviewer_id"]]=f"/reviewer/projects/{pid}"
-    for member in p.get("members",[]):
-        if member["accepted"] and not member.get("blocked"):
-            targets[member["id"]]=f"/portal/shared/{pid}"
-    for uid,href in targets.items():
-        if uid!=user["id"]:
-            await notify(uid,pid,f"{kind} · {p['name']}",href+"?chat=1",mid)
+    if file or kind!="Message":
+        await record_event(pid,message,history(user,kind+" created" if kind!="Message" else "File shared"))
+    await alert(p,user,kind,mid)
     return {"id":mid}
 
 
 @router.get("/{pid}/messages")
 async def messages(pid:str, before:str="", user=Depends(read)):
-    await room(pid,user,access_only=True)
+    p,role=await room(pid,user,access_only=True)
+    policy.require(p,user,role,"read_chat")
     query={"project":pid}
     if before:
         query["created_at"]={"$lt":before}
@@ -351,18 +395,21 @@ class Receipt(BaseModel):
 
 @router.put("/{pid}/receipts")
 async def receipt(pid:str,data:Receipt,user=Depends(write)):
-    await room(pid,user,access_only=True)
+    p,role=await room(pid,user,access_only=True)
+    policy.require(p,user,role,"read_chat")
     patch={"delivered":user["id"]}
     if data.seen:
         patch["seen"]=user["id"]
-    await db.room_messages.update_many({"project":pid,"id":{"$in":data.ids},"sender":{"$ne":user["id"]}},
+    await db.room_messages.update_many({"project":pid,"id":{"$in":data.ids}},
                                        {"$addToSet":patch,"$set":{"changed_at":now_iso()}})
     return {"ok":True}
 
 
 @router.get("/{pid}/messages/{mid}/file")
 async def download(pid:str,mid:str,user=Depends(read)):
-    await room(pid,user,access_only=True)
+    p,role=await room(pid,user,access_only=True)
+    policy.require(p,user,role,"read_chat")
+    policy.require(p,user,role,"download")
     row=await db.room_messages.find_one({"project":pid,"id":mid})
     data=await storage.open_by_key(row["key"]) if row and row.get("key") else None
     if not data:
@@ -466,13 +513,20 @@ async def resolve(pid:str,mid:str,done:bool,user=Depends(write)):
     if role=="viewer" or p["status"] in LOCKED:
         raise HTTPException(403,"Read only.")
     query={"project":pid,"id":mid,"kind":{"$in":["Meeting","Action","Inspection"]}}
-    if role not in ("owner","admin","reviewer"):
-        query["sender"]=user["id"]
-    event=history(user,"Completed" if done else "Reopened")
-    result=await db.room_messages.update_one(query,{"$set":{"done":done,"last_update":event,"changed_at":event["at"]},
-                                                      "$push":{"updates":event}})
+    row=await db.room_messages.find_one(query)
+    if not row:
+        raise HTTPException(404,"Item unavailable.")
+    policy.require(p,user,role,policy.CHANNEL[row["kind"]])
+    if done and row["kind"]=="Meeting" and schedule(row.get("due"),True)>datetime.now(timezone.utc):
+        raise HTTPException(409,"The meeting cannot be completed before its scheduled start.")
+    query["done"]={"$ne":True} if done else True
+    event=history(user,row["kind"]+(" completed" if done else " reopened"))
+    result=await db.room_messages.update_one(query,{"$set":{"done":done,"last_update":event,
+        "changed_at":event["at"],"seen":[user["id"]],"updated_by":user["id"]},"$push":{"updates":event}})
     if not result.matched_count:
-        raise HTTPException(404,"This item is unavailable.")
+        raise HTTPException(409,"Status already changed. Refresh this item.")
+    await record_event(pid,row,event)
+    await alert(p,user,row["kind"],uuid4().hex)
     return {"done":done}
 
 
@@ -508,7 +562,9 @@ def readiness(p):
 
 @router.get("/{pid}/readiness")
 async def readiness_report(pid:str,user=Depends(read)):
-    p,_=await room(pid,user)
+    p,role=await room(pid,user)
+    if role in policy.MEMBER:
+        raise HTTPException(403,"Owner or review access required.")
     return readiness(p)
 
 
@@ -593,7 +649,7 @@ async def attach_record(pid,p,user,key,rec,kind):
     evidence=p.get("evidence") or {}
     try:
         await modify(p,user,{"evidence":{**evidence,key:[*evidence.get(key,[]),rec]}},
-                     history(user,kind,criterion=key,after={"file":rec["original_name"]}))
+                     history(user,kind,criterion=key,file_id=rec["id"],after={"file":rec["original_name"]}))
     except HTTPException as exc:
         if exc.status_code==409:
             await storage.delete_by_key(f"evidence/{pid}/{rec['filename']}")
@@ -601,11 +657,21 @@ async def attach_record(pid,p,user,key,rec,kind):
 
 
 @router.post("/{pid}/contribute/file")
-async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:UploadFile=File(...),user=Depends(write)):
+async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:UploadFile=File(...),user=Depends(write),replace_id:str=Form("")):
     from portal import _save_upload, MAX_UPLOAD
     p,role=await room(pid,user)
     correction=p["status"]=="under_review" and p.get("decisions",{}).get(key,{}).get("status")=="Changes requested"
-    if role not in ("owner","editor") or not (edit_allowed(p,role) or correction):
+    if role not in policy.MEMBER | {"owner"} or not (p["status"] in ("draft","changes_requested") or correction):
+        raise HTTPException(403,"Editing unavailable.")
+    policy.criterion(p,user,role,"upload",key)
+    previous=None
+    if isinstance(replace_id,str) and replace_id:
+        policy.criterion(p,user,role,"replace",key)
+        previous=next((f for f in p.get("evidence",{}).get(key,[]) if f["id"]==replace_id),None)
+        if not previous or previous.get("uploaded_by")!=user["id"] or previous.get("stage")!=p.get("evidence_stage"):
+            raise HTTPException(403,"Only your own current-stage evidence can be replaced.")
+        document=previous.get("document","")
+    if role=="reviewer":
         raise HTTPException(403,"Editing unavailable.")
     row=next((i for c in project_view_template(p)["categories"] if c["order"]<=p.get("current_category_index",0)
               for i in c["criteria"] if i["id"]==key),None)
@@ -616,26 +682,46 @@ async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:U
     if not content:
         raise HTTPException(422,"Select a non-empty document.")
     rec=await _save_upload(pid,file,content,p)
-    rec.update(scope="evidence",criterion_id=key,stage=stage,document=document)
-    await attach_record(pid,p,user,key,rec,"Evidence")
+    rec.update(scope="evidence",criterion_id=key,stage=stage,document=document,uploaded_by=user["id"])
+    if previous:
+        files=p["evidence"][key]
+        try:
+            await modify(p,user,{"evidence."+key:[rec if f["id"]==replace_id else f for f in files]},
+                         history(user,"Evidence replaced",criterion=key,before={"file":previous["original_name"]},
+                                 after={"file":rec["original_name"]},file_id=rec["id"]))
+        except HTTPException:
+            await storage.delete_by_key(f"evidence/{pid}/{rec['filename']}")
+            raise
+    else:
+        await attach_record(pid,p,user,key,rec,"Evidence")
     return {"saved":True}
 
 
 @router.get("/{pid}/feed")
-async def feed(pid:str,before:str="",cursor:str="",revision:str="",user=Depends(read)):
+async def feed(pid:str,before:str="",cursor:str="",revision:str="",user=Depends(read),kind:str=""):
     # Check membership on every poll, even when the conversation is unchanged.
-    await room(pid,user,access_only=True)
+    p,role=await room(pid,user,access_only=True)
+    policy.require(p,user,role,"read_chat")
     query={"project":pid}
+    meta={}
+    if kind:
+        if kind not in policy.CHANNEL:
+            raise HTTPException(422,"Unknown channel.")
+        query["kind"]=kind
+        meta["unread"]=await db.room_messages.distinct("kind",{"project":pid,"seen":{"$ne":user["id"]},
+            "$or":[{"updated_by":{"$exists":False},"sender":{"$ne":user["id"]}},
+                   {"updated_by":{"$exists":True,"$ne":user["id"]}}]})
+    channel=dict(query)
     if before:
         query["$or"]=[{"created_at":{"$lt":before}},{"created_at":before,"id":{"$lt":cursor}}]
-    latest=await db.room_messages.find_one({"project":pid},{"_id":0,"changed_at":1,"id":1},
+    latest=await db.room_messages.find_one(channel,{"_id":0,"changed_at":1,"id":1},
                                            sort=[("changed_at",-1),("id",-1)])
     token=(latest.get("changed_at","")+latest["id"]) if latest else "empty"
     if not before and revision==token:
-        return {"unchanged":True}
+        return {**meta,"unchanged":True}
     rows=await db.room_messages.find(query,{"_id":0,"key":0,"updates":0,"changed_at":0}).sort(
         [("created_at",-1),("id",-1)]).to_list(41)
-    return {"revision":token,"more":len(rows)>40,"rows":list(reversed(rows[:40]))}
+    return {**meta,"revision":token,"more":len(rows)>40,"rows":list(reversed(rows[:40]))}
 
 
 @router.get("/{pid}/v1/passport")
@@ -700,7 +786,8 @@ async def screen_document(pid:str,fid:str,data:ScreeningConsent,user=Depends(cur
 
 @router.get("/{pid}/agenda")
 async def agenda(pid:str,closed:bool=False,offset:int=0,user=Depends(read)):
-    await room(pid,user,access_only=True)
+    p,role=await room(pid,user,access_only=True)
+    policy.require(p,user,role,"read_chat")
     query={"project":pid,"kind":{"$in":["Action","Inspection","Meeting"]},
            "done":True if closed else {"$ne":True}}
     if offset<0:
@@ -734,3 +821,93 @@ async def record_filing(pid:str,data:FilingUpdate,user=Depends(write)):
     await notify(p["client_id"],pid,"IGBC filing · "+event["status"],f"/portal/projects/{pid}",
                  f"filing-{pid}-{data.expected_revision+1}")
     return {"recorded":True}
+
+
+class AccessChange(BaseModel):
+    version: str
+    assignments: list[policy.Grant] = Field(min_length=1, max_length=50)
+
+
+def team_admin(p,user,role):
+    if role!="owner" and not (role=="manager" and policy.allowed(p,user,role,"manage_team")):
+        raise HTTPException(403,"Team management permission required.")
+
+
+@router.get("/{pid}/access")
+async def project_access(pid:str,user=Depends(current_client)):
+    p,role=await room(pid,user)
+    team_admin(p,user,role)
+    directory=await db.team_members.find({"owner":p["client_id"],"status":"active"},
+        {"_id":0,"uid":1,"name":1,"designation":1,"email":1,"level":1}).sort("name",1).to_list(1000)
+    return {"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
+            "version":p.get("updated_at",""),"locked":p["status"] in LOCKED,"assisted":p.get("assisted",False),
+            "presets":{k:sorted(v) for k,v in policy.PRESETS.items()},
+            "sections":[{"name":c["name"],"slug":c["slug"]} for c in project_view_template(p).get("categories",[])]}
+
+
+@router.put("/{pid}/access")
+async def assign_access(pid:str,data:AccessChange,user=Depends(current_client_write)):
+    from app.api.team import deadline, invitation
+    import asyncio
+    p,role=await room(pid,user)
+    team_admin(p,user,role)
+    if p["status"] in LOCKED or data.version!=p.get("updated_at",""):
+        raise HTTPException(409,"Project locked or changed. Refresh and try again.")
+    ids=[a.uid for a in data.assignments]
+    if len(set(ids))!=len(ids) or user["id"] in ids or p["client_id"] in ids:
+        raise HTTPException(422,"Choose distinct team members other than yourself.")
+    directory={m["uid"]:m async for m in db.team_members.find(
+        {"owner":p["client_id"],"status":"active","uid":{"$in":ids}})}
+    members={m["id"]:m for m in p.get("members",[])}
+    before,after,mail={},{},[]
+    for a in data.assignments:
+        old=members.get(a.uid)
+        person=directory.get(a.uid)
+        if not person or (old and old.get("blocked")):
+            raise HTTPException(409,"Refresh the active team list.")
+        require_same_demo_scope(p,person)
+        if role!="owner" and (a.level=="manager" or (old and old["level"]=="manager")):
+            raise HTTPException(403,"Only the owner can grant or change manager access.")
+        if old and old["accepted"] and a.resend:
+            raise HTTPException(409,"Already accepted.")
+        item={**(old or {"accepted":False}),"id":a.uid,"team_id":person["id"],
+              "name":person["name"],**a.policy(p)}
+        if not old or a.resend:
+            item["expires"]=deadline()
+            mail.append((person["email"],item["expires"]))
+        members[a.uid]=item
+        fields=("level","permissions","sections","expires")
+        before[person["name"]+" · "+a.uid[-6:]]={k:old.get(k) for k in fields} if old else "Unassigned"
+        after[person["name"]+" · "+a.uid[-6:]]={k:item.get(k) for k in fields}
+    await modify(p,user,{"members":list(members.values())},history(user,"Project access updated",
+                 before=before,after=after,private=True))
+    for uid in ids:
+        await notify(uid,pid,("Project access updated" if members[uid]["accepted"] else "Project invitation")+" · "+p["name"],
+                     "/portal/projects",uuid4().hex)
+    gate=asyncio.Semaphore(4)
+    async def deliver(email,expires):
+        async with gate:
+            return await invitation(user,email,expires,p["name"])
+    result=await asyncio.gather(*(deliver(*args) for args in mail))
+    return {"saved":len(ids),"unavailable":result.count("unavailable")}
+
+
+class ProjectInfo(BaseModel):
+    name:str=Field(min_length=1,max_length=140)
+    city:str=Field(max_length=100)
+    version:str
+
+
+@router.put("/{pid}/info")
+async def project_info(pid:str,data:ProjectInfo,user=Depends(current_client_write)):
+    from html import escape
+    p,role=await room(pid,user)
+    policy.require(p,user,role,"info")
+    if p["status"]!="draft" or p.get("updated_at","")!=data.version:
+        raise HTTPException(409,"Refresh the draft first.")
+    if not data.name.strip() or escape(data.name,quote=False)!=data.name.replace("&","&amp;"):
+        raise HTTPException(422,"Enter a valid project name.")
+    changes={"name":data.name.strip(),"city":data.city.strip()}
+    await modify(p,user,{"name":changes["name"],"location.city":changes["city"]},
+        history(user,"Project information",before={"name":p["name"],"city":(p.get("location") or {}).get("city")},after=changes))
+    return {"saved":True}

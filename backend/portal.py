@@ -965,6 +965,7 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
     if not content:
         raise HTTPException(422, "Choose a non-empty file.")
     rec = await _save_upload(project_id, file, content, p)
+    rec["uploaded_by"] = user["id"]
     rec["scope"] = scope
     if criterion_id:
         rec["criterion_id"] = criterion_id
@@ -979,7 +980,7 @@ async def upload_client_file(project_id: str, file: UploadFile = File(...), scop
         update["$push"] = {path: rec}
     if criterion_id:
         update.setdefault("$push", {})["score_history"] = {
-            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"], "file_id":rec["id"],
             "actor": user.get("name"), "at": now_iso(),
             "before": {"file": previous["original_name"]} if previous else None,
             "after": {"file": rec["original_name"]},
@@ -1005,7 +1006,7 @@ async def delete_client_file(project_id: str, file_id: str, criterion_id: str = 
     write = {"$pull": {path: {"id": file_id}}, "$set": {"updated_at": now_iso()}}
     if criterion_id:
         write["$push"] = {"score_history": {
-            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"],
+            "criterion": criterion_id, "kind": "Evidence", "actor_id": user["id"], "file_id":rec["id"],
             "actor": user.get("name"), "at": now_iso(),
             "before": {"file": rec["original_name"]}, "after": {"file": "Removed"},
         }}
@@ -1083,7 +1084,10 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
 
 @portal.post("/client/projects/{project_id}/submit")
 async def submit_client_project(project_id: str, user: dict = Depends(current_client_write)):
-    p = await _get_owned_project(project_id, user)
+    from app.api.collaboration import room
+    from app.services.project_access import require
+    p,role=await room(project_id,user)
+    require(p,user,role,"submit")
     if p.get("under_configuration"):
         raise HTTPException(status_code=409, detail="Checklist under configuration — this project type cannot be submitted yet.")
     if p.get("status") not in ("draft", "changes_requested"):
@@ -1111,7 +1115,7 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     # If a reviewer is already assigned (resubmission after changes), route back to review
     new_status = "under_review" if p.get("reviewer_id") else "submitted"
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at")},
+        {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at"),"members":p.get("members")},
         {"$set": {
             "status": new_status,
             "version": snapshot["version"],

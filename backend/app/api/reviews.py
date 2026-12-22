@@ -1,4 +1,5 @@
 """Explicit per-criterion publication. Draft scores never determine a decision."""
+from app.services import project_access as policy
 from uuid import uuid4
 from typing import Literal
 from urllib.parse import quote
@@ -86,7 +87,7 @@ async def publish_decision(pid:str,key:str,data:Decision,user=Depends(current_re
     await notify(p["client_id"],pid,title,"/portal/projects/"+pid+url,uuid4().hex)
     if data.action=="request":
         for m in p.get("members",[]):
-            if m["accepted"] and not m.get("blocked") and m["level"]=="editor":
+            if m["accepted"] and not m.get("blocked") and key in policy.permitted_keys(p,m,m["level"],"edit"):
                 await notify(m["id"],pid,title,"/portal/shared/"+pid+url,uuid4().hex)
     return d
 
@@ -102,7 +103,7 @@ async def correct(pid:str,key:str,data:Correction,user=Depends(current_client_wr
     p,role=await room(pid,user)
     old=p.get("decisions",{}).get(key,{})
     row=rows(p).get(key)
-    if not row or role not in ("owner","editor") or p["status"]!="under_review" or old.get("status")!="Changes requested":
+    if not row or role not in policy.MEMBER | {"owner"} or p["status"]!="under_review" or old.get("status")!="Changes requested":
         raise HTTPException(403,"Only a requested correction is editable.")
     if data.version!=p.get("updated_at") or not data.reply.strip():
         raise HTTPException(409,"Check your reply and refresh the latest version.")
@@ -111,6 +112,7 @@ async def correct(pid:str,key:str,data:Correction,user=Depends(current_client_wr
     except ValueError as e:
         raise HTTPException(422,str(e)) from e
     before=p.get("responses",{}).get(key,{})
+    policy.criterion(p,user,role,"edit",key,value)
     if not row["mandatory"] and not value.get("claimed_points"):
         raise HTTPException(422,"Enter a positive claim for resubmission.")
     if row["mandatory"]:
@@ -125,9 +127,18 @@ async def correct(pid:str,key:str,data:Correction,user=Depends(current_client_wr
 
 @router.get("/{pid}/activity")
 async def activity(pid:str,offset:int=Query(0,ge=0),user=Depends(read)):
-    p,role=await room(pid,user,access_only=True)
+    p,role=await room(pid,user,fields=("template_snapshot","project_type","occupancy_type","evidence"))
     # Page in Mongo, returning only ten entries and a continuation marker.
     rules=[{"events.private":{"$ne":True}}] if role not in ("owner","admin") else []
+    if role in policy.MEMBER:
+        keys=policy.permitted_keys(p,user,role,"assessment")
+        docs=policy.permitted_keys(p,user,role,"documents")
+        rules.append({"$or":[{"events.criterion":{"$exists":False}},
+            {"events.criterion":{"$in":list(keys & docs)}},
+            {"events.criterion":{"$in":list(keys)},"events.kind":{"$in":["Draft","Contribution","Correction submitted"]}},
+            {"events.criterion":{"$in":list(docs)},"events.kind":{"$in":["Evidence","Evidence replaced"]}}]})
+        if not policy.allowed(p,user,role,"read_chat"):
+            rules.append({"events.channel":{"$exists":False}})
     pipeline=[{"$match":{"id":pid,"updated_at":p.get("updated_at")}},
         {"$project":{"events":{"$concatArrays":[{"$ifNull":["$score_history",[]]},
             {"$filter":{"input":{"$ifNull":["$room_history",[]]},"as":"e","cond":{"$not":["$$e.criterion"]}}},
@@ -137,16 +148,23 @@ async def activity(pid:str,offset:int=Query(0,ge=0),user=Depends(read)):
         {"$replaceRoot":{"newRoot":"$events"}}]
     events=await db.certification_projects.aggregate(pipeline).to_list(11)
     if events:
-        proj=await db.certification_projects.find_one({"id":pid},{"template_snapshot":1,"project_type":1,"occupancy_type":1})
-        index=rows(proj) if proj else {}
+        index=rows(p)
         for h in events:
-            h["title"]=index.get(h.get("criterion"),{}).get("name","")
+            key=h.get("criterion")
+            h["title"]=index.get(key,{}).get("name",h.get("title",""))
+            name=(h.get("after") or {}).get("file") if isinstance(h.get("after"),dict) else None
+            matches=[f for f in (p.get("evidence") or {}).get(key,[]) if
+                     (f["id"]==h["file_id"] if h.get("file_id") else name and f.get("original_name")==name)]
+            if len(matches)==1:
+                h["attachment"]=matches[0]
     return {"items":events[:10],"more":len(events)>10}
 
 
 @router.get("/{pid}/project-files")
 async def project_files(pid:str,user=Depends(read)):
     p,role=await room(pid,user,fields=("template_snapshot","project_type","occupancy_type","media","evidence"))
+    if role in policy.MEMBER:
+        raise HTTPException(403,"Use the assigned assessment sections.")
     def public_file(f):
         return {key:f[key] for key in ("filename","original_name","id") if key in f}
     result=[{**public_file(f),"group":"Project"} for f in p.get("media",[]) if role in ("owner","admin","reviewer")]

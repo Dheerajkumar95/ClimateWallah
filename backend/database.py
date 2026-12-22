@@ -24,6 +24,8 @@ async def create_indexes():
     await db.room_messages.create_index([("project",1),("created_at",-1)])
     await db.room_messages.create_index([("project",1),("created_at",-1),("id",-1)])
     await db.room_messages.create_index([("project",1),("changed_at",-1),("id",-1)])
+    for stamp in ("created_at","changed_at"):
+        await db.room_messages.create_index([("project",1),("kind",1),(stamp,-1),("id",-1)])
     await db.room_messages.create_index([("project",1),("due",1),("id",1)])
     await db.certification_projects.create_index("members.id")
     await db.certification_projects.create_index([("client_id",1),("id",1)])
