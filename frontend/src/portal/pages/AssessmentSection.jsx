@@ -1,4 +1,4 @@
-import {HistoryList} from "./Updates";
+import {ItemHistory} from "./Updates";
 import Worksheet from "./Worksheet";
 import React, {
   useCallback,
@@ -18,7 +18,6 @@ import {
   CloudOff,
   Loader2,
   Lock,
-  History,
   Save,
 } from "lucide-react";
 
@@ -432,7 +431,7 @@ export default function AssessmentSection() {
               />
             </div>
 
-            <div className="mt-3 flex items-end justify-between">
+            <div className="mt-3 mb-3 flex flex-wrap items-center gap-3 justify-between">
               <div
                 className="text-2xl font-semibold text-[#172033]"
                 data-testid="section-total-score"
@@ -589,10 +588,11 @@ export default function AssessmentSection() {
                       <span className="text-xs text-[#35624e]">{item.code}</span>
                       <span className="flex-1">{item.name}</span>
                       {!editable&&(item.decision||item.mandatory||!!response.claimed_points)&&<span className="cw-pill" data-state={item.decision?.status||"pending"}>{item.decision?.status||"Pending review"}</span>}
-                      <span className="text-xs">{item.mandatory ? (response.met ? "Met" : "Pending") : `${response.claimed_points || 0} / ${item.max_points} pts`}</span>
+                      <span className="text-xs">{item.mandatory ? (response.met ? <span className="cw-pill">✓ Compliant</span> : "Pending") : `${response.claimed_points || 0} / ${item.max_points} pts`}</span>
                     </summary>
                     <div className="px-4 pb-4">
-                      <div className="mb-3 flex flex-wrap justify-end gap-4 text-xs font-semibold text-[#236143]">
+                      <div className="mb-3 flex flex-wrap items-center justify-end gap-4 text-xs font-semibold text-[#236143]">
+                        <ItemHistory items={[...(item.history||[])].reverse()} files={files} pid={id}/>
                         {guide && <a href={guide} target="_blank" rel="noopener noreferrer">Guideline{item.id.startsWith("gnb4-") ? " v4.0" : ""} · PDF ↗</a>}
                         {/^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be)\//.test(item.tutorial_url || "") &&
                           <a href={item.tutorial_url} target="_blank" rel="noopener noreferrer">Watch tutorial ↗</a>}
@@ -604,10 +604,6 @@ export default function AssessmentSection() {
                         {item.decision.feedback && <p className="mt-1 break-words">{item.decision.feedback}</p>}
                       </div>}
                       {item.final && <p className="mb-2 font-medium text-sm">Internal decision · {describeScore(item.final)}</p>}
-                      {item.history?.length > 0 && <details className="mb-3 rounded-lg bg-slate-50">
-                        <summary className="list-none cursor-pointer" aria-label="View change history" title="View changes"><History size={16}/></summary>
-                        <HistoryList items={[...item.history].reverse()}/>
-                      </details>}
                       {item.description && <p className="mb-3 text-sm">{item.description}</p>}
                       <Worksheet item={item} response={response} patch={patch} tenant={data.summary.occupancy_type==="tenant"} disabled={!editable||busy}/>
                       {item.mandatory ? (
@@ -704,6 +700,6 @@ function describeScore(entry) {
   if (!entry) return "No previous entry";
   if (entry.file) return entry.file;
   const points = entry.final_points ?? entry.recommended_points ?? entry.claimed_points;
-  const value = points != null ? points + " pts" : entry.met ? "Met" : "Unmet";
+  const value = points != null ? points + " pts" : entry.met ? "Compliant" : "Unmet";
   return [value, entry.feedback, entry.notes].filter(Boolean).join(" · ");
 }

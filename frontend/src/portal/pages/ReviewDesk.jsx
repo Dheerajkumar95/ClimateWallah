@@ -191,7 +191,7 @@ export default function ReviewDesk({
                 <b>
                   {cr.mandatory
                     ? answer?.met
-                      ? "Met"
+                      ? "✓ Compliant"
                       : "Pending"
                     : (answer?.claimed_points || 0) + "/" + cr.max_points}
                 </b>
@@ -209,7 +209,7 @@ export default function ReviewDesk({
               <strong className="studio-role">
                 {mandatory
                   ? claim.met
-                    ? "Met"
+                    ? "✓ Compliant"
                     : "Pending"
                   : amount + " / " + item.max_points + " claimed"}
               </strong>

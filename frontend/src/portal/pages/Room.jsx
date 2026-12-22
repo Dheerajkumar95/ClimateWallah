@@ -1,16 +1,19 @@
 import Passport from "./Passport";
-import {Directory,Panel} from "./Team";
-import {Updates} from "./Updates";
-import {ProjectTools} from "./ProjectTools";
+import {Panel} from "./Team";
+import {Updates,Attachment} from "./Updates";
+import Access from "./Access";
 import Worksheet from "./Worksheet";
-import {History,Users,FolderOpen} from "lucide-react";
+import {History,Users} from "lucide-react";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {Link,useParams,useLocation} from "react-router-dom";
-import {api,API,apiError} from "@/lib/api";
+import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
 import {MessagesSquare,Paperclip,Send} from "lucide-react";
 import "./room.css";
 
+const channels={Message:"Discussion",Meeting:"Meetings",Action:"Actions",Inspection:"Inspections"};
+const capability={Message:"send_chat",Meeting:"meetings",Action:"actions",Inspection:"inspections"};
+const can=(data,right)=>data?.permissions?.includes(right)??["owner","reviewer","admin","editor"].includes(data?.role);
 const failed=e=>toast.error(apiError(e));
 export function Invitations(){
   const [items,set]=useState([]);
@@ -45,8 +48,12 @@ function Claim({row,base,data,refresh,onUpdate}){
   const [value,change]=useState(data.responses[key]||{});
   const [reply,write]=useState("");
   const [pending,setPending]=useState(false);
-  const correction=decision?.status==="Changes requested"&&data.status==="under_review"&&["owner","editor"].includes(data.role);
-  const editable=correction||data.editable;
+  const scope=data.sections.find(s=>s.criteria.some(i=>i.id===key))?.can_edit!==false;
+  const requested=decision?.status==="Changes requested"&&data.status==="under_review";
+  const correction=scope&&requested&&can(data,"edit");
+  const editable=scope&&(correction||data.editable);
+  const upload=scope&&can(data,"upload")&&(requested||["draft","changes_requested"].includes(data.status));
+  const own=(data.evidence[key]||[]).filter(f=>f.uploaded_by===data.me&&f.stage===data.stage);
   async function save(){
     setPending(true);
     try{
@@ -59,18 +66,21 @@ function Claim({row,base,data,refresh,onUpdate}){
   return <div className="cw-claim grid gap-3 py-3">
       <h3>{row.code} · {row.name}</h3>
       {decision&&<div className="rounded-xl bg-emerald-50 p-3"><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
-      <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending}/>
+      {can(data,"assessment")&&<>
+      <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending||(!row.mandatory&&!can(data,"claim"))}/>
       {row.mandatory?<label><input type="checkbox" disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
-        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!editable||pending} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
+        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!editable||pending||!can(data,"claim")} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
       <textarea placeholder="Evidence and notes" disabled={!editable||pending} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
-      {(data.evidence[key]||[]).map(f=><a key={f.id} href={API+"/uploads/evidence/"+base.split("/").pop()+"/"+f.filename} target="_blank" rel="noreferrer">{f.original_name} ↗</a>)}
-      {editable&&<form key={key} className="cr-line" onSubmit={async e=>{
+      </>}
+      {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")}/>)}
+      {upload&&<form key={key} className="cr-line" onSubmit={async e=>{
         e.preventDefault();const form=e.currentTarget;
         setPending(true);
         try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();onUpdate?.();toast.success("Evidence attached");}
         catch(err){failed(err);}finally{setPending(false);}
       }}>
         <input type="hidden" name="key" value={key}/>
+        {can(data,"replace")&&own.length>0&&<select name="replace_id" aria-label="Replace own attachment"><option value="">Add new attachment</option>{own.map(f=><option key={f.id} value={f.id}>Replace · {f.original_name}</option>)}</select>}
         <select name="document" aria-label="Document type"><option value="">Supporting evidence</option>
           {(row.documents?.[data.stage]||[]).map(d=><option key={d} value={d}>{d}</option>)}
         </select>
@@ -86,7 +96,8 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   const base="/collaboration/"+pid;
   const location=useLocation();
   const credit=new URLSearchParams(location.search).get("credit");
-  const chat=new URLSearchParams(location.search).has("chat");
+  const params=new URLSearchParams(location.search);
+  const chat=params.get("chat"),access=params.has("access");
   const linked=!!credit&&(expanded||!!overview);
   const [open,show]=useState(linked);
   const [data,set]=useState(null);
@@ -94,15 +105,17 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   const [busy,lock]=useState(false);
   const [error,report]=useState("");
   const [tab,select]=useState(linked?"Assessment":"Discussion");
-  useEffect(()=>{if(chat){select("Discussion");show(true);}},[chat,location.key]);
+  useEffect(()=>{if(chat){choose(Object.hasOwn(channels,chat)?chat:"Message");select("Discussion");show(true);}
+    else if(access){select("Team & access");show(true);}},[chat,access,location.key]);
   useEffect(()=>{if(linked){select("Assessment");show(true);}},[linked,location.key]);
   useEffect(()=>{
     if(chatRequest){select("Discussion");show(true);}
   },[chatRequest]);
   const [kind,choose]=useState("Message");
+  const [unread,dots]=useState([]);
   const [file,name]=useState("");
   const list=useRef(null);
-  const view=tab==="Assessment"?"checklist":"summary";
+  const view=open&&tab==="Assessment"?"checklist":"summary";
   const sequence=useRef(0);
   const refresh=useCallback(async()=>{
     const token=++sequence.current;
@@ -111,7 +124,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
       if(token===sequence.current){set({...r.data,view});report("");}
     }catch(e){if(token===sequence.current){report(apiError(e));set(null);}}
   },[base,view]);
-  useEffect(()=>{if(open)refresh();return()=>{sequence.current+=1;};},[open,refresh]);
+  useEffect(()=>{if(open||expanded)refresh();return()=>{sequence.current+=1;};},[open,expanded,refresh]);
   const me=data?.me;
   const [more,setMore]=useState(false);
   const [older,loadingOlder]=useState(false);
@@ -131,12 +144,16 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     if(!first||older)return;
     loadingOlder(true);
     try{
-      const {data:page}=await api.get(base+"/feed",{params:{before:first.created_at,cursor:first.id}});
+      const {data:page}=await api.get(base+"/feed",{params:{kind,before:first.created_at,cursor:first.id}});
+      if(first!==rowsRef.current[0])return;
       const el=list.current, height=el?.scrollHeight;
       merge(page.rows,true);setMore(page.more);
       if(el)requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-height;});
     }catch(e){failed(e);}finally{loadingOlder(false);}
   }
+  useEffect(()=>{
+    rowsRef.current=[];update([]);setMore(false);name("");setOffline(false);
+  },[kind,open,base]);
   useEffect(()=>{
     if(!open||!me||tab!=="Discussion")return;
     let active=true, fetching=false, revision="", delay=4000, timer, denied=false;
@@ -146,9 +163,9 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
       fetching=true;
       clearTimeout(timer);
       try{
-        const {data:page}=await api.get(base+"/feed",{params:{revision},signal:controller.signal});
+        const {data:page}=await api.get(base+"/feed",{params:{revision,kind},signal:controller.signal});
         if(!active)return;
-        setOffline(false);
+        dots(page.unread||[]);setOffline(false);
         const el=list.current;
         const bottom=el && el.scrollHeight-el.scrollTop-el.clientHeight<50;
         if(!page.unchanged){
@@ -168,7 +185,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
         }
         for(const seen of [true,false]){
           if(denied)break;
-          const ids=rowsRef.current.filter(m=>m.sender!==me && visible.has(m.id)===seen &&
+          const ids=rowsRef.current.filter(m=>(m.updated_by||m.sender)!==me && visible.has(m.id)===seen &&
             !(seen?m.seen:m.delivered).includes(me)).slice(-100).map(m=>m.id);
           if(ids.length)await api.put(base+"/receipts",{ids,seen}).then(()=>{
             for(const m of rowsRef.current)if(ids.includes(m.id)){
@@ -186,7 +203,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     }
     poll();document.addEventListener("visibilitychange",poll);
     return()=>{active=false;controller.abort();clearTimeout(timer);document.removeEventListener("visibilitychange",poll);};
-  },[open,me,base,tab,merge,version]);
+  },[open,me,base,tab,merge,version,kind]);
   async function run(fn,form,refreshDetails=true){
     if(busy)return;
     lock(true);
@@ -200,62 +217,61 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     <div className="cw-tools">
       {expanded&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
       {count>0&&<button className="cw-primary" onClick={()=>enter("Assessment")}>{count} changes requested →</button>}
-      <button onClick={()=>enter("Discussion")}><MessagesSquare size={16}/>Project chat</button>
-      <button onClick={()=>enter("Project files")}><FolderOpen size={16}/>Project files</button>
-      {overview&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
+      {(!expanded||can(data,"read_chat"))&&<button onClick={()=>{choose("Message");enter("Discussion");}}><MessagesSquare size={16}/>Project chat</button>}
+      {(overview||can(data,"manage_team")&&expanded)&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
+      {expanded&&data?.status==="draft"&&can(data,"info")&&<button onClick={()=>enter("Project information")}>Edit project</button>}
+      {expanded&&can(data,"submit")&&["draft","changes_requested"].includes(data?.status)&&<button disabled={busy} onClick={()=>window.confirm("Submit this project for review?")&&run(async()=>{await api.post("/client/projects/"+pid+"/submit");toast.success("Submitted for review");})}>Submit for review</button>}
       {!expanded&&["forwarded","certified","rejected"].includes(status||overview?.project.status)&&<button onClick={()=>enter("Certification record")}>Certification record</button>}
       <button aria-label="Activity history" title="Activity history" onClick={()=>enter("Activity")}><History size={17}/></button>
     </div>
-    {open&&<Panel close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
+    {open&&<Panel side={tab==="Activity"} close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
     {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
     {!error&&(!data||view!==data.view)&&<p role="status">Loading…</p>}
     {data&&view===data.view&&<div className="cw-room">
-      {tab==="Team & access"&&data.role==="owner"&&<>
-        <label><input type="checkbox" checked={data.assisted} disabled={busy||data.locked} onChange={e=>run(()=>api.put(base+"/assistance?enabled="+e.target.checked))}/> Allow my assigned reviewer to edit responses, add claims and attach evidence during review</label>
-        <Directory pid={pid} refresh={refresh}/>
-        {data.members.filter(m=>!m.team_id).map(m=><div key={m.id} className="cr-line">{m.name} · {m.level}
-          <button disabled={busy} onClick={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></div>)}
-      </>}
+      {tab==="Team & access"&&(data.role==="owner"||can(data,"manage_team"))&&<Access base={base} initial={params.get("member")}/>}
+      {tab==="Project information"&&<form className="cw-stack" onSubmit={e=>{
+        e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));
+        run(async()=>{await api.put(base+"/info",{...fields,version:data.version});toast.success("Project updated");show(false);});
+      }}><label>Project name<input name="name" defaultValue={data.name} required/></label><label>City<input name="city" defaultValue={data.city}/></label><button disabled={busy}>Save changes</button></form>}
       {tab==="Certification record"&&<Passport base={base}/>}
       {tab==="Assessment"&&<Contribution key={location.key} {...{data,base,refresh,credit,onUpdate}}/>}
-      {tab==="Activity"&&<Updates base={base}/>}
-      {tab==="Project files"&&<>{overview&&<ProjectTools data={overview}/>}<Updates files base={base}/></>}
-      {["Discussion","Meetings"].includes(tab)&&<div className="cr-line">{["Discussion","Meetings"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</div>}
-      {tab==="Meetings"&&<Agenda base={base} data={data}/>}
+      {tab==="Activity"&&<Updates base={base} download={can(data,"download")}/>}
       {tab==="Discussion"&&<>
+        <nav className="cw-channels" aria-label="Project channels">{Object.entries(channels).map(([k,label])=>
+          <button key={k} aria-pressed={kind===k} onClick={()=>choose(k)}>{label}{unread.includes(k)&&<i aria-label="Unread"/>}</button>)}</nav>
         {offline&&<p role="status">Connection interrupted. Retrying…</p>}
         {more&&<button disabled={older} onClick={loadEarlier}>Earlier messages</button>}
         <div ref={list} className="cr-feed">
-          {!messages.length&&<p>Messages and project updates will appear here.</p>}
-          {messages.map(m=><article data-message={m.id} key={m.id} className={m.sender===me?"mine":""}>
+          {!messages.length&&<p>No {kind==="Message"?"messages":channels[kind].toLowerCase()} yet.</p>}
+          {messages.filter(m=>m.kind===kind).map(m=><article data-message={m.id} key={m.id} className={m.sender===me?"mine":""}>
             <strong>{m.name}</strong> <span className="studio-role">{m.role}</span> <small>{new Date(m.created_at).toLocaleString()}</small>
             {m.kind!=="Message"&&<p><b>{m.kind}</b> {m.due&&new Date(m.due).toLocaleString()}</p>}
             <p>{m.body}</p>
             {m.kind!=="Message"&&<div className="cr-line">
               {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
-              {!data.locked&&data.role!=="viewer"&&(data.role!=="editor"||m.sender===me)&&<button disabled={busy} onClick={()=>run(async()=>{
-                await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
-                update(rowsRef.current=rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));
-                reload(n=>n+1);
-              },null,false)}>{m.done?"Reopen":"Mark complete"}</button>}
+              {!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Date.now()))}
+                className={m.done?"cw-quiet":""} onClick={()=>{if(m.done&&!window.confirm("Reopen this "+kind.toLowerCase()+"?"))return;
+                run(async()=>{await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
+                  merge(rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));reload(n=>n+1);
+                },null,false);}}>{m.done?"Reopen":"Mark complete"}</button>}
             </div>}
-            {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
-            {m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
+            {m.filename&&<Attachment base={base} file={m} chat download={can(data,"download")}/>}
+            {kind==="Message"&&m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
           </article>)}
         </div>
-        {data.role!=="viewer"&&!data.locked&&<form onSubmit={e=>{
+        {can(data,capability[kind])&&!data.locked&&<form key={kind} onSubmit={e=>{
           e.preventDefault();const form=e.currentTarget;const payload=new FormData(form);
           if(!payload.get("file")?.name)payload.delete("file");
           if(payload.get("due"))payload.set("due",new Date(payload.get("due")).toISOString());
-          run(async()=>{await api.post(base+"/messages",payload);reload(n=>n+1);choose("Message");
+          run(async()=>{await api.post(base+"/messages",payload);reload(n=>n+1);
             requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form,false);
         }}>
-          <div className="cr-line"><select name="kind" value={kind} onChange={e=>choose(e.target.value)}>{["Message","Meeting","Action","Inspection"].map(k=><option key={k}>{k}</option>)}</select>
+          <div className="cr-line"><input type="hidden" name="kind" value={kind}/>
           {kind!=="Message"&&<input type="datetime-local" aria-label="Date and time" name="due" required/>}</div>
-          <textarea rows={2} name="body" maxLength={4000} placeholder="Write a project update…"/>
-          <div className="cr-line"><label className="cursor-pointer"><Paperclip size={16} className="inline"/> {file||"Attach file · 10 MB"}
-          <input type="file" name="file" className="sr-only" capture={kind==="Inspection"?"environment":undefined} accept={kind==="Inspection"?"image/jpeg,image/png,image/webp":".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv"} onChange={e=>name(e.target.files[0]?.name||"")}/></label>
-          <button disabled={busy}><Send size={16} className="inline"/> Send</button></div>
+          <textarea rows={2} name="body" maxLength={4000} placeholder={kind==="Message"?"Write a message…":"Describe this "+kind.toLowerCase()+"…"}/>
+          <div className="cr-line">{can(data,"upload")&&<label className="cursor-pointer"><Paperclip size={16} className="inline"/> {file||"Attach file · 10 MB"}
+          <input type="file" name="file" className="sr-only" capture={kind==="Inspection"?"environment":undefined} accept={kind==="Inspection"?"image/jpeg,image/png,image/webp":".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv"} onChange={e=>name(e.target.files[0]?.name||"")}/></label>}
+          <button disabled={busy}><Send size={16} className="inline"/> {kind==="Message"?"Send":"Create "+kind.toLowerCase()}</button></div>
         </form>}
       </>}
     </div>}
@@ -264,49 +280,3 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
 }
 
 
-function Agenda({base,data}){
-  const [closed,toggle]=useState(false);
-  const [offset,page]=useState(0);
-  const [result,set]=useState(null);
-  const [busy,lock]=useState(false);
-  const [revision,reload]=useState(0);
-  useEffect(()=>{
-    const c=new AbortController();
-    set(null);
-    api.get(base+"/agenda",{params:{closed,offset},signal:c.signal}).then(r=>set(r.data))
-      .catch(e=>{if(!c.signal.aborted){failed(e);set(false);}});
-    return ()=>c.abort();
-  },[base,closed,offset,revision]);
-  async function resolve(m){
-    lock(true);
-    try{
-      await api.put(base+"/tasks/"+m.id+"?done="+!closed);
-      if(offset&&result.items.length===1)page(offset-25);
-      else reload(x=>x+1);
-    }catch(e){failed(e);}finally{lock(false);}
-  }
-  return <section>
-    <div className="cr-line">
-      <h3 className="mr-auto font-semibold">Meetings, inspections and actions</h3>
-      {[false,true].map(value=><button key={String(value)} aria-pressed={closed===value} onClick={()=>{toggle(value);page(0);}}>{value?"Completed":"Open"}</button>)}
-    </div>
-    {result===null?<p role="status">Loading agenda…</p>:!result?<button onClick={()=>reload(x=>x+1)}>Retry</button>:<>
-      {!result.items.length&&<p>No entries here. Schedule a meeting, inspection or action under Discussion.</p>}
-      {result.items.map(m=><article key={m.id} className="border-t py-3">
-        <div className="cr-line"><strong>{m.kind}</strong>
-          {m.due&&<time dateTime={m.due} className={!closed&&Date.parse(m.due)<Date.now()?"text-amber-800":""}>{new Date(m.due).toLocaleString()}</time>}
-          <span>{m.name}</span>
-          {!data.locked&&data.role!=="viewer"&&(data.role!=="editor"||m.sender===data.me)&&
-            <button disabled={busy} className="ml-auto" onClick={()=>resolve(m)}>{closed?"Reopen":"Mark complete"}</button>}
-        </div>
-        <p>{m.body}</p>
-        {m.filename&&<a href={API+base+"/messages/"+m.id+"/file"}>{m.filename} ↓</a>}
-        {m.last_update&&<small className="block">{m.last_update.kind} · {m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
-      </article>)}
-      <div className="cr-line">
-        {offset>0&&<button onClick={()=>page(offset-25)}>Previous</button>}
-        {result.more&&<button onClick={()=>page(offset+25)}>Next</button>}
-      </div>
-    </>}
-  </section>;
-}

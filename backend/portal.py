@@ -1086,8 +1086,13 @@ async def save_client_responses(project_id: str, data: ResponsesInput, user: dic
 async def submit_client_project(project_id: str, user: dict = Depends(current_client_write)):
     from app.api.collaboration import room
     from app.services.project_access import require
-    p,role=await room(project_id,user)
-    require(p,user,role,"submit")
+    try:
+        p=await _get_owned_project(project_id,user)
+    except HTTPException as exc:
+        if exc.status_code!=404:
+            raise
+        p,role=await room(project_id,user)
+        require(p,user,role,"submit")
     if p.get("under_configuration"):
         raise HTTPException(status_code=409, detail="Checklist under configuration — this project type cannot be submitted yet.")
     if p.get("status") not in ("draft", "changes_requested"):
