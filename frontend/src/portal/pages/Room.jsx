@@ -112,6 +112,14 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     if(chatRequest){select("Discussion");show(true);}
   },[chatRequest]);
   const [kind,choose]=useState("Message");
+  const [clock,tick]=useState(Date.now);
+  useEffect(()=>{
+    if(!open||kind!=="Meeting")return;
+    const next=Math.min(...messages.filter(m=>!m.done).map(m=>Date.parse(m.due)).filter(d=>d>clock));
+    if(!Number.isFinite(next))return;
+    const timer=setTimeout(()=>tick(Date.now()),Math.min(2147483647,Math.max(1,next-Date.now())));
+    return ()=>clearTimeout(timer);
+  },[messages,clock,kind,open]);
   const [unread,dots]=useState([]);
   const [file,name]=useState("");
   const list=useRef(null);
@@ -215,15 +223,16 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   return <>
     {expanded&&<h2 className="text-xl font-semibold">{data?.name||"Shared project"}</h2>}
     <div className="cw-tools">
-      {expanded&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
+      {expanded&&(can(data,"assessment")||can(data,"documents"))&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
       {count>0&&<button className="cw-primary" onClick={()=>enter("Assessment")}>{count} changes requested →</button>}
       {(!expanded||can(data,"read_chat"))&&<button onClick={()=>{choose("Message");enter("Discussion");}}><MessagesSquare size={16}/>Project chat</button>}
-      {(overview||can(data,"manage_team")&&expanded)&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
+      {(overview||(can(data,"manage_team")&&expanded))&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
       {expanded&&data?.status==="draft"&&can(data,"info")&&<button onClick={()=>enter("Project information")}>Edit project</button>}
       {expanded&&can(data,"submit")&&["draft","changes_requested"].includes(data?.status)&&<button disabled={busy} onClick={()=>window.confirm("Submit this project for review?")&&run(async()=>{await api.post("/client/projects/"+pid+"/submit");toast.success("Submitted for review");})}>Submit for review</button>}
       {!expanded&&["forwarded","certified","rejected"].includes(status||overview?.project.status)&&<button onClick={()=>enter("Certification record")}>Certification record</button>}
       <button aria-label="Activity history" title="Activity history" onClick={()=>enter("Activity")}><History size={17}/></button>
     </div>
+    {!open&&expanded&&error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
     {open&&<Panel side={tab==="Activity"} close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
     {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
     {!error&&(!data||view!==data.view)&&<p role="status">Loading…</p>}
@@ -249,7 +258,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
             <p>{m.body}</p>
             {m.kind!=="Message"&&<div className="cr-line">
               {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
-              {!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Date.now()))}
+              {!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Math.max(clock,Date.now())))}
                 className={m.done?"cw-quiet":""} onClick={()=>{if(m.done&&!window.confirm("Reopen this "+kind.toLowerCase()+"?"))return;
                 run(async()=>{await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
                   merge(rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));reload(n=>n+1);
@@ -266,8 +275,8 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
           run(async()=>{await api.post(base+"/messages",payload);reload(n=>n+1);
             requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form,false);
         }}>
-          <div className="cr-line"><input type="hidden" name="kind" value={kind}/>
-          {kind!=="Message"&&<input type="datetime-local" aria-label="Date and time" name="due" required/>}</div>
+          <input type="hidden" name="kind" value={kind}/>
+          {kind!=="Message"&&<label className="cr-line">{kind==="Meeting"?"Starts":"Due"} · local time<input type="datetime-local" aria-label="Date and time" name="due" required/></label>}
           <textarea rows={2} name="body" maxLength={4000} placeholder={kind==="Message"?"Write a message…":"Describe this "+kind.toLowerCase()+"…"}/>
           <div className="cr-line">{can(data,"upload")&&<label className="cursor-pointer"><Paperclip size={16} className="inline"/> {file||"Attach file · 10 MB"}
           <input type="file" name="file" className="sr-only" capture={kind==="Inspection"?"environment":undefined} accept={kind==="Inspection"?"image/jpeg,image/png,image/webp":".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv"} onChange={e=>name(e.target.files[0]?.name||"")}/></label>}

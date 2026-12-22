@@ -38,7 +38,7 @@ async def room(pid, user, *, access_only=False, fields=()):
     projection={"_id":0}
     if access_only or fields:
         projection.update({key:1 for key in fields})
-        projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1)
+        projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if role in policy.MEMBER:
@@ -164,7 +164,7 @@ async def permission(pid:str,uid:str,level:Literal["viewer","editor"],user=Depen
 
 @router.delete("/{pid}/members/{uid}")
 async def revoke(pid:str,uid:str,user=Depends(current_client_write)):
-    p,role = await room(pid,user)
+    p,role = await room(pid,user,access_only=True)
     team_admin(p,user,role)
     member=next((m for m in p.get("members",[]) if m["id"]==uid),None)
     if p["status"] in LOCKED or not member or (role!="owner" and member["level"]=="manager"):
@@ -304,7 +304,7 @@ async def details(pid:str,user=Depends(read),view:Literal["summary","checklist",
         "city":(p.get("location") or {}).get("city","") if "info" in rights else "",
         "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),
         "name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
-        "editable":"edit" in rights and p["status"] in ("draft","changes_requested"),
+        "editable":role in policy.MEMBER | {"owner"} and "edit" in rights and p["status"] in ("draft","changes_requested"),
         "members":p.get("members",[]) if role=="owner" else [],"permissions":sorted(rights),
         "assisted":p.get("assisted",False),"history":sorted(events,key=lambda h:h.get("at","")),
         "responses":subset("responses","assessment"),"evidence":subset("evidence","documents"),
@@ -346,7 +346,7 @@ def schedule(value,legacy=False):
 @router.post("/{pid}/messages")
 async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Action","Inspection"]=Form("Message"),
                due:str=Form(""),file:UploadFile|None=File(None),user=Depends(write)):
-    p,role=await room(pid,user)
+    p,role=await room(pid,user,access_only=True)
     if role=="viewer" or p["status"] in LOCKED:
         raise HTTPException(403,"Discussion is read-only.")
     if (not body.strip() and not file) or len(body)>4000 or len(due)>40:
@@ -354,6 +354,8 @@ async def send(pid:str,body:str=Form(""),kind:Literal["Message","Meeting","Actio
     policy.require(p,user,role,policy.CHANNEL[kind])
     if file:
         policy.require(p,user,role,"upload")
+    if kind=="Message":
+        due=""
     if kind=="Meeting" or due:
         due=schedule(due).isoformat()
     mid=uuid4().hex
@@ -400,7 +402,9 @@ async def receipt(pid:str,data:Receipt,user=Depends(write)):
     patch={"delivered":user["id"]}
     if data.seen:
         patch["seen"]=user["id"]
-    await db.room_messages.update_many({"project":pid,"id":{"$in":data.ids}},
+    await db.room_messages.update_many({"project":pid,"id":{"$in":data.ids},
+        "seen" if data.seen else "delivered":{"$ne":user["id"]},
+        "$or":[{"sender":{"$ne":user["id"]}},{"updated_by":{"$exists":True,"$ne":user["id"]}}]},
                                        {"$addToSet":patch,"$set":{"changed_at":now_iso()}})
     return {"ok":True}
 
@@ -509,7 +513,7 @@ async def publish(pid:str,aid:str,confirmation:Confirmation,user=Depends(write))
 
 @router.put("/{pid}/tasks/{mid}")
 async def resolve(pid:str,mid:str,done:bool,user=Depends(write)):
-    p,role=await room(pid,user)
+    p,role=await room(pid,user,access_only=True)
     if role=="viewer" or p["status"] in LOCKED:
         raise HTTPException(403,"Read only.")
     query={"project":pid,"id":mid,"kind":{"$in":["Meeting","Action","Inspection"]}}
@@ -671,8 +675,6 @@ async def contribute_file(pid:str,key:str=Form(...),document:str=Form(""),file:U
         if not previous or previous.get("uploaded_by")!=user["id"] or previous.get("stage")!=p.get("evidence_stage"):
             raise HTTPException(403,"Only your own current-stage evidence can be replaced.")
         document=previous.get("document","")
-    if role=="reviewer":
-        raise HTTPException(403,"Editing unavailable.")
     row=next((i for c in project_view_template(p)["categories"] if c["order"]<=p.get("current_category_index",0)
               for i in c["criteria"] if i["id"]==key),None)
     stage=p.get("evidence_stage")
@@ -835,7 +837,7 @@ def team_admin(p,user,role):
 
 @router.get("/{pid}/access")
 async def project_access(pid:str,user=Depends(current_client)):
-    p,role=await room(pid,user)
+    p,role=await room(pid,user,fields=("template_snapshot","project_type","occupancy_type"))
     team_admin(p,user,role)
     directory=await db.team_members.find({"owner":p["client_id"],"status":"active"},
         {"_id":0,"uid":1,"name":1,"designation":1,"email":1,"level":1}).sort("name",1).to_list(1000)
@@ -849,7 +851,7 @@ async def project_access(pid:str,user=Depends(current_client)):
 async def assign_access(pid:str,data:AccessChange,user=Depends(current_client_write)):
     from app.api.team import deadline, invitation
     import asyncio
-    p,role=await room(pid,user)
+    p,role=await room(pid,user,fields=("template_snapshot","project_type","occupancy_type"))
     team_admin(p,user,role)
     if p["status"] in LOCKED or data.version!=p.get("updated_at",""):
         raise HTTPException(409,"Project locked or changed. Refresh and try again.")
@@ -905,7 +907,7 @@ async def project_info(pid:str,data:ProjectInfo,user=Depends(current_client_writ
     policy.require(p,user,role,"info")
     if p["status"]!="draft" or p.get("updated_at","")!=data.version:
         raise HTTPException(409,"Refresh the draft first.")
-    if not data.name.strip() or escape(data.name,quote=False)!=data.name.replace("&","&amp;"):
+    if not data.name.strip() or any(escape(v,quote=False)!=v.replace("&","&amp;") for v in (data.name,data.city)):
         raise HTTPException(422,"Enter a valid project name.")
     changes={"name":data.name.strip(),"city":data.city.strip()}
     await modify(p,user,{"name":changes["name"],"location.city":changes["city"]},

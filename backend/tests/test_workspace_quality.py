@@ -92,6 +92,39 @@ def test_workspace_queries_and_access(monkeypatch):
             assert len(await collaboration.shared(user))==1
             doc,role=await collaboration.room("p",user,access_only=True)
             assert role=="editor" and "evidence" not in doc
+            from unittest.mock import AsyncMock
+            from app.services.project_access import Grant
+            owner={"id":"1","name":"Owner","role":"client"}
+            monkeypatch.setattr(team,"invitation",AsyncMock(return_value="sent"))
+            await db.team_members.update_one({"id":"1"},{"$set":{"name":"Editor","level":"editor"}})
+            await db.certification_projects.update_one({"id":"p"},{"$set":{"members":[],"template_snapshot":{
+                "categories":[{"order":0,"name":"Water","slug":"water","criteria":[{"id":"wc"}]}]}}})
+            model=await collaboration.project_access("p",owner)
+            request=collaboration.AccessChange(version=model["version"],assignments=[
+                Grant(uid="u1",level="manager",manage_team=True)])
+            assert (await collaboration.assign_access("p",request,owner))["saved"]==1
+            with pytest.raises(HTTPException):
+                await collaboration.room("p",user)
+            await collaboration.accept("p",user)
+            assert not (await collaboration.project_access("p",user))["owner"]
+            with pytest.raises(HTTPException):
+                await collaboration.assign_access("p",request,owner)
+            item=await collaboration.send("p","Review report","Action","",None,owner)
+            page=await collaboration.feed("p",user=user,kind="Message")
+            assert not page["rows"] and page["unread"]==["Action"]
+            await collaboration.receipt("p",collaboration.Receipt(ids=[item["id"]],seen=True),user)
+            assert not (await collaboration.feed("p",user=user,kind="Action"))["unread"]
+            assert (await collaboration.resolve("p",item["id"],True,user))["done"]
+            with pytest.raises(HTTPException):
+                await collaboration.resolve("p",item["id"],True,user)
+            assert (await collaboration.feed("p",user=owner,kind="Action"))["rows"][0]["done"]
+            model=await collaboration.project_access("p",owner)
+            request=collaboration.AccessChange(version=model["version"],assignments=[Grant(uid="u1",level="viewer")])
+            await collaboration.assign_access("p",request,owner)
+            with pytest.raises(HTTPException):
+                await collaboration.resolve("p",item["id"],False,user)
+            with pytest.raises(HTTPException):
+                await collaboration.project_access("p",user)
             await db.team_members.update_one({"id":"1"},{"$set":{"status":"blocked"}})
             assert not await collaboration.shared(user)
             with pytest.raises(HTTPException):
@@ -159,3 +192,17 @@ def test_meeting_time_and_roles(monkeypatch):
             asyncio.run(c.resolve("p","m",True,user))
         assert exc.value.status_code==code
     messages.update_one.assert_not_called()
+
+
+def test_preview_only_returns_rendered_pages():
+    import fitz
+    from base64 import b64decode
+    from app.api.files import render_page
+    with fitz.open() as doc:
+        doc.new_page()
+        doc.new_page()
+        raw=doc.tobytes()
+    page=render_page(raw,"sheet.pdf",2)
+    assert page["pages"]==2 and b64decode(page["image"]).startswith(b"\x89PNG")
+    with pytest.raises(HTTPException):
+        render_page(raw,"sheet.pdf",3)

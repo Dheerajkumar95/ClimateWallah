@@ -43,7 +43,7 @@ class Grant(BaseModel):
             if child in rights and parent not in rights:
                 raise HTTPException(422,f"Enable {parent.replace('_',' ')} first.")
         if self.sections is not None:
-            names={c["slug"] for c in project_view_template(project)["categories"]}
+            names={c["slug"] for c in project_view_template(project).get("categories",[])}
             if set(self.sections)!=names:
                 raise HTTPException(422,"Refresh the section list.")
             if (rights & DELEGATED) and any(v!="edit" for v in self.sections.values()):
@@ -87,7 +87,7 @@ def permitted_keys(p,user,role,action):
         return set()
     m=grant(p,user) if role in MEMBER else {}
     modes={"edit"} if action in {"edit","upload","replace","claim"} else {"view","edit"}
-    return {r["id"] for c in project_view_template(p)["categories"] if scope(m,c) in modes
+    return {r["id"] for c in project_view_template(p).get("categories",[]) if scope(m,c) in modes
             for r in c["criteria"]}
 
 

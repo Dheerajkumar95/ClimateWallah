@@ -10,7 +10,7 @@ const section={id:'wc',name:'Water Conservation',slug:'water',max_points:20,stat
 const score={claimed_total:3,total_max:100,band:'Pending',categories:{wc:3}};
 const decision={status:'Changes requested',feedback:'Attach updated plan'};
 const member={id:'m',name:'Ananya Kumar',email:'ananya.long.address@example.com',designation:'Architect',level:'viewer',status:'active',uid:'u',history:[]};
-const state={...project,role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
+const state={...project,me:'demo',role:'owner',decisions:{water:decision},sections:[section],responses:{water:{claimed_points:3}},evidence:{},version:'v1',members:[],stage:'precertification'};
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
   const failures=[];
@@ -91,7 +91,7 @@ async function run(){
       await page.getByRole('button',{name:'Team & access'}).click();
       await page.getByLabel(/Select all results/).check();
       await page.getByLabel('Project role').selectOption('manager');
-      await page.getByLabel(/Submit for review/).check();
+      await page.getByRole('checkbox',{name:/Submit for review/}).check();
       await check('permissions');
       await page.keyboard.press('Escape');
       role='reviewer';

@@ -1049,7 +1049,7 @@ async def reviewer_review_evidence(project_id: str, file_id: str, data: Evidence
         {"id": project_id, "status": p["status"], "reviewer_id": user["id"], f"evidence.{data.criterion_id}.id": file_id},
         {"$set": {f"evidence.{data.criterion_id}.$.status": data.status, f"evidence.{data.criterion_id}.$.review": review, "updated_at":now_iso()},
          "$push":{"score_history":{"criterion":data.criterion_id,"actor_id":user["id"],"actor":user.get("name"),
-            "kind":"File review","at":review["at"],"before":{"file":prior.get("original_name"),"status":prior.get("status")},
+            "kind":"File review","file_id":file_id,"at":review["at"],"before":{"file":prior.get("original_name"),"status":prior.get("status")},
             "after":review}}},
     )
     if not result.matched_count:

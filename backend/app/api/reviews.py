@@ -17,7 +17,7 @@ FINAL={"Approved","Partial approval","Rejected"}
 
 
 def rows(p):
-    return {r["id"]:r for c in project_view_template(p)["categories"] for r in c["criteria"]}
+    return {r["id"]:r for c in project_view_template(p).get("categories",[]) for r in c["criteria"]}
 
 
 def unresolved(p):
