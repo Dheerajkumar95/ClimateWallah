@@ -34,7 +34,7 @@ export default function EnergyWizard({audit, schema, user, role, run, busy, onCl
     api.get(`${base}/form`).then(({data}) => {
       if (!live) return;
       setForm(data); setPeriod(data.start || '');
-      const target = sections.some(item => item.id === initialStep) ? initialStep : data.current_section || sections[0]?.id;
+      const target = sections.some(item => item.id === initialStep) ? initialStep : sections.find(item => item.id === data.current_section)?.id || sections[0]?.id;
       loadSection(data, target);
     }).catch(e => {if (live) setError(errorMessage(e));});
     return () => {live = false;};

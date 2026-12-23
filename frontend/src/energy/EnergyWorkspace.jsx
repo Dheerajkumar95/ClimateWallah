@@ -1,5 +1,7 @@
 import {toast} from 'sonner';
 import {Panel, SearchField, Skeleton} from "@/theme/Controls";
+import {canEdit, billsSection} from './auditRights';
+import AuditTeam from './AuditTeam';
 import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useLocation, useSearchParams} from 'react-router-dom';
@@ -112,12 +114,13 @@ export default function EnergyWorkspace({role}) {
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
-    const [result, people] = await Promise.all([
+    const [result, people, shared] = await Promise.all([
       view.audit ? api.get(`/energy/audits/${view.audit}`) : api.get('/energy/audits'),
       role === 'admin' ? api.get('/energy/auditors') : Promise.resolve({data: []}),
+      !view.audit && role === 'client' ? api.get('/energy/shared') : Promise.resolve({data:[]}),
     ]);
     if (sequence !== requestSequence.current || !mounted.current) return;
-    if (view.audit) setAudit(result.data); else setAudits(result.data);
+    if (view.audit) setAudit(result.data); else setAudits([...result.data, ...(Array.isArray(shared.data) ? shared.data : [])]);
     setAuditors(people.data);
   }, [view.audit, role]);
 
@@ -179,9 +182,18 @@ export default function EnergyWorkspace({role}) {
   }
   const back = () => navigate({});
   const edit = step => navigate({audit: audit.id, edit: true, step});
-  const activeTab = tabIds.includes(view.tab) ? view.tab : 'workbook';
+  const rights = audit?.shared_access;
+  const owner = audit && role === 'client' && !rights;
+  const visible = rights ? {...schema, sections:(schema?.sections || []).filter(s => rights[s.id])} : schema;
+  const writable = React.useMemo(() => {
+    if (!audit || !schema?.sections) return null;
+    return {...schema, sections:schema.sections.filter(s => canEdit(audit,role,s.id))};
+  }, [audit,schema,role]);
+  const tabs = rights ? primaryTabs.filter(([id]) => id === 'workbook' || (id === 'bills' && rights[billsSection])) : primaryTabs;
+  const activeTab = (rights ? tabs.some(([id]) => id === view.tab) : tabIds.includes(view.tab)) ? view.tab : 'workbook';
+  const pending = audits.filter(row => row.pending);
   const periods = [...new Set(audits.flatMap(item => item.expected?.length ? item.expected : [item.start]).filter(Boolean).map(month => month.slice(0, 4)))].sort().reverse();
-  const filtered = audits.filter(item => (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = audits.filter(item => !item.pending && (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()));
   function onDeleted(id) {
     setDeleting(null);
     setAudits(rows => rows.filter(row => row.id !== id));
@@ -197,45 +209,52 @@ export default function EnergyWorkspace({role}) {
     <header className="cw-hero"><div><div className="cw-eyebrow">CLIMATEWALLAH / {role.toUpperCase()} WORKSPACE</div><h1>{view.audit ? audit?.name || 'AI Energy Audit' : 'AI Energy Audit'}</h1>
       <p>{view.edit ? 'Complete your building details, then upload the twelve monthly bills.' : view.audit ? `${audit?.city || 'Building location pending'} · ${audit?.start ? `${monthLabel(audit.start)} – ${monthLabel(audit.expected?.at(-1))}` : 'Audit period pending'}` : 'Your building data, electricity bills and energy decisions in one place.'}</p></div>
       {!view.audit && !view.create && role === 'client' && <button type="button" className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={18}/> Create AI Energy Audit</button>}
-      {audit && !view.edit && role === 'client' && <button type="button" disabled={busy} className={audit.status === 'draft' ? 'cw-primary' : ''} onClick={() => edit('')}><Pencil size={16}/>{audit.status === 'draft' ? 'Continue audit details' : 'Edit building details'}</button>}
+      {audit && !view.edit && <div className="ea-hero-actions">
+        {owner && <AuditTeam audit={audit}/>}
+        {!!writable?.sections.length && <button type="button" disabled={busy} className={audit.status === 'draft' ? 'cw-primary' : ''} onClick={() => edit('')}><Pencil size={16}/>{audit.status === 'draft' ? 'Continue audit details' : 'Edit building details'}</button>}
+      </div>}
     </header>
     {error && <p role="alert" className="cw-error">{error}</p>}{notice && <p role="status" className="cw-notice">{notice}</p>}
     {busy && <p className="ea-working" role="status">Working… Your changes are being processed.</p>}
     {loading ? <div className="cw-card ea-loading" role="status">Loading {view.audit ? 'audit' : 'portfolio'}…</div>
       : view.create && !view.audit ? <div className="cw-card ea-start-panel"><Building2 size={34}/><h2>Start a new building audit</h2><p>Work through the building-data sections at your own pace. Your saved draft will appear in the portfolio.</p>{role === 'client' && <button className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={17}/> Create AI Energy Audit</button>}</div>
         : !view.audit ? <>
-          <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length} {audits.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
+          {pending.map(item => <article className="cw-card ea-invitation" key={item.id}>
+            <div><strong>{item.name}</strong><small>Audit invitation · {pretty(item.level)} · Expires {new Date(item.expires).toLocaleDateString()}</small></div>
+            {['accept','decline'].map(action => <button key={action} disabled={busy} onClick={() => run(() => api.put('/energy/audits/' + item.id + '/access',{action,version:item.version}),true,action === 'accept' ? 'Audit added to your portfolio.' : 'Invitation declined.')}>{pretty(action)}</button>)}
+          </article>)}
+          <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length - pending.length} {audits.length - pending.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
             <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<SearchField aria-label="Find an audit" placeholder="Building, city or audit ID" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
           </div>
           {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <article key={item.id} className="ea-audit-tile">
             <button type="button" className="ea-portfolio-card" onClick={() => navigate({audit: item.id})}>
-            <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{pretty(item.status || 'draft')}</span></span>
+            <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{item.shared ? 'Shared · ' + pretty(item.level) : pretty(item.status || 'draft')}</span></span>
             <strong>{item.name || 'Untitled audit'}</strong><span className="ea-card-city">{item.city || 'Add building details'}</span><span className="ea-card-period"><CalendarDays size={15}/>{item.start ? `${monthLabel(item.start)} – ${monthLabel(item.expected?.at(-1))}` : 'Audit period not selected'}</span>
             <span className="ea-card-footer">{item.status === 'draft' ? 'Open saved draft' : 'View audit details'}<ChevronRight size={16}/></span>
           </button>
-            {role === 'client' && item.status === 'draft' && <div className="ea-draft-actions">
+            {role === 'client' && !item.shared && item.status === 'draft' && <div className="ea-draft-actions">
               <button type="button" onClick={() => navigate({audit:item.id, edit:true})}><Pencil size={15}/> Edit draft</button>
               {item.can_delete && <button type="button" className="ea-trash" title="Delete draft"
                 aria-label={'Delete draft ' + (item.name || 'Untitled audit')} onClick={() => setDeleting(item)}><Trash2 size={17}/></button>}
             </div>}
-          </article>)}</div> : <div className="cw-card ea-empty"><FolderOpen size={36}/><h2>{audits.length ? 'No audits match your search' : 'Your audits will appear here'}</h2><p>{audits.length ? 'Try another building name or reporting year.' : role === 'auditor' ? 'An administrator must approve your account and assign an audit to you.' : 'Create an audit to begin collecting building information and monthly bills.'}</p></div>}
+          </article>)}</div> : <div className="cw-card ea-empty"><FolderOpen size={36}/><h2>{audits.length > pending.length ? 'No audits match your search' : 'Your audits will appear here'}</h2><p>{audits.length > pending.length ? 'Try another building name or reporting year.' : role === 'auditor' ? 'An administrator must approve your account and assign an audit to you.' : 'Create an audit to begin collecting building information and monthly bills.'}</p></div>}
           {deleting && <DeleteAudit item={deleting} close={() => setDeleting(null)} onDeleted={onDeleted}/>}
           {role !== 'client' && <div className="ea-workspace-tools"><button type="button" aria-expanded={!!adminTools} onClick={() => setAdminTools(adminTools ? '' : role === 'admin' ? 'auditors' : 'credentials')}><Settings2 size={17}/>{role === 'admin' ? 'Administration tools' : 'My auditor credentials'}</button>
             {role === 'admin' && adminTools && <><nav className="cw-section-nav"><button className={adminTools === 'auditors' ? 'cw-section-active' : ''} onClick={() => setAdminTools('auditors')}>Auditors</button><button className={adminTools === 'tariffs' ? 'cw-section-active' : ''} onClick={() => setAdminTools('tariffs')}>Verified tariffs</button></nav>{adminTools === 'auditors' ? <AuditorAdministration auditors={auditors} run={run} busy={busy}/> : <Tariffs run={run}/>}</>}
             {role === 'auditor' && adminTools && <AuditorCredentials/>}
           </div>}
         </> : !audit ? <div className="cw-card"><h2>Audit could not be opened</h2><p>Check that the audit is assigned to your account, or try loading it again.</p><button onClick={() => {setError(''); setLoading(true); refresh().catch(e => setError(errorMessage(e))).finally(() => setLoading(false));}}>Retry audit</button></div>
-          : view.edit && role === 'client' ? schema ? <EnergyWizard key={audit.id} audit={audit} schema={schema} user={user} role={role} run={run} busy={busy} initialStep={view.step} onDirtyChange={markDirty} onClose={() => navigate({audit: audit.id})}
-            onFinish={async () => {await refresh(); navigate({audit: audit.id, tab: 'reports'});}}/> : schemaFallback
+          : view.edit && (!schema || writable?.sections.length) ? schema ? <EnergyWizard key={audit.id} audit={audit} schema={writable} user={user} role={role} run={run} busy={busy} initialStep={view.step} onDirtyChange={markDirty} onClose={() => navigate({audit: audit.id})}
+            onFinish={async () => {await refresh(); navigate({audit: audit.id, tab: rights ? 'workbook' : 'reports'});}}/> : schemaFallback
             : <>
-              <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span><span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span></div><p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p></div>
+              <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span>{(!rights || rights[billsSection]) && <span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span>}</div>{rights ? <p>Shared audit</p> : <p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p>}</div>
               {role === 'admin' && <section className="ea-assignment"><div><h2>{audit.auditor_id ? 'Assigned auditor' : 'Assign an auditor'}</h2><p>Choose an approved professional for this project.</p></div><label>Auditor<select value={assigned} onChange={event => setAssigned(event.target.value)}><option value="">Select approved auditor</option>{auditors.filter(person => person.auditor_status === 'approved' && !!person.is_demo === !!audit.is_demo && (!audit.is_demo || person.demo_batch_id === audit.demo_batch_id)).map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label><button disabled={!assigned || busy} onClick={() => run(() => api.post(`${base}/assign`, {auditor_id: assigned}), true, 'Auditor assignment updated.')}>{audit.auditor_id ? 'Reassign auditor' : 'Assign auditor'}</button></section>}
               {role === 'auditor' && audit.status === 'assigned' && <div className="ea-inline-info"><div><strong>This audit is assigned to you</strong><p>Begin the review when you are ready to check its data and documents.</p></div><button className="cw-primary" disabled={busy} onClick={() => run(() => api.post(`${base}/review/start`), true, 'Review started. The client can see this update in the timeline.')}><CheckCircle2 size={16}/> Start review</button></div>}
-              <nav className="ea-primary-tabs" aria-label="Audit sections">{primaryTabs.map(([id, label]) => <button type="button" disabled={busy} key={id} className={activeTab === id ? 'is-active' : ''} aria-pressed={activeTab === id} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}<button type="button" disabled={busy} aria-expanded={tools} onClick={() => setTools(!tools)}><Settings2 size={16}/> More tools</button></nav>
-              {(tools || secondaryTabs.some(([id]) => id === activeTab)) && <nav className="cw-section-nav ea-secondary-tabs" aria-label="Additional project tools">{secondaryTabs.map(([id, label]) => <button key={id} disabled={busy} className={activeTab === id ? 'cw-section-active' : ''} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}</nav>}
-              {activeTab === 'workbook' && (schema ? <AuditBuildingData audit={audit} schema={schema} role={role} onEdit={edit} run={run} busy={busy}/> : schemaFallback)}
+              <nav className="ea-primary-tabs" aria-label="Audit sections">{tabs.map(([id, label]) => <button type="button" disabled={busy} key={id} className={activeTab === id ? 'is-active' : ''} aria-pressed={activeTab === id} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}{!rights && <button type="button" disabled={busy} aria-expanded={tools} onClick={() => setTools(!tools)}><Settings2 size={16}/> More tools</button>}</nav>
+              {!rights && (tools || secondaryTabs.some(([id]) => id === activeTab)) && <nav className="cw-section-nav ea-secondary-tabs" aria-label="Additional project tools">{secondaryTabs.map(([id, label]) => <button key={id} disabled={busy} className={activeTab === id ? 'cw-section-active' : ''} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}</nav>}
+              {activeTab === 'workbook' && (schema ? <AuditBuildingData audit={audit} schema={visible} role={role} onEdit={edit} run={run} busy={busy}/> : schemaFallback)}
               {activeTab === 'bills' && <section className="cw-card"><MonthlyBills audit={audit} role={role} user={user} run={run} busy={busy} onDirtyChange={markDirty}/></section>}
-              {activeTab === 'bills' && <MeterComparison key={audit.id} audit={audit}/>}
+              {!rights && activeTab === 'bills' && <MeterComparison key={audit.id} audit={audit}/>}
               {activeTab === 'reports' && <AuditReport audit={audit} role={role} user={user} run={run} busy={busy} onContinue={() => edit('')}/>}
               {activeTab === 'requests' && <AuditTimeline audit={audit} role={role} run={run} busy={busy}/>}
               {activeTab === 'visits' && <ProjectVisits audit={audit} role={role} run={run} busy={busy}/>}

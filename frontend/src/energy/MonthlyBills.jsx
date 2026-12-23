@@ -1,3 +1,4 @@
+import {canEdit, billsSection} from './auditRights';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {CheckCircle2, FileText, Upload, X, Plus} from 'lucide-react';
 import {api} from '@/lib/api';
@@ -56,6 +57,7 @@ function BillEditor({bill, role, busy, run, base, onDirtyChange}) {
 
 export default function MonthlyBills({audit, role, user, busy, run, onDirtyChange}) {
   const base = `/energy/audits/${audit.id}`;
+  const mayEdit = canEdit(audit,role,billsSection);
   const allMonths = [...new Set([...(audit.expected || []), ...(audit.requests || []).flatMap(request => request.months || [])])].sort();
   const [selected, setSelected] = useState('');
   const [consent, setConsent] = useState(false);
@@ -116,7 +118,7 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
     <div className="ea-panel-heading"><div><h2>Monthly electricity bills</h2><p>Upload each month, check the extracted values, and confirm them for analysis.</p></div>
       <span className="ea-status">{confirmed}/{(audit.expected || []).length || 12} confirmed</span></div>
     <div className="ea-bills-progress"><progress aria-label="Confirmed monthly bills" max={(audit.expected || []).length || 12} value={confirmed}/><span>{confirmed} confirmed · {uploaded - confirmed} to verify · {Math.max(0, (audit.expected || []).length - uploaded)} missing</span></div>
-    {role === 'client' && <div className="ea-upload-consent">
+    {mayEdit && <div className="ea-upload-consent">
       {demo ? <p>Demo bills use local extraction. You can review and confirm every value.</p>
         : <label className="cw-check"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)}/> Use the configured AI service to read uploaded bills. Files will be sent for external processing.</label>}
     </div>}
@@ -131,11 +133,11 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
             <span className={`ea-status ${bill?.confirmed ? 'is-complete' : bill ? 'is-pending' : ''}`}>{processing ? 'Processing…' : bill?.confirmed ? 'Confirmed' : bill ? 'Review values' : 'Missing'}</span>
           </button>
           {bill && <div className="ea-month-values"><span>{number(bill.data?.kwh)} kWh</span><span>{money(bill.data?.payable)}</span></div>}
-          {role === 'client' && <label className="ea-file-button"><Upload size={14}/>{bill ? 'Replace PDF' : 'Upload PDF'}<input aria-label={`${bill ? 'Replace' : 'Upload'} bill for ${monthLabel(month)}`} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => {upload(event.target.files[0], month, bill); event.target.value = '';}}/></label>}
+          {mayEdit && <label className="ea-file-button"><Upload size={14}/>{bill ? 'Replace PDF' : 'Upload PDF'}<input aria-label={`${bill ? 'Replace' : 'Upload'} bill for ${monthLabel(month)}`} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => {upload(event.target.files[0], month, bill); event.target.value = '';}}/></label>}
           {bill && <button type="button" className="ea-text-button" disabled={busy} onClick={() => openOriginal(bill)}>View original</button>}
         </article>;
       })}</div>}
-    {selectedBill && <BillEditor key={`${selectedBill.id}-${editorEpoch}`} bill={selectedBill} role={role} busy={busy} run={run} base={base}
+    {selectedBill && <BillEditor key={`${selectedBill.id}-${editorEpoch}`} bill={selectedBill} role={mayEdit ? role : 'viewer'} busy={busy} run={run} base={base}
       onDirtyChange={updateDirty}/>}
     {selected && !selectedBill && <div className="ea-inline-info"><Upload size={19}/><span>{monthLabel(selected)} is waiting for a bill. Upload its PDF using the month card.</span></div>}
     {preview && <div className="ea-modal-backdrop" role="presentation"><section ref={dialog} className="ea-pdf-dialog" role="dialog" aria-modal="true" aria-label={`Original bill for ${monthLabel(preview.month)}`}>

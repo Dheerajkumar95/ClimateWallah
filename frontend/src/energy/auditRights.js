@@ -1,0 +1,9 @@
+export const billsSection = '11_Energy_Bills';
+export const documentsSection = '12_Document_Checklist';
+
+export function canEdit(audit, role, section) {
+  if (role === 'auditor') {
+    return !!audit.auditor_edit && ['assigned','under_review','changes_requested'].includes(audit.status);
+  }
+  return role === 'client' && (!audit.shared_access || audit.shared_access[section] === 'edit');
+}
