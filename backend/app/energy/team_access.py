@@ -49,7 +49,8 @@ async def scoped(aid, u, section=None, edit=False):
     if u['role'] != 'client':
         a = await access(aid, u)
         if edit and (u['role'] != 'auditor' or not a.get('auditor_edit') or
-                     a['status'] not in {'assigned','under_review','changes_requested'}):
+                     (a['status'] not in {'assigned','under_review','changes_requested'} and
+                      not (a['status']=='draft' and a.get('draft_authorized')))):
             fail('The owner must allow editing for this assigned audit.', 403)
         return a
     a = await db.energy_audits.find_one({'id':aid,'status':{'$ne':'deleted'},
@@ -157,6 +158,8 @@ async def change(id:str, data:Change, u=Depends(client_write)):
         if not a.get('auditor_id'):
             fail('Assign an auditor first.',409)
         patch['auditor_edit'] = data.enabled
+        if not data.enabled:
+            patch['draft_submit'] = False
         event.update(enabled=data.enabled, auditor=a['auditor_id'])
     elif data.action == 'remove':
         if len(data.ids)!=1 or data.ids[0] not in members:

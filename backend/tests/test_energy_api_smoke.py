@@ -116,6 +116,7 @@ def test_energy_workflow():
             r=await c.post(base+'/assets',json={'tag':'AC-01','equipment':'AC','quantity':1,'stars':5}); assert r.status_code==200,r.text
             r=await c.get(base+'/report'); assert r.status_code==200 and r.content.startswith(b'%PDF')
             await login('other'); assert (await c.get(base)).status_code==404; assert (await c.get(base+'/bills/'+bid+'/file')).status_code==404
+            await login("client"); assert (await c.post(base+"/submit")).status_code == 200
             await login('admin'); r=await c.post(base+'/assign',json={'auditor_id':ids['auditor']}); assert r.status_code==200,r.text
             await login('auditor'); assert (await c.get(base)).status_code==200
             assert (await c.put(base+'/form/1_Project_Site',json=payload)).status_code == 403

@@ -1,3 +1,4 @@
+import DraftWork from "@/workspace/DraftWork";
 import AwardPanel from "./AwardPanel";
 import Room from "@/portal/pages/Room";
 import { DeleteDraft } from "./ProjectTools";
@@ -90,7 +91,7 @@ export default function ProjectOverview() {
   return (
     <div className="cert-overview" data-testid="project-overview">
       <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
-        {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
+        {project.status === "draft" && !project.reviewer_id && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
       {!d.under_configuration && <section className="studio-score">
         <div className="studio-ring" style={{"--progress": 100*score.claimed_total/(score.total_max||1)+"%"}}>
@@ -100,6 +101,7 @@ export default function ProjectOverview() {
         <div className="studio-progress"><div className="cert-stage"><span>{d.evidence_stage || "Assessment"}</span><b>{doneCount} of {sections.length} sections complete</b></div>
           <ProgressBar value={doneCount} max={sections.length || 1}/></div>
       </section>}
+      {!d.under_configuration && <DraftWork key={"draft"+id} project={project} role="client" reload={load}/>}
       <Room key={id} pid={id} overview={d} onUpdate={load}/>
       {project.status==="certified" && project.certification_type==="IGBC" && <AwardPanel pid={id}/>}
 

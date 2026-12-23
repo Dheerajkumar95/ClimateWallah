@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, EmailStr
 from portal_auth import require_role, require_role_write, current_client_write, current_client
 from database import db
 from seed import now_iso
-from app.services import storage
+from app.services import storage, draft_assignment as drafts
 from app.services.filing import FilingUpdate, filing_state, next_event
 from app.services.gnb_v4 import validate_claim
 from rating_template import project_view_template
@@ -53,7 +53,8 @@ async def room(pid, user, *, access_only=False, fields=()):
 
 def edit_allowed(p, role):
     if role == "reviewer":
-        return p.get("assisted") and p["status"] in ("assigned","submitted","under_review")
+        return p.get("assisted") and (p["status"] in ("assigned","submitted","under_review")
+                                      or (p["status"]=="draft" and p.get("draft_authorized")))
     return role in ("owner","editor") and p["status"] in ("draft","changes_requested")
 
 
@@ -180,7 +181,7 @@ async def assistance(pid:str, enabled:bool, user=Depends(current_client_write)):
     p,role = await room(pid,user)
     if role != "owner" or p["status"] in LOCKED:
         raise HTTPException(403,"Cannot change assistance.")
-    await modify(p,user,{"assisted":enabled},history(user,"Reviewer assistance",enabled=enabled))
+    await modify(p,user,{"assisted":enabled, "draft_submit":bool(enabled and p.get("draft_submit"))},history(user,"Reviewer assistance",enabled=enabled))
     return {"assisted":enabled}
 
 
@@ -913,3 +914,30 @@ async def project_info(pid:str,data:ProjectInfo,user=Depends(current_client_writ
     await modify(p,user,{"name":changes["name"],"location.city":changes["city"]},
         history(user,"Project information",before={"name":p["name"],"city":(p.get("location") or {}).get("city")},after=changes))
     return {"saved":True}
+
+@router.put("/{pid}/draft-work")
+async def draft_work(pid:str, data:drafts.DraftAction, user=Depends(write)):
+    project, _ = await room(pid,user)
+    return await drafts.update_draft(project,user,data)
+
+
+@router.post("/{pid}/complete-section/{section_id}")
+async def complete_section(pid:str, section_id:str, user=Depends(write)):
+    p, role = await room(pid,user)
+    if role != "reviewer" or p["status"] != "draft" or not edit_allowed(p, role):
+        raise HTTPException(403,"Draft editing permission required.")
+    categories = project_view_template(p)["categories"]
+    index = p.get("current_category_index",0)
+    if index >= len(categories) or categories[index]["id"] != section_id:
+        raise HTTPException(409,"Refresh and complete the current section first.")
+    section = categories[index]
+    if any(r["mandatory"] and not (p.get("responses",{}).get(r["id"]) or {}).get("met")
+           for r in section["criteria"]):
+        raise HTTPException(400,"Complete the mandatory requirements in this section first.")
+    completed = p.get("completed_categories") or []
+    if section_id in completed:
+        raise HTTPException(409,"Section already completed.")
+    await modify(p,user,{"completed_categories":[*completed,section_id],
+                         "current_category_index":min(index+1,len(categories)-1)},
+                 history(user,"Draft section completed",section=section_id))
+    return {"completed":section_id}
