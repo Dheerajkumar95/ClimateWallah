@@ -1,3 +1,4 @@
+import {useAssignmentGuard} from "@/workspace/Handover";
 import DraftWork from "@/workspace/DraftWork";
 import ReviewDesk from "./ReviewDesk";
 import Room from "@/portal/pages/Room";
@@ -37,6 +38,7 @@ export default function ReviewerProject() {
 
   useEffect(() => { load().catch(() => setP(false)); }, [load]);
 
+  useAssignmentGuard(p ? "/collaboration/"+id+"/draft-work" : null,"/reviewer/assignments");
   const editable = p && EDITABLE.includes(p.status);
   const tpl = p?.template;
 
@@ -106,6 +108,7 @@ export default function ReviewerProject() {
         </div>
       } />
       <Room key={id} pid={id} status={p.status}/>
+      {p.status!=="draft" && p.assignment?.instructions && <p className="mb-4 break-words rounded-xl bg-white p-3">Handover · {p.assignment.instructions}</p>}
       <DraftWork key={"draft"+id} project={p} role="reviewer" reload={load}/>
       {editable && !p.assisted && <p className="my-3 rounded-xl bg-slate-50 p-3 text-sm">
         To edit claims, ask the client to enable reviewer assistance in Team &amp; access. Refresh after permission is granted.

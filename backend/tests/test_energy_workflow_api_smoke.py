@@ -28,9 +28,9 @@ def test_guided_energy_workflow(monkeypatch):
         suffix = uuid.uuid4().hex[:10]
         password = 'CI-Only-Energy-42!'
         principals = {}
-        for role in ('client', 'other', 'auditor', 'unassigned', 'reviewer', 'admin'):
+        for role in ('client', 'other', 'auditor', 'unassigned', 'reviewer', 'replacement', 'admin'):
             uid = uuid.uuid4().hex
-            actual = 'client' if role == 'other' else 'auditor' if role == 'unassigned' else role
+            actual = 'client' if role == 'other' else 'auditor' if role == 'unassigned' else 'reviewer' if role=='replacement' else role
             actor = {'id': uid, 'name': 'CI '+role, 'email': f'{role}-{suffix}@example.test', 'role': actual,
                      'public_id': role+'-'+suffix, 'password_hash': hash_password(password), 'active': True,
                      'email_verified': True}
@@ -127,6 +127,31 @@ def test_guided_energy_workflow(monkeypatch):
             assert not locked['assisted'] and not locked['draft_submit']
             assert locked['submitted_by']==principals['reviewer']['id']
             assert (await c.post(desk+'/submit-draft')).status_code == 403
+            # An active review keeps its progress. No professional can replace themselves.
+            move = dict(payload,previous_id=payload['reviewer_id'],reviewer_id=principals['replacement']['id'],
+                        assignment_version=1,reason='Schedule conflict',instructions='Check pending credits',confirmed=True)
+            assert (await c.post(assign,json=move)).status_code==403
+            await login('admin')
+            assert (await c.post(assign,json=dict(move,reason='   '))).status_code==422
+            assert (await c.post(assign,json=dict(move,confirmed=False))).status_code==422
+            attempts=await asyncio.gather(c.post(assign,json=move),c.post(assign,json=move))
+            assert sorted(r.status_code for r in attempts)==[200,409], [r.text for r in attempts]
+            transferred=await db.certification_projects.find_one({'id':pid})
+            assert transferred['status']=='under_review' and transferred['responses']==responses
+            assert transferred['review_payment']['status']=='paid' and len(transferred['snapshots'])==1
+            entry=transferred['assignment_history'][-1]
+            assert entry['reason']==move['reason'] and entry['previous_reviewer_id']==move['previous_id']
+            assert entry['reviewer_id']==move['reviewer_id']
+            assert await db.notifications.count_documents({'key':{'$regex':'^'+entry['id']+'-'}})==3
+            assert not await db.reviewer_earnings.find_one({'project_id':pid})
+            await login('reviewer')
+            assert (await c.get(desk)).status_code==404
+            assert (await c.get(work+'/feed')).status_code==404
+            assert (await c.post(desk+'/forward',json={})).status_code==404
+            await login('replacement')
+            new_desk=(await c.get(desk)).json()
+            assert new_desk['assignment']['instructions']==move['instructions']
+            assert 'assignment_history' not in new_desk and not new_desk['assisted']
             await login('client')
             response = await c.post('/api/energy/drafts', json={})
             assert response.status_code == 200, response.text
@@ -433,4 +458,39 @@ def test_guided_energy_workflow(monkeypatch):
             legacy_form=(await c.get('/api/energy/audits/'+legacy['id']+'/form')).json()
             assert 'D42' not in legacy_form['sections']['1_Project_Site']['cells']
             assert legacy_form['migration_notes']
+            # Reassign a real expert draft containing a stored PDF and an open request.
+            url=separate_base+'/draft-work'
+            assert (await c.put(url,json=expert)).status_code==200
+            await login('admin')
+            first={'auditor_id':principals['auditor']['id']}
+            assert (await c.post(separate_base+'/assign',json=first)).status_code==200
+            await login('auditor')
+            assert (await c.put(url,json={'action':'awaiting_information','note':'Confirm usage'})).status_code==200
+            await login('client')
+            assert (await c.put(url,json={'action':'allow_submit'})).status_code==200
+            await login('admin')
+            change={'auditor_id':principals['unassigned']['id'],'previous_id':first['auditor_id'],
+                    'confirmed':True,'reason':'Leave','instructions':'Continue metering','assignment_version':1}
+            moved=await c.post(separate_base+'/assign',json=change)
+            assert moved.status_code==200,moved.text
+            assert (await c.post(separate_base+'/assign',json=change)).status_code==409
+            info=(await c.get(separate_base)).json()
+            assert info['assignment_history'][-1]['reason']=='Leave'
+            assert info['draft_stage']=='Awaiting information' and info['draft_note']=='Confirm usage'
+            assert info['auditor_edit'] and not info['draft_submit'] and info['expert_request']['note']==expert['note']
+            original=separate_base+'/bills/'+uploaded.json()['id']+'/file'
+            await login('auditor')
+            for suffix_path in ('','/room','/form','/draft-work'):
+                assert (await c.get(separate_base+suffix_path)).status_code==404
+            assert (await c.get(original)).status_code==404
+            assert (await c.post(separate_base+'/submit')).status_code==404
+            await login('unassigned')
+            assert (await c.get(original)).status_code==200
+            assert (await c.get(separate_base+'/room')).status_code==200
+            assert 'assignment_history' not in (await c.get(separate_base)).json()
+            assert (await c.post(separate_base+'/submit')).status_code==403
+            await login('admin')
+            await db.energy_audits.update_one({'id':separate['id']},{'$set':{'status':'completed'}})
+            reverse=dict(change,auditor_id=first['auditor_id'],previous_id=change['auditor_id'],assignment_version=2)
+            assert (await c.post(separate_base+'/assign',json=reverse)).status_code==409
     asyncio.run(exercise())

@@ -1,3 +1,4 @@
+import {Handover,AssignmentHistory} from "@/workspace/Handover";
 import {SearchField} from "@/theme/Controls";
 import PortfolioInsights from "@/workspace/PortfolioInsights";
 import AwardPanel from "@/portal/pages/AwardPanel";
@@ -69,7 +70,7 @@ export default function PortalProjects() {
             <td className="px-4 py-3">
               {project.reviewer && <div className="mb-1 text-[#172033]">{project.reviewer.name}</div>}
               {project.status==="draft" && <small className="block">{project.expert_requested && "Expert · "}{project.draft_stage || "Client authorization required"}</small>}
-              {(project.status==="draft" && project.draft_authorized && !project.reviewer_id && !project.under_configuration) || ["submitted", "changes_requested", "assigned", "under_review"].includes(project.status) ? (
+              {(project.status==="draft" && project.draft_authorized && !project.under_configuration) || ["submitted", "changes_requested", "assigned", "under_review"].includes(project.status) ? (
                 <button
                   type="button"
                   onClick={() => setAssignId(project.id)}
@@ -162,6 +163,7 @@ function ProjectDetailModal({ projectId, onClose }) {
           </div>
 
           <div>
+            <AssignmentHistory entries={detail.assignment_history}/>
             <h3 className="mb-3 font-semibold text-[#111827]">Building information</h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {Object.entries(detail.building_info || {}).map(([key, value]) => (
@@ -211,6 +213,7 @@ function ProjectDetailModal({ projectId, onClose }) {
 function AssignModal({ projectId, reviewers, onClose, onDone }) {
   const [detail, setDetail] = useState(null);
   const [search,setSearch] = useState("");
+  const [transfer,setTransfer] = useState({});
   const [selectedReviewer, setSelectedReviewer] = useState(null);
   const [meta, setMeta] = useState({ due_date: "", priority: "normal", instructions: "" });
   const [busy, setBusy] = useState(false);
@@ -224,7 +227,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
           setMeta({
             due_date: data.assignment.due_date || "",
             priority: data.assignment.priority || "normal",
-            instructions: data.assignment.instructions || "",
+            instructions: "",
           });
         }
       })
@@ -238,12 +241,16 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
     }
     setBusy(true);
     try {
-      await api.post("/admin/portal/assign", {
+      const result = await api.post("/admin/portal/assign", {
+        previous_id:detail.reviewer_id || null,
+        assignment_version:detail.assignment_version || 0,
+        ...transfer,
         project_id: projectId,
         reviewer_id: selectedReviewer,
         ...meta,
       });
-      toast.success("Reviewer assigned");
+      if (result.data.notifications_sent===false) toast.warning("Assigned. Some notifications could not be delivered.");
+      else toast.success(detail.reviewer_id ? "Reviewer reassigned" : "Reviewer assigned");
       onDone();
     } catch (error) {
       toast.error(apiError(error.response?.data?.detail));
@@ -269,7 +276,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white" onClick={(event) => event.stopPropagation()} data-testid="assign-modal">
         <div className="flex items-center justify-between border-b border-[#E4E7EC] px-6 py-4">
-          <h2 className="text-lg font-medium text-[#172033]">Assign reviewer</h2>
+          <h2 className="text-lg font-medium text-[#172033]">{detail?.reviewer_id ? "Reassign reviewer" : "Assign reviewer"}</h2>
           <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
         </div>
 
@@ -282,7 +289,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
             <input type="search" className="w-full rounded-xl border p-3" placeholder="Search by name or specialisation" aria-label="Find reviewer" value={search} onChange={e=>setSearch(e.target.value)}/>
             <div className="max-h-[38vh] space-y-2 overflow-y-auto pr-1">
               {reviewers.length === 0 && <p className="text-sm text-[#667085]">No reviewers yet — create one first.</p>}
-              {reviewers.filter(r=>[r.name,r.specialisation].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((reviewer) => {
+              {reviewers.filter(r=>!!r.is_demo===!!detail.is_demo && (!detail.is_demo || detail.demo_batch_id===r.demo_batch_id) && [r.name,r.specialisation].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((reviewer) => {
                 const typeMatches = !reviewer.project_types?.length || reviewer.project_types.includes(detail.project_type);
                 return (
                   <button
@@ -290,7 +297,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                     aria-pressed={selectedReviewer===reviewer.id}
                     disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
                     type="button"
-                    onClick={() => setSelectedReviewer(reviewer.id)}
+                    onClick={() => {setSelectedReviewer(reviewer.id);setTransfer({...transfer,confirmed:false});}}
                     data-testid={`assign-reviewer-${reviewer.id}`}
                     className={`w-full rounded-xl border p-3 text-left transition-colors ${selectedReviewer === reviewer.id ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC] hover:border-[#27F580]"}`}
                   >
@@ -320,35 +327,26 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
                 </select>
               </Field>
               <div className="sm:col-span-2">
-                <Field label="Internal instructions"><TextInput value={meta.instructions} onChange={(value) => setMeta({ ...meta, instructions: value })} data-testid="assign-instructions" /></Field>
+                <Field label="Handover instructions (optional)"><TextInput value={meta.instructions} onChange={(value) => setMeta({ ...meta, instructions: value })} data-testid="assign-instructions" /></Field>
               </div>
             </div>
 
+            {detail.reviewer_id && <Handover from={detail.reviewer?.name || detail.reviewer_id}
+              to={reviewers.find(r=>r.id===selectedReviewer)?.name} value={transfer} change={setTransfer}
+              expert={detail.status==="draft" && !!detail.expert_request}/>}
             <div className="flex flex-wrap gap-2">
               {selectedReviewer && <p>Selected · {reviewers.find(r=>r.id===selectedReviewer)?.name}</p>}
-              <Btn onClick={assign} disabled={busy || !selectedReviewer} data-testid="assign-confirm-btn">
+              <Btn onClick={assign} disabled={busy || !selectedReviewer || (!!detail.reviewer_id && !transfer.confirmed)} data-testid="assign-confirm-btn">
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />} {detail.reviewer_id ? "Reassign" : "Assign"}
               </Btn>
-              {detail.reviewer_id && (
+              {detail.reviewer_id && detail.status!=="draft" && (
                 <button type="button" onClick={remove} disabled={busy} data-testid="assign-remove-btn" className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">
                   Remove assignment
                 </button>
               )}
             </div>
 
-            {(detail.assignment_history || []).length > 0 && (
-              <div>
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">Assignment history</div>
-                <ul className="space-y-1.5" data-testid="assign-history">
-                  {detail.assignment_history.slice().reverse().map((entry) => (
-                    <li key={entry.id} className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F6F8FA] px-3 py-1.5 text-xs text-[#667085]">
-                      <span className="capitalize"><strong>{entry.action}</strong> · {entry.reviewer_name || entry.reviewer_id}</span>
-                      <span>{new Date(entry.at).toLocaleString("en-IN")} · {entry.by}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <AssignmentHistory entries={detail.assignment_history}/>
           </div>
         )}
       </div>
