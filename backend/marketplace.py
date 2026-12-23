@@ -969,6 +969,8 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
         "request_key": request_key, "status": {"$in": ["created", "failed", "applying", "apply_failed"]}
     }, {"_id": 0})
     if existing:
+        if existing.get("status") in {"applying", "apply_failed"}:
+            raise HTTPException(409, "Payment processing. Check status before retrying.")
         if existing.get("provider") == "razorpay":
             existing["key_id"] = public_key(settings.get("credentials") or {})
         return _payment_order_response(existing)
@@ -1004,6 +1006,8 @@ async def client_payment_order(project_id: str, data: PaymentOrderInput, user: d
         raise HTTPException(404, "Project not found")
     if project.get("status") not in {"draft", "changes_requested"}:
         raise HTTPException(409, "This project is not ready for a new payment.")
+    if (project.get("review_payment") or {}).get("status") == "paid":
+        raise HTTPException(409, "Already paid. Refresh the project and submit without paying again.")
     if missing_evidence(project,project_view_template(project)):
         raise HTTPException(409, "Complete evidence requirements before paying.")
     return await _make_payment_order("client_review_fee", user["id"], await project_review_quote(project), project_id, data.method)
@@ -1409,7 +1413,8 @@ async def admin_payment_settings(user: dict = Depends(current_admin_portal)):
     can_manage = not user.get("delegated") or (
         (user.get("permissions") or {}).get("billing") == "manage" and "gateway" not in user.get("blocked_actions", [])
     )
-    return {**await payment_settings(), "can_manage": can_manage}
+    settings = await payment_settings()
+    return {**settings, "can_manage": can_manage}
 
 
 @marketplace.put("/admin/portal/payment-settings")

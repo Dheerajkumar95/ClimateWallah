@@ -32,11 +32,6 @@
 .cw-billing-field > span { overflow-wrap: anywhere; }
 .cw-billing-field input { font-weight: 400; }
 .cw-billing-test { margin-top: 23px; }
-.cw-billing-qr-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 22px; margin-top: 23px; }
-.cw-billing-qr-preview { width: 122px; height: 122px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; border-radius: 10px; background: var(--cw-canvas); border: 1px solid var(--cw-line); box-shadow: none; color: var(--cw-muted); }
-.cw-billing-qr-preview span { font-size: 13px; }
-.cw-billing-qr-preview.has-image { padding: 9px; background: #fff; }
-.cw-billing-qr-preview img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
 .cw-billing-upload-button { cursor: pointer; position: relative; }
 .cw-billing-upload-button:focus-within { outline: 2px solid var(--cw-primary); outline-offset: 3px; }
 .cw-billing-upload-button svg { color: var(--cw-primary); }
@@ -106,7 +101,6 @@
   .cw-billing-metrics { gap: 16px; }
   .cw-billing-metric { padding: 18px 15px; }
   .cw-billing-metric > strong { font-size: 23px; }
-  .cw-billing-qr-upload { gap: 17px; }
   .cw-billing-modal-backdrop { padding: 15px; }
   .cw-billing-modal { padding: 20px; max-height: calc(100dvh - 30px); }
 }
