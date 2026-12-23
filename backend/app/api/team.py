@@ -147,6 +147,12 @@ async def manage(mid:str,action:str,data:Person|None=None,user=Depends(current_c
         change["$push"]={"room_history":event(user,action_label+" · "+m["name"])}
         change.setdefault("$set",{})["updated_at"]=now_iso()
         await db.certification_projects.update_many({"client_id":user["id"],"members.id":uid},change)
+        audit_change = {"$inc":{"access_version":1}, "$push":{"access_history":{
+            "actor":user["name"],"at":now_iso(),"action":action,"names":[m["name"]]}}}
+        if action == "remove":
+            audit_change["$pull"] = {"audit_members":{"team_id":mid}}
+        await db.energy_audits.update_many({"client_id":user["id"],"audit_members.uid":uid,
+                                            "audit_members.team_id":mid},audit_change)
     if action=="remove":
         await db.team_events.insert_one({"owner":m["owner"],"member":mid,"history":m["history"]+[event(user,"Removed")]})
         await db.team_members.delete_one({"id":mid,"status":"removed"})

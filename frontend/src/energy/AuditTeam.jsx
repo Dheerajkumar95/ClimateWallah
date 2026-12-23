@@ -42,6 +42,7 @@ function Permissions({model, level, setLevel, rights, setRights}) {
 
 function AuditAccess({audit}) {
   const base = '/energy/audits/' + audit.id + '/access';
+  const formRef = React.useRef(null);
   const [model,setModel] = useState(null);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -81,6 +82,7 @@ function AuditAccess({audit}) {
     setSelected(prev => checked ? [...new Set([...prev,...ids])] : prev.filter(uid => !ids.includes(uid)));
   }
   function edit(m) {
+    formRef.current?.scrollIntoView({block:'start'});
     setSelected([m.uid]); setLevel(m.level); setRights(m.sections); setQuery('');
   }
   const describe = obj => Object.entries(obj || {}).map(([id,v]) =>
@@ -102,13 +104,16 @@ function AuditAccess({audit}) {
     <fieldset disabled={busy}>
       {model.auditor && <label className="eat-auditor"><Checkbox checked={model.enabled}
         onChange={e => apply({action:'auditor',enabled:e.target.checked})}/> Allow {audit.assignee?.name || 'assigned auditor'} to edit building data, bills and supporting documents during review</label>}
-      <div className="eat-row"><strong>Assign team members</strong><Link to="/portal/team">My Team ↗</Link></div>
+      <div ref={formRef} className="eat-row"><strong>Assign team members</strong><Link to="/portal/team">My Team ↗</Link></div>
       <SearchField aria-label="Search audit team" placeholder="Name, email or designation" value={query} onChange={e => setQuery(e.target.value)}/>
       {!people.length ? <p>{model.team.length ? 'No matching members.' : 'Add members in My Team first. They will appear here after accepting.'}</p> :
         <><label><Checkbox checked={all} mixed={!all && people.some(p => selected.includes(p.uid))}
           onChange={e => select(people.map(p => p.uid),e.target.checked)}/> Select all shown ({people.length})</label>
         <div className="eat-people">{people.map(p => <label key={p.uid}>
-          <Checkbox checked={selected.includes(p.uid)} onChange={e => select([p.uid],e.target.checked)}/>
+          <Checkbox checked={selected.includes(p.uid)} onChange={e => {
+            if (e.target.checked && !selected.length && assigned.has(p.uid)) edit(assigned.get(p.uid));
+            else select([p.uid],e.target.checked);
+          }}/>
           <span>{p.name}<small>{p.designation} · {p.email}</small></span>
           {assigned.has(p.uid) && <small>{roles[assigned.get(p.uid).level]}</small>}
         </label>)}</div></>}

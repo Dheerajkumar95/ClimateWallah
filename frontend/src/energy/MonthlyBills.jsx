@@ -118,7 +118,7 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
     <div className="ea-panel-heading"><div><h2>Monthly electricity bills</h2><p>Upload each month, check the extracted values, and confirm them for analysis.</p></div>
       <span className="ea-status">{confirmed}/{(audit.expected || []).length || 12} confirmed</span></div>
     <div className="ea-bills-progress"><progress aria-label="Confirmed monthly bills" max={(audit.expected || []).length || 12} value={confirmed}/><span>{confirmed} confirmed · {uploaded - confirmed} to verify · {Math.max(0, (audit.expected || []).length - uploaded)} missing</span></div>
-    {mayEdit && <div className="ea-upload-consent">
+    {mayEdit && role === 'client' && !audit.shared_access && <div className="ea-upload-consent">
       {demo ? <p>Demo bills use local extraction. You can review and confirm every value.</p>
         : <label className="cw-check"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)}/> Use the configured AI service to read uploaded bills. Files will be sent for external processing.</label>}
     </div>}

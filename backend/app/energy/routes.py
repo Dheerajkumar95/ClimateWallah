@@ -157,6 +157,8 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
     if consent:
         block_demo_external(u, 'External AI extraction')
         block_demo_external(a, 'External AI extraction for demonstration data')
+        if u['id'] != a['client_id']:
+            fail('Only the audit owner can allow external bill processing.',403)
     try: months(month,1)
     except ValueError: fail('Invalid month')
     if not re.fullmatch(r'\d{4}-\d{2}',month): fail('Invalid month')

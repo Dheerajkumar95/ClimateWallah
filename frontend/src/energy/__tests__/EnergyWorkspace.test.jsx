@@ -37,7 +37,8 @@ beforeEach(() => {
   root = createRoot(container);
   window.scrollTo = jest.fn(); window.confirm = jest.fn(() => false);
   api.get.mockImplementation(async path => {
-    if (path === '/energy/form-schema') return {data: {version: 1, sections: []}};
+    if (path === '/energy/shared') return {data: []};
+    if (path === '/energy/form-schema') return {data: {version: 1, sections: [{id:'1_Project_Site'}]}};
     if (path === '/energy/audits') return {data: [firstAudit, secondAudit]};
     if (path === '/energy/auditors') return {data: []};
     if (path === '/energy/audits/audit-a') return {data: firstAudit};
@@ -122,4 +123,16 @@ test('a failed deep-link load provides retry and recovers without showing anothe
   await click(button('Retry audit'));
   expect(container.querySelector('[data-testid="building-data"]')).not.toBeNull();
   expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+test('a shared viewer cannot open the editor, restricted bills or team settings by URL', async () => {
+  const get = api.get.getMockImplementation();
+  api.get.mockImplementation(path => path === '/energy/audits/audit-a'
+    ? Promise.resolve({data:{...firstAudit, shared_access:{'1_Project_Site':'view'}}}) : get(path));
+  await mount('/portal/energy?audit=audit-a&edit=1&tab=bills');
+  expect(container.querySelector('[data-testid="building-data"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="wizard"]')).toBeNull();
+  expect(button('Team & access')).toBeUndefined();
+  expect(button('More tools')).toBeUndefined();
+  expect(container.textContent).not.toContain('Monthly bill details');
 });

@@ -91,7 +91,7 @@ async def shared_detail(a):
     result = {k:a[k] for k in SUMMARY if k in a}
     result['shared_access'] = rights
     if BILLS in rights:
-        result['bills'] = await db.energy_bills.find({'audit_id':a['id']},{'_id':0,'file_id':0}).to_list(300)
+        result['bills'] = await db.energy_bills.find({'audit_id':a['id']},{'_id':0,'file_id':0,'replacement_history':0}).to_list(300)
         result['analysis'] = {'confirmed_bills':sum(bool(b.get('confirmed')) for b in result['bills'])}
     if DOCS in rights:
         result['documents'] = await db.energy_documents.find({'audit_id':a['id']},{'_id':0,'file_id':0}).to_list(100)
@@ -168,7 +168,8 @@ async def change(id:str, data:Change, u=Depends(client_write)):
         if not rights or not rights.keys() <= choices['viewer'].keys() | {'remove_documents'} or (
             'remove_documents' in rights and (rights.get(DOCS) != 'edit' or rights['remove_documents'] != 'edit')):
             fail('Select valid audit sections.',422)
-        people = await db.team_members.find({'owner':u['id'],'uid':{'$in':data.ids},'status':'active'}).to_list(101)
+        people = await db.team_members.find({'owner':u['id'],'uid':{'$in':data.ids},'status':'active'},
+            {'uid':1,'id':1,'name':1,'is_demo':1,'demo_batch_id':1}).to_list(101)
         if {p['uid'] for p in people} != set(data.ids):
             fail('Choose active members of My Team.',422)
         expires = (datetime.now(timezone.utc)+timedelta(days=7)).isoformat()
@@ -193,5 +194,5 @@ async def change(id:str, data:Change, u=Depends(client_write)):
         from demo_guard import demo_tags
         await db.notifications.insert_many([{**demo_tags(a),'id':new_id(),'key':new_id(),'user_id':target,
             'title':('Audit access updated' if accepted else 'Audit invitation'),'message':a['name']+' · Open AI Energy Audit',
-            'read':False,'created_at':now()} for target,accepted in targets])
+            'href':'/portal/energy','level':'info','read':False,'created_at':now()} for target,accepted in targets])
     return {'version':data.version+1}

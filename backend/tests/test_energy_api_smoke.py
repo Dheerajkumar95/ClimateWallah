@@ -81,6 +81,8 @@ def test_energy_workflow():
             assert (await c.get(acl)).status_code == 404
             assert (await c.get(base+'/documents')).status_code == 403
             assert (await c.get(base+'/bills/fake/file')).status_code == 403
+            assert (await c.post(base+'/bills',files={'file':('bill.pdf',b'%PDF-1.4')},
+                                 data={'month':'2025-01'})).status_code == 403
             assert (await c.post(base+'/submit')).status_code == 404
             assert (await remove(base)).status_code == 404
             form = (await c.get(base+'/form')).json()

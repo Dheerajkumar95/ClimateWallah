@@ -585,6 +585,8 @@ async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: Upl
     if consent:
         block_demo_external(u, 'External AI extraction')
         block_demo_external(audit, 'External AI extraction for demonstration data')
+        if u['id'] != audit['client_id']:
+            fail('Only the audit owner can allow external bill processing.',403)
         from .extract import extract_pdf
         try:
             data = await extract_pdf(raw)
