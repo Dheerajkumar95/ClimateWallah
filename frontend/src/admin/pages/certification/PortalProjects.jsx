@@ -45,7 +45,7 @@ export default function PortalProjects() {
   return (
     <div>
       <header className="studio-hero"><div><small>ADMIN · BUILDING CERTIFICATION</small><h1>Project assignments</h1>
-        <p>{rows.filter(p=>p.status==="submitted"&&!p.reviewer).length} awaiting assignment · {rows.filter(p=>p.status==="forwarded").length} ready for final review</p></div>
+        <p>{rows.filter(p=>!p.reviewer && (p.status==="submitted" || (p.status==="draft" && p.draft_authorized))).length} awaiting assignment · {rows.filter(p=>p.status==="forwarded").length} ready for final review</p></div>
         <strong>{rows.length} projects</strong></header>
       <details className="studio-tools"><summary>Portfolio insights</summary><PortfolioInsights/></details>
       <div className="studio-filter cw-filter-row">

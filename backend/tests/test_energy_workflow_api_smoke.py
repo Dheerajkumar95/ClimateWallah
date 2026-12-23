@@ -57,6 +57,49 @@ def test_guided_energy_workflow(monkeypatch):
             csrf = c.headers.pop('X-CSRF-Token')
             assert (await c.post('/api/energy/drafts', json={})).status_code == 403
             c.headers['X-CSRF-Token'] = csrf
+            # A zero-progress certification stays editable until authorized submission.
+            pid = uuid.uuid4().hex
+            from rating_template import view_template
+            template = view_template('Commercial')
+            await db.certification_projects.insert_one({
+                'id':pid, 'name':'CI draft assignment', 'client_id':principals['client']['id'],
+                'project_type':'Commercial','template_snapshot':template,'status':'draft',
+                'responses':{}, 'review_payment':{'status':'paid'},'version':0})
+            work = '/api/collaboration/'+pid
+            desk = '/api/reviewer/projects/'+pid
+            assign = '/api/admin/portal/assign'
+            payload = {'project_id':pid, 'reviewer_id':principals['reviewer']['id']}
+            await login('admin')
+            assert (await c.post(assign,json=payload)).status_code == 409
+            await login('other')
+            assert (await c.put(work+'/draft-work',json={'action':'authorize'})).status_code == 404
+            await login('client')
+            assert (await c.put(work+'/draft-work',json={'action':'authorize'})).status_code == 200
+            await login('admin')
+            assigned = await c.post(assign,json=payload)
+            assert assigned.status_code == 200, assigned.text
+            await login('reviewer')
+            draft = (await c.get(desk)).json()
+            assert draft['status']=='draft' and draft['assisted']
+            assert (await c.post(desk+'/forward',json={})).status_code == 409
+            assert (await c.post(desk+'/submit-draft')).status_code == 403
+            assert (await c.post(work+'/complete-section/ssp')).status_code == 400
+            claim = await c.post(work+'/reviewer-claim',data={
+                'key':'ssp-p1','response':'{"met":true}', 'version':draft['updated_at'],
+                'reason':'Checked with owner', 'confirmed':'true'})
+            assert claim.status_code==200, claim.text
+            assert (await c.post(work+'/complete-section/ssp')).status_code == 200
+            await login('client')
+            assert (await c.put(work+'/draft-work',json={'action':'allow_submit'})).status_code == 200
+            await login('reviewer')
+            assert (await c.post(desk+'/submit-draft')).status_code == 400
+            responses = {r['id']:{'met':True} for cat in template['categories'] for r in cat['criteria'] if r['mandatory']}
+            await db.certification_projects.update_one({'id':pid},{'$set':{'responses':responses}})
+            submitted = await c.post(desk+'/submit-draft')
+            assert submitted.status_code == 200, submitted.text
+            assert submitted.json()['status']=='under_review'
+            assert (await c.post(desk+'/submit-draft')).status_code == 403
+            await login('client')
             response = await c.post('/api/energy/drafts', json={})
             assert response.status_code == 200, response.text
             audit = response.json()
@@ -103,7 +146,7 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.get(base)).json()['draft_note']=='Please confirm the address'
             assert (await c.put(work,json={'action':'allow_submit'})).status_code == 200
             await login('auditor')
-            assert (await c.post(base+'/submit')).status_code == 400
+            assert (await c.post(base+'/submit')).status_code == 409
             assert (await c.put(work,json={'action':'in_progress'})).status_code == 200
             competing = await asyncio.gather(*[
                 c.put(base+'/form/1_Project_Site', json={'revision': 1, 'cells': project, 'complete': True, 'notes': note})

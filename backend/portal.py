@@ -1119,7 +1119,7 @@ async def submit_prepared(project_id:str, user:dict=Depends(current_reviewer_wri
 
 async def _submit_checked(p,user):
     project_id = p["id"]
-    if p.get("under_configuration") or project_view_template(p).get("under_configuration"):
+    if p.get("under_configuration"):
         raise HTTPException(409, "Checklist under configuration.")
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(status_code=409, detail="Project is already under review.")
@@ -1646,7 +1646,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     extra = {}
     if draft:
         drafts.require_assignment(project,"reviewer_id")
-        if project_view_template(project).get("under_configuration"):
+        if project.get("under_configuration") or project_view_template(project).get("under_configuration"):
             raise HTTPException(409,"Checklist under configuration.")
         extra = dict(draft_professional=reviewer["name"],assisted=True,draft_stage="In progress",draft_submit=False)
     elif project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
