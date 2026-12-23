@@ -21,11 +21,22 @@ async function run(){
       const errors=[];
       page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
       let role='client',submitted=false;
+      const audit={id:'a',name:'East tower',status:'draft',expected_bills:12,confirmed_bills:1};
+      const dashboard=(audits,projects)=>({
+        audits,projects,period_label:'2026',buildings:[],visits:[],actions:[],activity:[],
+        stats:{audits:audits.length,active_audits:audits.length,completed_audits:0,
+          projects:projects.length,active_projects:projects.length,completed_projects:0,
+          expected_bills:12*audits.length,confirmed_bills:audits.reduce((n,a)=>n+a.confirmed_bills,0),
+          total_kwh:1200,missing_bills:11*audits.length},
+        monthly:[{month:'2026-01',label:'January',confirmed:1,expected:1,kwh:1200}]
+      });
+      let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url()),p=url.pathname;
         if(!['localhost','127.0.0.1'].includes(url.hostname))return r.abort();
         if(p.startsWith('/api/')){
           const data={
+            '/api/workspace/dashboard':overview,
             '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
             '/api/admin/portal/certification-projects/assignment/options':[],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
@@ -61,6 +72,35 @@ async function run(){
         assert.deepEqual(errors,[]);
       }
       const open=async p=>page.goto('http://localhost:3000'+p);
+      const home=page.getByTestId('client-enterprise-dashboard');
+      const cards=home.locator('.cw-client-cards');
+      const card=label=>cards.getByRole('link',{name:label});
+      async function overviewCase(audits,projects,label) {
+        overview=dashboard(audits,projects);
+        await open('/portal/dashboard');
+        await home.locator('.cw-client-overview').waitFor();
+        assert.equal(await home.getByText(/Create AI Energy Audit|Open AI Energy Audit/).count(),0);
+        await check(label);
+      }
+      await overviewCase([], [project], 'certification only');
+      assert.equal(await card(/Building Certification/).getAttribute('href'),'/portal/projects');
+      assert.doesNotMatch(await home.innerText(),/electricity|energy audit|bill completeness|site visit/i);
+      await overviewCase([audit], [project], 'combined overview');
+      assert.equal(await cards.locator('a').count(),4);
+      assert.equal(await card(/Verified electricity/).getAttribute('href'),'/portal/energy?audit=a&tab=bills');
+      if(width===360 || width===1366){
+        await overviewCase([], [], 'empty overview');
+        assert.equal(await home.locator('.cw-overview-choices a').count(),2);
+        assert.equal(await home.locator('.cw-stat-card').count(),0);
+        await overviewCase([{...audit,confirmed_bills:0}], [], 'audit only');
+        assert.equal(await card(/AI Energy Audit/).getAttribute('href'),'/portal/energy');
+        assert.doesNotMatch(await home.innerText(),/building certification|verified electricity|electricity consumption/i);
+        await overviewCase([audit,{...audit,id:'b',name:'West tower'}], [], 'multiple audits');
+        await cards.getByRole('button',{name:/Verified electricity/}).click();
+        const chooser=page.getByRole('dialog',{name:'Monthly bills'});
+        assert.equal(await chooser.getByRole('link',{name:/West tower/}).getAttribute('href'),'/portal/energy?audit=b&tab=bills');
+        await check('bill selection');
+      }
       await open('/portal/team');
       await page.getByLabel('Manage Ananya Kumar').click();
       await page.getByText('Project access',{exact:true}).waitFor();
