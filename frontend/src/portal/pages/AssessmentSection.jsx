@@ -416,12 +416,12 @@ export default function AssessmentSection() {
       <div className="studio-assess">
         {/* Left-side summary */}
         <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-          <Card className="!p-4">
+          <Card className="!p-4 cw-section-score">
             <div className="text-xs text-[#667085]">
               {data.summary.name}
             </div>
 
-            <div className="mt-1 flex items-center justify-between">
+            <div className="mt-1 flex flex-wrap items-center gap-2 justify-between">
               <span className="text-sm font-medium text-[#111827]">
                 {data.summary.project_type}
               </span>
@@ -431,7 +431,7 @@ export default function AssessmentSection() {
               />
             </div>
 
-            <div className="mt-3 mb-3 flex flex-wrap items-center gap-3 justify-between">
+            <div className="cw-score-row">
               <div
                 className="text-2xl font-semibold text-[#172033]"
                 data-testid="section-total-score"

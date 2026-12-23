@@ -5,6 +5,7 @@ import "@/index.css";
 import App from "@/App";
 import "@/theme/software-theme.css";
 import "@/theme/foundation.css";
+import "@/theme/panels.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

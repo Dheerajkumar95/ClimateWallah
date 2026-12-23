@@ -1,3 +1,4 @@
+import {SearchField} from "@/theme/Controls";
 import PortfolioInsights from "@/workspace/PortfolioInsights";
 import {Invitations} from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
@@ -34,11 +35,11 @@ export default function MyProjects() {
       />
       <Invitations/>
       <details className="studio-tools"><summary>Portfolio insights</summary><PortfolioInsights/></details>
-      {!!projects.length && <div className="studio-filter">
+      {!!projects.length && <div className="studio-filter cw-filter-row">
         <select className="rounded-lg border p-3" aria-label="Project year" value={year} onChange={e => setYear(e.target.value)}>
           <option value="">All years</option>{years.map(y => <option key={y}>{y}</option>)}
         </select>
-        <input type="search" className="min-w-0 flex-1 rounded-lg border p-3" aria-label="Find project" placeholder="Building, city or certification" value={query} onChange={e => setQuery(e.target.value)} />
+        <SearchField aria-label="Find project" placeholder="Building, city or certification" value={query} onChange={e => setQuery(e.target.value)} />
         <span role="status" className="text-sm">{visible.length} projects</span>
       </div>}
       {projects.length && !visible.length ? <Card>No matching projects. <button onClick={() => {setYear("");setQuery("");}}>Clear filters</button></Card> : projects.length === 0 ? (
@@ -48,7 +49,7 @@ export default function MyProjects() {
           {visible.map((p) => (
             <Link key={p.id} to={`/portal/projects/${p.id}`} data-testid={`project-card-${p.id}`}
               className="group bg-white border border-border rounded-xl p-4 min-w-0 hover:border-natural-green/50 transition-colors">
-              <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="cw-project-identity">
                 <div>
                   <div className="font-semibold break-words text-charcoal">{p.name}</div>
                   <div className="text-xs text-charcoal/50 mt-0.5">{[p.certification_type, p.city, period(p)].filter(Boolean).join(" · ")}</div>

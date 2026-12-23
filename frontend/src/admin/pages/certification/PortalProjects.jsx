@@ -1,3 +1,4 @@
+import {SearchField} from "@/theme/Controls";
 import PortfolioInsights from "@/workspace/PortfolioInsights";
 import AwardPanel from "@/portal/pages/AwardPanel";
 import Room from "@/portal/pages/Room";
@@ -47,8 +48,8 @@ export default function PortalProjects() {
         <p>{rows.filter(p=>p.status==="submitted"&&!p.reviewer).length} awaiting assignment · {rows.filter(p=>p.status==="forwarded").length} ready for final review</p></div>
         <strong>{rows.length} projects</strong></header>
       <details className="studio-tools"><summary>Portfolio insights</summary><PortfolioInsights/></details>
-      <div className="studio-filter">
-        <input type="search" aria-label="Filter projects" placeholder="Find project, client or reviewer" value={search} onChange={e=>find(e.target.value)}/>
+      <div className="studio-filter cw-filter-row">
+        <SearchField aria-label="Filter projects" placeholder="Find project, client or reviewer" value={search} onChange={e=>find(e.target.value)}/>
         <select aria-label="Project status" value={status} onChange={e=>filterStatus(e.target.value)}>
           <option value="">All statuses</option>
           {[...new Set(rows.map(p=>p.status).filter(Boolean))].map(s=><option key={s} value={s}>{s.replace(/_/g," ")}</option>)}
