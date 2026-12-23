@@ -115,7 +115,7 @@ def test_guided_energy_workflow(monkeypatch):
             assert saved.json()['section_revision']!=version
             assert (await c.put(work+'/assistance?enabled=false')).status_code==409
             assert (await c.get(work+'/access')).json()['expert']
-            assert (await c.put(work+'/draft-work',json={'action':'allow_submit'})).status_code == 200
+            assert (await c.put(work+'/draft-work',json={'action':'allow_submit','assignment_version':1})).status_code == 200
             await login('reviewer')
             assert (await c.post(desk+'/submit-draft')).status_code == 400
             responses = {r['id']:{'met':True} for cat in template['categories'] for r in cat['criteria'] if r['mandatory']}
@@ -134,9 +134,15 @@ def test_guided_energy_workflow(monkeypatch):
             await login('admin')
             assert (await c.post(assign,json=dict(move,reason='   '))).status_code==422
             assert (await c.post(assign,json=dict(move,confirmed=False))).status_code==422
+            await db.users.update_one({'id':move['reviewer_id']},{'$set':{'available':False}})
+            assert (await c.post(assign,json=move)).status_code==409
+            await db.users.update_one({'id':move['reviewer_id']},{'$set':{'available':True}})
+            team=[{'id':principals['other']['id'],'level':'viewer','accepted':True}]
+            await db.certification_projects.update_one({'id':pid},{'$set':{'members':team}})
             attempts=await asyncio.gather(c.post(assign,json=move),c.post(assign,json=move))
             assert sorted(r.status_code for r in attempts)==[200,409], [r.text for r in attempts]
             transferred=await db.certification_projects.find_one({'id':pid})
+            assert transferred['members']==team
             assert transferred['status']=='under_review' and transferred['responses']==responses
             assert transferred['review_payment']['status']=='paid' and len(transferred['snapshots'])==1
             entry=transferred['assignment_history'][-1]
@@ -144,6 +150,8 @@ def test_guided_energy_workflow(monkeypatch):
             assert entry['reviewer_id']==move['reviewer_id']
             assert await db.notifications.count_documents({'key':{'$regex':'^'+entry['id']+'-'}})==3
             assert not await db.reviewer_earnings.find_one({'project_id':pid})
+            stale_remove='/api/admin/portal/projects/'+pid+'/unassign?assignment_version=1'
+            assert (await c.post(stale_remove)).status_code==409
             await login('reviewer')
             assert (await c.get(desk)).status_code==404
             assert (await c.get(work+'/feed')).status_code==404
@@ -153,6 +161,8 @@ def test_guided_energy_workflow(monkeypatch):
             assert new_desk['assignment']['instructions']==move['instructions']
             assert 'assignment_history' not in new_desk and not new_desk['assisted']
             await login('client')
+            assert (await c.put(work+'/assistance?enabled=true&assignment_version=1')).status_code==409
+            assert (await c.put(work+'/assistance?enabled=true&assignment_version=2')).status_code==200
             response = await c.post('/api/energy/drafts', json={})
             assert response.status_code == 200, response.text
             audit = response.json()
@@ -195,7 +205,7 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.get(base)).json()['status'] == 'draft'
             assert (await c.post(base+'/review/start')).status_code == 409
             assert (await c.post(base+'/submit')).status_code == 403
-            assert (await c.put(work,json={'action':'allow_submit'})).status_code == 403
+            assert (await c.put(work,json={'action':'allow_submit','assignment_version':1})).status_code == 403
             assert (await c.put(work,json={'action':'awaiting_information','note':'Please confirm the address'})).status_code == 200
             await login('client')
             assert (await c.get(base)).json()['draft_note']=='Please confirm the address'
@@ -206,7 +216,7 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.put(work,json=reply)).status_code==200
             assert (await c.put(work,json=reply)).status_code==422
             assert (await c.get(work)).json()['status']=='draft'
-            assert (await c.put(work,json={'action':'allow_submit'})).status_code == 200
+            assert (await c.put(work,json={'action':'allow_submit','assignment_version':1})).status_code == 200
             await login('auditor')
             assert (await c.get(base)).json()['draft_reply']=='Address confirmed'
             assert (await c.post(base+'/submit')).status_code == 409
@@ -467,7 +477,7 @@ def test_guided_energy_workflow(monkeypatch):
             await login('auditor')
             assert (await c.put(url,json={'action':'awaiting_information','note':'Confirm usage'})).status_code==200
             await login('client')
-            assert (await c.put(url,json={'action':'allow_submit'})).status_code==200
+            assert (await c.put(url,json={'action':'allow_submit','assignment_version':1})).status_code==200
             await login('admin')
             change={'auditor_id':principals['unassigned']['id'],'previous_id':first['auditor_id'],
                     'confirmed':True,'reason':'Leave','instructions':'Continue metering','assignment_version':1}
@@ -478,6 +488,8 @@ def test_guided_energy_workflow(monkeypatch):
             assert info['assignment_history'][-1]['reason']=='Leave'
             assert info['draft_stage']=='Awaiting information' and info['draft_note']=='Confirm usage'
             assert info['auditor_edit'] and not info['draft_submit'] and info['expert_request']['note']==expert['note']
+            await login('client')
+            assert (await c.put(url,json={'action':'allow_submit','assignment_version':1})).status_code==409
             original=separate_base+'/bills/'+uploaded.json()['id']+'/file'
             await login('auditor')
             for suffix_path in ('','/room','/form','/draft-work'):

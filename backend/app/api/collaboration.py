@@ -38,7 +38,7 @@ async def room(pid, user, *, access_only=False, fields=()):
     projection={"_id":0}
     if access_only or fields:
         projection.update({key:1 for key in fields})
-        projection.update(**{"expert_request.at":1},draft_stage=1,id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
+        projection.update(**{"expert_request.at":1},draft_stage=1,assignment_version=1,id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if role in policy.MEMBER:
@@ -182,12 +182,14 @@ async def revoke(pid:str,uid:str,user=Depends(current_client_write)):
 
 
 @router.put("/{pid}/assistance")
-async def assistance(pid:str, enabled:bool, user=Depends(current_client_write)):
+async def assistance(pid:str, enabled:bool, user=Depends(current_client_write), assignment_version:int=0):
     p,role = await room(pid,user)
     if role != "owner" or p["status"] in LOCKED:
         raise HTTPException(403,"Cannot change assistance.")
     if drafts.expert_active(p):
         raise HTTPException(409,"Editing is included during expert preparation.")
+    if assignment_version != p.get("assignment_version",0):
+        raise HTTPException(409,"Professional changed. Refresh team access first.")
     await modify(p,user,{"assisted":enabled, "draft_submit":bool(enabled and p.get("draft_submit"))},history(user,"Reviewer assistance",enabled=enabled))
     return {"assisted":enabled}
 
@@ -852,7 +854,7 @@ async def project_access(pid:str,user=Depends(current_client)):
     team_admin(p,user,role)
     directory=await db.team_members.find({"owner":p["client_id"],"status":"active"},
         {"_id":0,"uid":1,"name":1,"designation":1,"email":1,"level":1}).sort("name",1).to_list(1000)
-    return {"expert":drafts.expert_active(p),"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
+    return {"assignment_version":p.get("assignment_version",0),"expert":drafts.expert_active(p),"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
             "version":p.get("updated_at",""),"locked":p["status"] in LOCKED,"assisted":p.get("assisted",False),
             "presets":{k:sorted(v) for k,v in policy.PRESETS.items()},
             "sections":[{"name":c["name"],"slug":c["slug"]} for c in project_view_template(p).get("categories",[])]}

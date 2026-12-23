@@ -808,7 +808,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     tpl = project_view_template(p)
     score = score_project(p)
     return {
-        "project": {**{k:p.get(k) for k in ("reviewer_id","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
+        "project": {**{k:p.get(k) for k in ("reviewer_id","assignment_version","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
                     "id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
                     "certification_type": p.get("certification_type", "IGBC"),
@@ -1777,7 +1777,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     }
 
 @portal.post("/admin/portal/projects/{project_id}/unassign")
-async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_admin_portal_write)):
+async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_admin_portal_write), assignment_version:int=0):
     project = await db.certification_projects.find_one({"id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -1785,10 +1785,12 @@ async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_
         raise HTTPException(status_code=409, detail="No reviewer assigned.")
     if project.get("status") not in ("submitted", "assigned", "under_review", "changes_requested"):
         raise HTTPException(409, "A completed review cannot be reopened by unassigning its reviewer.")
+    if assignment_version != project.get("assignment_version",0):
+        raise HTTPException(409,"Assignment changed. Refresh before removing.")
     prev = project.get("reviewer_id")
     hist = {"id": str(uuid.uuid4()), "action": "removed", "reviewer_id": prev, "by": user.get("name") or "Admin", "at": now_iso()}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": project["status"], "reviewer_id": prev},
+        {"id": project_id, "status": project["status"], "reviewer_id": prev, "assignment_version":project.get("assignment_version")},
         {"$set": {"reviewer_id": None, "assignment": None, "assisted":False, "draft_submit":False, "status": "submitted", "updated_at": now_iso()},
          "$inc":{"assignment_version":1}, "$push": {"assignment_history": hist}},
     )

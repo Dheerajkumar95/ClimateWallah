@@ -262,7 +262,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
   const remove = async () => {
     setBusy(true);
     try {
-      await api.post(`/admin/portal/projects/${projectId}/unassign`);
+      await api.post(`/admin/portal/projects/${projectId}/unassign?assignment_version=${detail.assignment_version || 0}`);
       toast.success("Reviewer removed");
       onDone();
     } catch (error) {

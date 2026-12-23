@@ -97,7 +97,7 @@ export default function Access({base,initial}){
   return <fieldset disabled={busy||locked} aria-busy={busy} className="cw-access">
     {locked&&<p>Project locked · read only</p>}
     {owner&&model.expert&&<p>Expert editing is included until submission. Manage team access below.</p>}
-    {owner&&!model.expert&&<label className="cw-assistance"><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/><span><strong>Reviewer editing access</strong><small>Allow the reviewer to edit responses, claim credits and attach evidence.</small></span></label>}
+    {owner&&!model.expert&&<label className="cw-assistance"><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on+"&assignment_version="+(model.assignment_version||0)));}} disabled={!!selected.length}/><span><strong>Reviewer editing access</strong><small>Allow the reviewer to edit responses, claim credits and attach evidence.</small></span></label>}
     <div className="cw-person"><div><strong>Assign team members</strong><small>Invitations expire in 7 days.</small></div>{owner&&<Link to="/portal/team">My Team ↗</Link>}</div>
     <SearchField value={filter} aria-label="Search team" placeholder="Name, email or designation" onChange={e=>search(e.target.value)}/>
     {available.length>0&&<label className="cert-select-all"><Checkbox mixed={available.some(p=>drafts[p.uid]) && !available.every(p=>drafts[p.uid])} checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}

@@ -62,7 +62,7 @@ export default function DraftWork({project:p, energy=false, role, reload, reques
     try {
       if (action === "submit") await api.post(energy ? base+"/submit" : "/reviewer/projects/"+p.id+"/submit-draft");
       else if (action === "complete") await api.post(base+"/complete-section/"+encodeURIComponent(current.id));
-      else await api.put(base+"/draft-work", {action, confirmed:action==="request_expert", note:["request_expert","reply","awaiting_information"].includes(action) ? note.trim() : ""});
+      else await api.put(base+"/draft-work", {action, assignment_version:p.assignment_version || 0, confirmed:action==="request_expert", note:["request_expert","reply","awaiting_information"].includes(action) ? note.trim() : ""});
       saved = true; setDialog(""); setNote("");
       // Re-fetching the audit here would remount the wizard and discard unsaved inputs.
       if (requestOnly) {
