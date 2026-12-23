@@ -1,8 +1,9 @@
-import {SearchField, Skeleton} from "@/theme/Controls";
+import {toast} from 'sonner';
+import {Panel, SearchField, Skeleton} from "@/theme/Controls";
 import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useLocation, useSearchParams} from 'react-router-dom';
-import {Plus, Building2, CalendarDays, CheckCircle2, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
+import {Plus, Trash2, Building2, CalendarDays, CheckCircle2, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useSession} from '@/context/AuthContext';
 import AdvancedEnergy, {ActionPlans} from './AdvancedEnergy';
@@ -22,12 +23,50 @@ const secondaryTabs = [['visits', 'Site visits'], ['optimization', 'Scenarios & 
 const tabIds = [...primaryTabs, ...secondaryTabs].map(([id]) => id);
 const viewFrom = (params, hash) => ({audit: params.get('audit') || '', edit: params.get('edit') === '1', create: params.get('create') === '1', step: params.get('step') || '', tab: params.get('tab') || hash.replace('#energy-', '').replace('#', '') || 'workbook'});
 
+function DeleteAudit({item, close, onDeleted}) {
+  const [value, setValue] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const waiting = useRef(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (waiting.current || value !== 'DELETE') return;
+    waiting.current = true;
+    setPending(true);
+    setError('');
+    try {
+      await api.delete('/energy/audits/' + item.id, {data: {confirmation: value}});
+    } catch (err) {
+      waiting.current = false;
+      setPending(false);
+      setError(errorMessage(err));
+      return;
+    }
+    onDeleted(item.id);
+  }
+  return <Panel title="Delete audit draft?" compact close={() => {if (!waiting.current) close();}}>
+    <form className="ea-remove-form" onSubmit={submit}>
+      <p><strong>{item.name || 'Untitled audit'}</strong> and its bills will disappear from your portfolio and dashboard. You cannot undo this here.</p>
+      <label>Type DELETE to confirm
+        <input value={value} autoComplete="off" spellCheck={false} disabled={pending}
+          onChange={event => setValue(event.target.value)}/>
+      </label>
+      {error && <p role="alert" className="cw-error">{error}</p>}
+      <div className="cw-confirm-buttons">
+        <button type="button" disabled={pending} onClick={close}>Cancel</button>
+        <button type="submit" className="cw-destructive" disabled={pending || value !== 'DELETE'}>{pending ? 'Deleting…' : 'Delete draft'}</button>
+      </div>
+    </form>
+  </Panel>;
+}
+
 export default function EnergyWorkspace({role}) {
   const {user} = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const [view, setView] = useState(() => viewFrom(searchParams, location.hash));
   const viewRef = useRef(view);
+  const [deleting, setDeleting] = useState(null);
   const [audits, setAudits] = useState([]);
   const [audit, setAudit] = useState(null);
   const [auditors, setAuditors] = useState([]);
@@ -142,7 +181,14 @@ export default function EnergyWorkspace({role}) {
   const edit = step => navigate({audit: audit.id, edit: true, step});
   const activeTab = tabIds.includes(view.tab) ? view.tab : 'workbook';
   const periods = [...new Set(audits.flatMap(item => item.expected?.length ? item.expected : [item.start]).filter(Boolean).map(month => month.slice(0, 4)))].sort().reverse();
-  const filtered = audits.filter(item => (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = audits.filter(item => (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()));
+  function onDeleted(id) {
+    setDeleting(null);
+    setAudits(rows => rows.filter(row => row.id !== id));
+    if (year !== 'all' && !audits.some(row => row.id !== id && (row.expected?.length ? row.expected : [row.start]).some(month => month?.startsWith(year)))) setYear('all');
+    toast.success('Audit draft deleted.');
+    refresh().catch(() => setError('Draft deleted. Reload to refresh the remaining audits.'));
+  }
   const base = audit ? `/energy/audits/${audit.id}` : '';
   const schemaFallback = schemaError ? <div className="cw-error" role="alert"><p>{schemaError}</p><button onClick={() => setSchemaRetry(value => value + 1)}>Retry loading form</button></div> : <Skeleton label="Loading form sections…"/>;
 
@@ -159,13 +205,21 @@ export default function EnergyWorkspace({role}) {
       : view.create && !view.audit ? <div className="cw-card ea-start-panel"><Building2 size={34}/><h2>Start a new building audit</h2><p>Work through the building-data sections at your own pace. Your saved draft will appear in the portfolio.</p>{role === 'client' && <button className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={17}/> Create AI Energy Audit</button>}</div>
         : !view.audit ? <>
           <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length} {audits.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
-            <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<SearchField aria-label="Find an audit" placeholder="Building or city" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
+            <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<SearchField aria-label="Find an audit" placeholder="Building, city or audit ID" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
           </div>
-          {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <button type="button" className="ea-portfolio-card" key={item.id} onClick={() => navigate({audit: item.id})}>
+          {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <article key={item.id} className="ea-audit-tile">
+            <button type="button" className="ea-portfolio-card" onClick={() => navigate({audit: item.id})}>
             <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{pretty(item.status || 'draft')}</span></span>
             <strong>{item.name || 'Untitled audit'}</strong><span className="ea-card-city">{item.city || 'Add building details'}</span><span className="ea-card-period"><CalendarDays size={15}/>{item.start ? `${monthLabel(item.start)} – ${monthLabel(item.expected?.at(-1))}` : 'Audit period not selected'}</span>
             <span className="ea-card-footer">{item.status === 'draft' ? 'Open saved draft' : 'View audit details'}<ChevronRight size={16}/></span>
-          </button>)}</div> : <div className="cw-card ea-empty"><FolderOpen size={36}/><h2>{audits.length ? 'No audits match your search' : 'Your audits will appear here'}</h2><p>{audits.length ? 'Try another building name or reporting year.' : role === 'auditor' ? 'An administrator must approve your account and assign an audit to you.' : 'Create an audit to begin collecting building information and monthly bills.'}</p></div>}
+          </button>
+            {role === 'client' && item.status === 'draft' && <div className="ea-draft-actions">
+              <button type="button" onClick={() => navigate({audit:item.id, edit:true})}><Pencil size={15}/> Edit draft</button>
+              {item.can_delete && <button type="button" className="ea-trash" title="Delete draft"
+                aria-label={'Delete draft ' + (item.name || 'Untitled audit')} onClick={() => setDeleting(item)}><Trash2 size={17}/></button>}
+            </div>}
+          </article>)}</div> : <div className="cw-card ea-empty"><FolderOpen size={36}/><h2>{audits.length ? 'No audits match your search' : 'Your audits will appear here'}</h2><p>{audits.length ? 'Try another building name or reporting year.' : role === 'auditor' ? 'An administrator must approve your account and assign an audit to you.' : 'Create an audit to begin collecting building information and monthly bills.'}</p></div>}
+          {deleting && <DeleteAudit item={deleting} close={() => setDeleting(null)} onDeleted={onDeleted}/>}
           {role !== 'client' && <div className="ea-workspace-tools"><button type="button" aria-expanded={!!adminTools} onClick={() => setAdminTools(adminTools ? '' : role === 'admin' ? 'auditors' : 'credentials')}><Settings2 size={17}/>{role === 'admin' ? 'Administration tools' : 'My auditor credentials'}</button>
             {role === 'admin' && adminTools && <><nav className="cw-section-nav"><button className={adminTools === 'auditors' ? 'cw-section-active' : ''} onClick={() => setAdminTools('auditors')}>Auditors</button><button className={adminTools === 'tariffs' ? 'cw-section-active' : ''} onClick={() => setAdminTools('tariffs')}>Verified tariffs</button></nav>{adminTools === 'auditors' ? <AuditorAdministration auditors={auditors} run={run} busy={busy}/> : <Tariffs run={run}/>}</>}
             {role === 'auditor' && adminTools && <AuditorCredentials/>}

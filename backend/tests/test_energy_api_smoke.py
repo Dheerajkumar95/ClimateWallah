@@ -35,6 +35,31 @@ def test_energy_workflow():
             r=await c.post('/api/energy/audits',json={'name':'CI Building','city':'Test City','start':'2025-01','area':1000}); assert r.status_code==200,r.text
             aid=r.json()['id']; base='/api/energy/audits/'+aid
             assert (await c.get(base)).status_code==200
+            delete_body = {'confirmation': 'DELETE'}
+            async def remove(url):
+                return await c.request('DELETE', url, json=delete_body)
+            draft = (await c.post('/api/energy/drafts', json={'start':'2025-01'})).json()['id']
+            url = '/api/energy/audits/' + draft
+            assert (await c.request('DELETE', url, json={'confirmation':'delete'})).status_code == 422
+            await login('other')
+            assert (await remove(url)).status_code == 404
+            await login('client')
+            await db.payment_orders.insert_one({'project_id':draft, 'status':'paid', 'transaction_id':draft, 'request_key':draft})
+            assert (await remove(url)).status_code == 409
+            assert not next(a for a in (await c.get('/api/energy/audits')).json() if a['id']==draft)['can_delete']
+            await db.payment_orders.delete_one({'transaction_id':draft})
+            for guard in ({'status':'submitted'}, {'status':'completed'}, {'review_payment':{'status':'paid'}}, {'auditor_id':ids['auditor']}):
+                await db.energy_audits.update_one({'id':draft}, {'$set':guard})
+                assert (await remove(url)).status_code == 409
+                await db.energy_audits.update_one({'id':draft}, {'$set':{'status':'draft','auditor_id':None,'review_payment':None}})
+            async def totals():
+                return (await c.get('/api/workspace/dashboard?year=2025')).json()['stats']['audits']
+            assert await totals() == 2
+            assert (await remove(url)).status_code == 200
+            assert (await remove(url)).status_code == 404
+            assert (await c.get(url)).status_code == 404
+            assert await totals() == 1
+            assert [a['id'] for a in (await c.get('/api/energy/audits')).json()] == [aid]
             path=Path(__file__).resolve().parents[1]/'app/energy/template.xlsx'
             r=await c.post(base+'/workbook',files={'file':('template.xlsx',path.read_bytes(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}); assert r.status_code==200,r.text
             r=await c.get(base+'/workbook/export'); assert r.status_code==200 and r.content.startswith(b'PK')

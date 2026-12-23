@@ -368,6 +368,7 @@ async def dashboard(
     project_query = {} if role == "admin" else {"reviewer_id" if role == "reviewer" else "client_id": user["id"]}
     if role == "auditor":
         project_query = {"id": {"$in": []}}
+    energy_query["status"] = {"$ne": "deleted"}
     project_query["status"] = {"$ne": "deleted"}
     all_audits, all_projects = await asyncio.gather(
         collect(db.energy_audits, energy_query, AUDIT_PROJECTION),

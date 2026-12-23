@@ -19,7 +19,8 @@ export default function AuditReport({audit, role, user, run, busy, onContinue}) 
   const summary = report.summary || {};
   const aiReady = report.ai?.status === 'ready' || report.ai?.status === 'generated' || report.ai?.status === 'completed';
   const base = `/energy/audits/${audit.id}`;
-  return <div className="ea-report-stack"><section className="cw-card ea-report-controls"><div className="ea-panel-heading"><div><h2>AI analysis & report</h2><p>Generate one report from the saved building details and confirmed monthly bills.</p></div><FileCheck2 size={26}/></div>
+  return <div className="ea-report-stack"><section className="cw-card ea-report-controls"><div className="ea-panel-heading"><div><h2>AI analysis & report</h2><p>Building data · {completeForm ? 'Complete' : 'Incomplete'}　 Bills · {completeBills ? 'Confirmed' : 'Incomplete'}</p>
+      <span className="ea-status">{generating ? 'Generating' : stale ? 'Update required' : ready ? 'Report ready' : canGenerate ? 'Ready to generate' : 'Waiting for inputs'}</span></div><FileCheck2 size={26}/></div>
     {!canGenerate && <div className="ea-inline-info"><AlertCircle size={20}/><div><strong>Complete the audit inputs first</strong><p>{!completeForm ? 'Finish all building-data sections and confirm the twelve monthly bills.' : 'Upload and confirm all twelve monthly bills for the same electricity account.'}</p>{role === 'client' && <button type="button" onClick={onContinue}>Continue audit details</button>}</div></div>}
     {stale && <p className="ea-warning" role="status">The inputs have changed since this report was generated. Generate a new report before downloading or relying on these results.</p>}
     {generating && <p className="cw-notice" role="status">Your report is being generated. This page will update when it is ready.</p>}

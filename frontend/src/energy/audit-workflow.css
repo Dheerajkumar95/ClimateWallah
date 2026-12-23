@@ -247,3 +247,30 @@
   .ea-workspace .ea-document-list li > div { min-width: 70%; }
   .ea-workspace .ea-project-status > div { gap: 10px; }
 }
+
+.ea-workspace .ea-audit-tile {
+  display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere;
+  border:1px solid var(--energy-line); border-radius:18px; background:var(--energy-surface);
+}
+.ea-workspace .ea-audit-tile button.ea-portfolio-card {width:100%; flex:1; border:0; border-radius:18px}
+.ea-workspace .ea-audit-tile button.ea-portfolio-card:hover {background:var(--energy-accent-soft)}
+.ea-workspace .ea-audit-tile .ea-card-footer {margin-top:auto}
+.ea-workspace .ea-draft-actions {display:flex; align-items:center; justify-content:space-between; padding:10px 18px; border-top:1px solid var(--energy-line)}
+.ea-workspace button.ea-trash {background:transparent; border:0; color:#aa3036; width:42px; height:42px; border-radius:50%; padding:0; justify-content:center}
+.ea-workspace button.ea-trash:hover {background:#fff0ef}
+.ea-workspace .ea-portfolio-filters {flex-wrap:wrap; min-width:0; max-width:100%}
+.ea-workspace .ea-portfolio-filters label {min-width:0; max-width:100%}
+.ea-workspace .ea-portfolio-filters .cw-search-control input[type=search] {padding-inline-start:42px!important; width:100%; min-width:0}
+.ea-remove-form {display:grid; gap:18px; padding:6px 2px; overflow-wrap:anywhere}
+.ea-remove-form label {display:grid; gap:8px}
+.ea-remove-form input {width:100%; min-width:0; border:1px solid #b7c8c2; padding:12px; border-radius:10px; font-size:16px}
+.ea-remove-form .cw-confirm-buttons {display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end}
+.ea-remove-form button.cw-destructive {background:#b42330; color:white; border:0}
+.ea-remove-form button:disabled {opacity:.45; cursor:not-allowed}
+.ea-workspace button.ea-next-events {display:flex; margin:16px auto 0; border-radius:24px}
+.ea-workspace .ea-building-section h2 {margin-top:10px}
+.ea-workspace .ea-primary-tabs {flex-wrap:wrap; row-gap:6px}
+@media (max-width:600px) {
+  .ea-workspace .ea-primary-tabs {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ea-workspace .ea-primary-tabs button {white-space:normal; padding:10px 6px; margin:0; min-width:0}
+}

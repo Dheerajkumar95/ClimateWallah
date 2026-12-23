@@ -28,7 +28,7 @@ async def access(id,u,projection=None):
     from .policy import audit_filter
     try: query=audit_filter(id,u)
     except PermissionError: fail('Audit access denied',403)
-    a=await db.energy_audits.find_one(query,projection or {'_id':0})
+    a=await db.energy_audits.find_one({**query, "status": {"$ne": "deleted"}},projection or {'_id':0})
     if not a: fail('Audit not found',404)
     return a
 async def log(id,u,event,**details):
@@ -57,7 +57,52 @@ class Auditor(BaseModel): name:str=Field(min_length=2,max_length=150); email:Ema
 async def listing(u=Depends(read)):
     q={} if u['role']=='admin' else {'client_id' if u['role']=='client' else 'auditor_id':u['id']}
     if u['role']=='auditor' and u.get('auditor_status')!='approved': return []
-    return await db.energy_audits.find(q,{'_id':0,'workbook':0,'form':0,'analysis_generation':0}).sort('created_at',-1).to_list(200)
+    q['status'] = {'$ne': 'deleted'}
+    rows = await db.energy_audits.find(q, {'_id':0, 'workbook':0, 'form':0, 'analysis_generation':0}).sort('created_at', -1).to_list(200)
+    if u['role'] == 'client':
+        candidates = [row['id'] for row in rows if row.get('status') == 'draft' and not row.get('auditor_id')]
+        protected = set(await db.payment_orders.distinct('project_id', payment_filter(candidates))) if candidates else set()
+        for row in rows:
+            row['can_delete'] = (row['id'] not in protected and row.get('status') == 'draft'
+                                 and not any(row.get(key) for key in LOCK_FIELDS)
+                                 and all((row.get(key) or {}).get('status') in FREE_STATES for key in ('payment', 'review_payment'))
+                                 and row.get('payment_status') in FREE_STATES)
+    return rows
+
+
+LOCK_FIELDS = ('auditor_id', 'submitted_at', 'latest_review_id', 'review_completed_at',
+               'finalized_at', 'paid_at', 'payment_id')
+FREE_STATES = [None, 'unpaid', 'free', 'failed', 'cancelled', 'expired', 'not_required']
+
+
+def payment_filter(ids):
+    return {'project_id': {'$in': ids}, 'status': {'$nin': ['failed', 'cancelled', 'expired']}}
+
+
+class DeleteDraft(BaseModel):
+    confirmation: str
+
+
+@router.delete('/audits/{id}')
+async def delete_draft(id: str, data: DeleteDraft, u=Depends(client_write)):
+    if data.confirmation != 'DELETE':
+        fail('Type DELETE to confirm.', 422)
+    await access(id, u, {'id': 1})
+    if await db.payment_orders.find_one(payment_filter([id]), {'_id': 1}):
+        fail('This audit has a payment record and cannot be deleted.', 409)
+    # Match the current lifecycle in the write, even if the portfolio was opened hours ago.
+    query = {'id': id, 'client_id': u['id'], 'status': 'draft',
+             **{key: None for key in LOCK_FIELDS},
+             **{key: {'$in': FREE_STATES} for key in ('payment_status', 'payment.status', 'review_payment.status')},
+             'analysis_generation.state': {'$ne': 'generating'}}
+    stamp = now()
+    result = await db.energy_audits.update_one(query, {'$set': {
+        'status': 'deleted', 'deleted_at': stamp, 'deleted_by': u['id'], 'updated_at': stamp}})
+    if not result.modified_count:
+        fail('Only unassigned, unpaid drafts without a running analysis can be deleted. Refresh your portfolio.', 409)
+    return {'id': id, 'status': 'deleted'}
+
+
 @router.post('/audits')
 async def create(p:Create,u=Depends(client_write)):
     try: expected=months(p.start)
@@ -215,7 +260,8 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
         if not _subscription_state(auditor)["active"]:
             fail("Auditor subscription inactive",409)
     await reserve(auditor,id,settings)
-    await db.energy_audits.update_one({'id':id},{'$set':{'auditor_id':p.auditor_id,'status':'assigned','assigned_at':now(),'updated_at':now()}})
+    assigned = await db.energy_audits.update_one({'id':id, 'status':a['status']},{'$set':{'auditor_id':p.auditor_id,'status':'assigned','assigned_at':now(),'updated_at':now()}})
+    if not assigned.matched_count: fail('Audit changed. Refresh before assigning.',409)
     await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
     await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
 @router.post('/audits/{id}/messages')

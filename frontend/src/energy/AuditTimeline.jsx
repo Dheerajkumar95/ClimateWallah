@@ -22,6 +22,7 @@ export default function AuditTimeline({audit, role, run, busy}) {
   const [reason, setReason] = useState('');
   const [months, setMonths] = useState('');
   const base = `/energy/audits/${audit.id}`;
+  const [limit, setLimit] = useState(10);
   const events = [...(audit.timeline || [])].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const requests = [...(audit.requests || [])].reverse();
   const openRequests = requests.filter(request => request.status !== 'resolved');
@@ -33,7 +34,7 @@ export default function AuditTimeline({audit, role, run, busy}) {
   return <div className="ea-timeline-layout"><section className="cw-card ea-timeline-panel"><div className="ea-panel-heading"><div><h2>Project timeline</h2><p>Every submitted update stays with this audit.</p></div><Clock3 size={22}/></div>
     <div className="ea-current-owner"><UserRound size={21}/><div><span>Assigned auditor</span><strong>{audit.assignee?.name || 'Awaiting assignment'}</strong><p>{nextAction}</p></div></div>
     {!events.length ? <div className="ea-empty"><Clock3 size={28}/><h3>No recorded activity yet</h3><p>New submissions, assignments and requests will appear here.</p></div>
-      : <ol className="ea-timeline">{events.map((event, index) => <li key={event.id || `${event.created_at}-${index}`}><span className="ea-timeline-marker"><Check size={13}/></span><div>
+      : <ol className="ea-timeline">{events.slice(0, limit).map((event, index) => <li key={event.id || `${event.created_at}-${index}`}><span className="ea-timeline-marker"><Check size={13}/></span><div>
         <strong>{pretty(event.event)}</strong><p>{event.actor_name || pretty(event.actor_role) || 'Project team'}</p>
         {event.details?.message && <p className="ea-event-note">{event.details.message}</p>}
         {event.details?.reason && <p className="ea-event-note">{event.details.reason}</p>}
@@ -41,6 +42,7 @@ export default function AuditTimeline({audit, role, run, busy}) {
         {event.details?.auditor_name && <p>Assigned to {event.details.auditor_name}</p>}
         <time dateTime={event.created_at}>{dateLabel(event.created_at)}</time>
       </div></li>)}</ol>}
+    {limit < events.length && <button className="ea-next-events" type="button" onClick={() => setLimit(count => count + 10)}>Show {Math.min(10, events.length - limit)} more updates</button>}
   </section><section className="cw-card ea-request-panel"><div className="ea-panel-heading"><div><h2>Information requests</h2><p>{openRequests.length} open · {requests.length} total</p></div><ClipboardList size={22}/></div>
     {role === 'auditor' && <details className="ea-request-create"><summary>Request more information</summary><form onSubmit={async event => {event.preventDefault(); const result = await run(() => api.post(`${base}/requests`, {reason: reason.trim(), months: months.split(',').map(value => value.trim()).filter(Boolean)}), true, 'Information request sent.'); if (result?.ok) {setReason(''); setMonths('');}}}>
       <label>What information do you need?<textarea required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} placeholder="Describe the drawing, building detail or bill that needs attention."/></label>
