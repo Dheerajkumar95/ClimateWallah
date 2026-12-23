@@ -8,7 +8,6 @@ import { MapPin, Droplets, Zap, Layers, Wind, Leaf, Loader2, Lock, CircleDot, Se
 import { toast } from "sonner";
 import { API, api } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
-import QrPaymentDialog from "@/components/payment/QrPaymentDialog";
 import { apiError } from "../PortalAuthContext";
 import { PageHeader, Card, StatusBadge, BandBadge, ProgressBar } from "./ui";
 
@@ -22,9 +21,6 @@ export default function ProjectOverview() {
   const [submitting, setSubmitting] = useState(false);
   const [quote, setQuote] = useState(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
-  const [paymentMethods, setPaymentMethods] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState("razorpay");
-  const [qrOrder, setQrOrder] = useState(null);
 
   const load = useCallback(
     () => api.get(`/client/projects/${id}/assessment`).then(({ data }) => setD(data)).catch(() => setD(false)),
@@ -53,8 +49,9 @@ export default function ProjectOverview() {
     try {
       const [{ data }, methodsResponse] = await Promise.all([api.get(`/client/projects/${id}/review-quote`), api.get("/payments/methods")]);
       const methods = methodsResponse.data || {};
-      if (!methods.razorpay_enabled && !methods.qr_enabled) throw new Error("No payment method is currently available. Please contact Admin.");
-      setQuote(data); setPaymentMethods(methods); setPaymentMethod(methods.razorpay_enabled ? "razorpay" : "qr"); setQuoteOpen(true);
+      if (methods.mode === "test") return await performSubmit();
+      if (!methods.razorpay_enabled) throw new Error("Razorpay is unavailable. Please contact support.");
+      setQuote(data); setQuoteOpen(true);
     } catch (error) { toast.error(apiError(error.response?.data?.detail || error.message)); }
     finally { setSubmitting(false); }
   };
@@ -62,8 +59,7 @@ export default function ProjectOverview() {
   const payAndSubmit = async () => {
     setSubmitting(true);
     try {
-      const { data: order } = await api.post(`/client/projects/${id}/payment-order`, { method: paymentMethod });
-      if (paymentMethod === "qr") { setQuoteOpen(false); setQrOrder(order); return; }
+      const { data: order } = await api.post(`/client/projects/${id}/payment-order`, { method: "razorpay" });
       const result = await openRazorpayCheckout(order, { description: `${project.certification_type || "Certification"} project review`, prefill: {} });
       await api.post("/payments/verify", result);
       await api.post(`/client/projects/${id}/submit`);
@@ -75,17 +71,6 @@ export default function ProjectOverview() {
     } finally { setSubmitting(false); }
   };
 
-  const submitQrPayment = async (utr) => {
-    if (!qrOrder) return;
-    setSubmitting(true);
-    try {
-      await api.post("/payments/qr-submit", { internal_id: qrOrder.internal_id, utr });
-      toast.success("Payment submitted for Admin verification");
-      setQrOrder(null);
-      await load();
-    } catch (error) { toast.error(apiError(error.response?.data?.detail || error.message)); }
-    finally { setSubmitting(false); }
-  };
 
 
   return (
@@ -230,7 +215,6 @@ export default function ProjectOverview() {
           </div>
         </section>
       )}
-      {qrOrder && <QrPaymentDialog order={qrOrder} busy={submitting} onCancel={() => setQrOrder(null)} onSubmit={submitQrPayment} />}
       {quoteOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4" onClick={() => !submitting && setQuoteOpen(false)}>
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
@@ -240,8 +224,8 @@ export default function ProjectOverview() {
             ) : (
               <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><FeeRow label={`${quote?.certification_type} · ${quote?.tier_label}`} value={money(quote?.subtotal_paise)} /><FeeRow label={`GST (${quote?.gst_rate}%)`} value={money(quote?.gst_paise)} /><FeeRow label="Total payable" value={money(quote?.total_paise)} strong /><div className="py-3 text-xs text-[#667085]">Payment is processed only through an Admin-enabled production payment method.</div><div className="py-3 text-xs text-[#667085]">Area used: {Number(quote?.area_sqft || 0).toLocaleString("en-IN")} sq ft</div></div>
             )}
-            {!quote?.custom_quote && paymentMethods && <div className="mt-5"><div className="mb-2 text-sm font-medium text-[#172033]">Choose payment method</div><div className="grid grid-cols-2 gap-3">{paymentMethods.razorpay_enabled && <button type="button" onClick={() => setPaymentMethod("razorpay")} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${paymentMethod === "razorpay" ? "border-[#27F580] bg-[#E9FFF2] text-[#172033]" : "border-[#E4E7EC] text-[#667085]"}`}>Razorpay</button>}{paymentMethods.qr_enabled && <button type="button" onClick={() => setPaymentMethod("qr")} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${paymentMethod === "qr" ? "border-[#27F580] bg-[#E9FFF2] text-[#172033]" : "border-[#E4E7EC] text-[#667085]"}`}>QR / UPI</button>}</div></div>}
-            <div className="mt-5 flex gap-3"><button onClick={() => setQuoteOpen(false)} disabled={submitting} className="flex-1 rounded-lg border border-[#E4E7EC] px-4 py-3 text-sm font-semibold text-[#172033]">Cancel</button>{!quote?.custom_quote && <button onClick={payAndSubmit} disabled={submitting} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 text-sm font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {paymentMethod === "qr" ? "Continue to QR" : "Pay & submit"}</button>}</div>
+            {!quote?.custom_quote && <p className="mt-4 text-sm">Secure checkout with Razorpay</p>}
+            <div className="mt-5 flex gap-3"><button onClick={() => setQuoteOpen(false)} disabled={submitting} className="flex-1 rounded-lg border border-[#E4E7EC] px-4 py-3 text-sm font-semibold text-[#172033]">Cancel</button>{!quote?.custom_quote && <button onClick={payAndSubmit} disabled={submitting} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 text-sm font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Pay &amp; submit</button>}</div>
           </div>
         </div>
       )}

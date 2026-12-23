@@ -266,3 +266,90 @@ def test_sensitive_actions_can_be_withheld_independently():
         with pytest.raises(HTTPException) as denied:
             enforce(request,account)
         assert denied.value.status_code==403
+
+
+@pytest.mark.parametrize("kind", ["client_review_fee", "reviewer_monthly_plan", "auditor_monthly_plan"])
+def test_free_mode_blocks_all_orders(monkeypatch, kind):
+    import asyncio
+    import marketplace as api
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(api, "_assert_live_payment", AsyncMock())
+    monkeypatch.setattr(api, "billing_settings", AsyncMock(return_value={"paid_mode": False}))
+    create = AsyncMock()
+    monkeypatch.setattr(api, "create_order", create)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(api._make_payment_order(kind, "owner", {"total_paise": 100}))
+    assert error.value.status_code == 409
+    create.assert_not_awaited()
+
+
+def test_manual_routes_and_pricing_bypass_removed():
+    import asyncio
+    import marketplace as api
+    with pytest.raises(ValueError):
+        api.PaymentOrderInput(method="qr")
+    with pytest.raises(ValueError):
+        api.PaymentGatewaySettingsInput(mode="test", revision=0, qr_enabled=True)
+    assert not any("/qr-" in route.path for route in api.marketplace.routes)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(api.put_billing_settings({"paid_mode": True}, {}))
+    assert error.value.status_code == 400
+
+
+def test_live_activation_and_stale_settings(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    from app.services import payment_settings as service
+    from app.services.pricing_service import billing_settings
+    from app.services import pricing_service
+
+    row = {"paid_mode": False}
+    async def read(query, projection=None):
+        if query["id"] != "billing":
+            return None
+        return {k: v for k, v in row.items() if projection.get(k) != 0}
+    async def write(query, update):
+        assert query["gateway.revision"] == {"$exists": False}
+        row.update(update["$set"])
+        return SimpleNamespace(matched_count=1)
+    fake = SimpleNamespace(marketplace_settings=SimpleNamespace(find_one=read, update_one=write))
+    monkeypatch.setattr(service, "db", fake)
+    monkeypatch.setattr(pricing_service, "db", fake)
+    probe = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, "test_connection", probe)
+    payload = dict(mode="live", revision=0, key_id="rzp_test_fake", key_secret="private-example",
+                   payment_webhook_secret="hook-example", updated_at="now")
+    for confirm in (False, True):
+        with pytest.raises(HTTPException):
+            asyncio.run(service.save_payment_settings(dict(payload, confirm_live=confirm)))
+    probe.assert_not_awaited()
+    payload.update(key_id="rzp_live_example", confirm_live=True)
+    probe.side_effect = RuntimeError("provider failure")
+    with pytest.raises(HTTPException):
+        asyncio.run(service.save_payment_settings(payload))
+    assert not row["paid_mode"]
+    probe.side_effect = None
+    result = asyncio.run(service.save_payment_settings(payload))
+    assert result["razorpay_enabled"] and result["revision"] == 1
+    assert asyncio.run(billing_settings()) == {"paid_mode": True}
+    assert "private-example" not in str(result) + str(row)
+    with pytest.raises(HTTPException) as stale:
+        asyncio.run(service.save_payment_settings(payload))
+    assert stale.value.status_code == 409
+
+
+@pytest.mark.parametrize("change", [{}, {"amount": 99}, {"currency": "USD"}, {"status": "authorized"},
+                                    {"order_id": "other"}, {"id": "pay_wrong"}])
+def test_capture_validation(monkeypatch, change):
+    import asyncio
+    from unittest.mock import AsyncMock
+    order = dict(razorpay_order_id="order_1", amount_paise=100, currency="INR")
+    response = dict(id="pay_123", order_id="order_1", amount=100, currency="INR", status="captured")
+    monkeypatch.setattr(razorpay_service, "_request", AsyncMock(return_value={**response, **change}))
+    check = razorpay_service.confirm_capture(order, "pay_123", {})
+    if change:
+        with pytest.raises(HTTPException):
+            asyncio.run(check)
+    else:
+        asyncio.run(check)

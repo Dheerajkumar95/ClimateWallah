@@ -37,7 +37,8 @@ def area_in_sqft(building_info: dict) -> int:
 
 
 async def billing_settings() -> dict:
-    return await db.marketplace_settings.find_one({"id": "billing"}, {"_id": 0}) or {}
+    row = await db.marketplace_settings.find_one({"id": "billing"}, {"_id": 0, "gateway": 0}) or {}
+    return {**row, "paid_mode": row.get("paid_mode") is True}
 
 
 async def project_review_quote(project: dict) -> dict:

@@ -7,7 +7,6 @@ import {
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
-import QrPaymentDialog from "@/components/payment/QrPaymentDialog";
 import { usePortalAuth } from "../PortalAuthContext";
 
 const fieldClass = "w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm text-[#172033] outline-none focus:ring-2 focus:ring-[#27F580]";
@@ -20,8 +19,6 @@ export default function ReviewerAccount() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [paymentMethods, setPaymentMethods] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState("razorpay");
-  const [qrOrder, setQrOrder] = useState(null);
   const [onboardingAccepted, setOnboardingAccepted] = useState({ guidelines: false, declaration: false });
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [payout, setPayout] = useState({
@@ -51,7 +48,6 @@ export default function ReviewerAccount() {
         setQuote(response.data);
         const methods = methodsResponse.data || {};
         setPaymentMethods(methods);
-        setPaymentMethod(methods.razorpay_enabled ? "razorpay" : "qr");
         } catch { toast.error("Payment options unavailable. Refresh to retry."); }
       }
     } catch (error) {
@@ -65,9 +61,8 @@ export default function ReviewerAccount() {
   const renew = async () => {
     setBusy(true);
     try {
-      if (!paymentMethods?.razorpay_enabled && !paymentMethods?.qr_enabled) throw new Error("No payment method is currently available. Please contact Admin.");
-      const { data: order } = await api.post(account?.profile?.role==="auditor"?"/professional/auditor-order":"/reviewer/plan-order", { method: paymentMethod });
-      if (paymentMethod === "qr") { setQrOrder(order); return; }
+      if (!paymentMethods?.razorpay_enabled) throw new Error("No payment method is currently available. Please contact Admin.");
+      const { data: order } = await api.post(account?.profile?.role==="auditor"?"/professional/auditor-order":"/reviewer/plan-order", { method: "razorpay" });
       const result = await openRazorpayCheckout(order, {
         description: `Professional plan · ${order.quote?.plan_days || 30} days`,
         prefill: { name: user?.name, email: user?.email, contact: account?.profile?.phone },
@@ -81,17 +76,6 @@ export default function ReviewerAccount() {
     } finally { setBusy(false); }
   };
 
-  const submitQrPlan = async (utr) => {
-    if (!qrOrder) return;
-    setBusy(true);
-    try {
-      await api.post("/reviewer/payments/qr-submit", { internal_id: qrOrder.internal_id, utr });
-      toast.success("Payment submitted for Admin verification");
-      setQrOrder(null);
-      await load();
-    } catch (error) { toast.error(apiError(error.response?.data?.detail || error.message)); }
-    finally { setBusy(false); }
-  };
 
 
   const uploadOnboardingDocument = async (documentType, file) => {
@@ -175,14 +159,14 @@ export default function ReviewerAccount() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><CreditCard className="h-5 w-5 text-[#3B82F6]" /> Monthly professional plan</h2><p className="mt-1 text-sm text-[#667085]">Required only for receiving new project assignments.</p></div><PlanBadge status={subscription?.status} /></div>
+          <div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><CreditCard className="h-5 w-5 text-[#3B82F6]" /> {profile.complimentary ? "Professional access" : "Monthly professional plan"}</h2>{!profile.complimentary && <p>Required for new assignments.</p>}</div>{!profile.complimentary && <PlanBadge status={subscription?.status} />}</div>
           {!profile.complimentary&&<p>Monthly assignments · {account.usage||0} / {account.limit||"Unlimited"}</p>}
           {profile.complimentary && <p className="rounded-xl bg-green-50 p-3">Complimentary access · Payment disabled</p>}
           {!profile.complimentary && subscription?.active && subscription.ends_at && <div className="mb-4 rounded-xl bg-[#E9FFF2] p-4 text-sm text-[#172033]"><div className="font-semibold">Active until {formatDate(subscription.ends_at)}</div><div className="mt-1 text-[#667085]">{subscription.days_remaining} day(s) remaining. Renewal adds time after the current end date.</div></div>}
-          {!approved && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Plan purchase becomes available after admin approval.</div>}
+          {!profile.complimentary && !approved && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Plan purchase becomes available after admin approval.</div>}
           {!profile.complimentary && quote && <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><PriceRow label={`Plan (${quote.plan_days} days)`} value={money(quote.subtotal_paise)} /><PriceRow label={`GST (${quote.gst_rate}%)`} value={money(quote.gst_paise)} /><PriceRow label="Total payable" value={money(quote.total_paise)} strong /></div>}
-          {approved && profile?.requires_subscription && paymentMethods && <div className="mt-4"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#667085]">Payment method</div><div className="grid grid-cols-2 gap-2">{paymentMethods.razorpay_enabled && <button type="button" onClick={() => setPaymentMethod("razorpay")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "razorpay" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>Razorpay</button>}{paymentMethods.qr_enabled && <button type="button" onClick={() => setPaymentMethod("qr")} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${paymentMethod === "qr" ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC]"}`}>QR / UPI</button>}</div></div>}
-          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!(paymentMethods?.razorpay_enabled||paymentMethods?.qr_enabled)} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
+          {approved && profile.requires_subscription && paymentMethods && <p className="mt-4 text-sm">{paymentMethods.razorpay_enabled ? "Secure checkout with Razorpay" : "Razorpay is unavailable. Contact support."}</p>}
+          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!paymentMethods?.razorpay_enabled} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
         </section>
 
         {auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
@@ -214,7 +198,6 @@ export default function ReviewerAccount() {
       </section>
 
       {!!notifications.length && <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm"><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><Bell className="h-5 w-5 text-[#F59E0B]" /> Notifications</h2><div className="mt-4 space-y-2">{notifications.slice(0, 8).map((notice) => <div key={notice.id} className="flex items-start gap-3 rounded-xl bg-[#F6F8FA] p-3"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#3B82F6]" /><div><div className="text-sm font-medium text-[#172033]">{notice.title}</div><div className="text-xs text-[#667085]">{notice.message}</div></div></div>)}</div></section>}
-      {qrOrder && <QrPaymentDialog order={qrOrder} busy={busy} onCancel={() => setQrOrder(null)} onSubmit={submitQrPlan} />}
     </div>
   );
 }
