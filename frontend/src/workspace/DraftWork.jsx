@@ -19,7 +19,7 @@ export default function DraftWork({project:p, energy=false, role, reload}) {
   const current = p.template?.categories?.[p.current_category_index || 0];
   const waiting = p.draft_stage === "Awaiting information";
   const prompts = {
-    authorize: ["Authorize draft assignment", "An administrator can assign a " + professional + " to view and edit this draft and upload evidence. Submission needs separate permission."],
+    authorize: ["Authorize draft assignment", "An administrator can assign a " + professional + " to view and edit this draft and upload evidence. Submission needs separate permission. Draft editing ends at submission."],
     allow_submit: ["Allow submission", "The assigned " + professional + " can submit the completed draft on your behalf. Existing submission requirements still apply."],
     submit: ["Submit for review", "This ends shared draft preparation and starts formal review."],
     awaiting_information: ["Request information", "Tell the client which details or files you need."]

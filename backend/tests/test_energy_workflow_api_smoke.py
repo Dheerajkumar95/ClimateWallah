@@ -98,6 +98,9 @@ def test_guided_energy_workflow(monkeypatch):
             submitted = await c.post(desk+'/submit-draft')
             assert submitted.status_code == 200, submitted.text
             assert submitted.json()['status']=='under_review'
+            locked = (await c.get(desk)).json()
+            assert not locked['assisted'] and not locked['draft_submit']
+            assert locked['submitted_by']==principals['reviewer']['id']
             assert (await c.post(desk+'/submit-draft')).status_code == 403
             await login('client')
             response = await c.post('/api/energy/drafts', json={})
@@ -259,6 +262,9 @@ def test_guided_energy_workflow(monkeypatch):
             await login('auditor')
             assert (await c.post(base+'/submit')).status_code == 200
             assert (await c.put(work,json={'action':'in_progress'})).status_code == 409
+            locked = (await c.get(base)).json()
+            assert not locked['auditor_edit'] and not locked['draft_submit']
+            assert locked['submitted_by']==principals['auditor']['id']
             await login('unassigned')
             assert (await c.get(base)).status_code == 404
             await login('auditor')

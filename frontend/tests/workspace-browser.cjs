@@ -39,6 +39,7 @@ async function run(){
           ...(i===0?{voltage_min:230,voltage_max:415,voltage_records:2}:{})
         }))
       });
+      let preparing=false, authorized=false;
       let drafts=[{...audit,can_delete:true}];
       let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
@@ -49,6 +50,10 @@ async function run(){
             assert.equal(r.request().postDataJSON().confirmation,'DELETE');
             drafts=[];
             return r.fulfill({json:{status:'deleted'}});
+          }
+          if (p==='/api/collaboration/p/draft-work') {
+            authorized=r.request().postDataJSON().action==='authorize';
+            return r.fulfill({json:{draft_authorized:authorized}});
           }
           const data={
             '/api/workspace/dashboard':overview,
@@ -75,7 +80,7 @@ async function run(){
             '/api/client/projects':[longProject],
             '/api/reviewer/assignments':[longProject],
             '/api/team':{members:[member],incoming:[],projects:[project]},
-            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:events,decisions:state.decisions},
+            '/api/client/projects/p/assessment':{project:preparing?{...project,status:'draft',draft_authorized:authorized}:project,score,sections:[section],timeline:events,decisions:state.decisions},
             '/api/collaboration/p':{...state,evidence:{water:[evidence]}},
             '/api/uploads/evidence/preview/p/evidence/ev1':{pages:1,image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='},
             '/api/collaboration/p/access':{owner:true,team:[member],members:[],version:'v1',sections:[section],
@@ -235,6 +240,16 @@ async function run(){
       await page.getByRole('button',{name:'Invite member'}).click();
       await page.getByText('Send invitation').waitFor();
       await check('invite');
+      preparing=true;
+      await open('/portal/projects/p');
+      await page.getByRole('button',{name:'Authorize draft assignment'}).click();
+      const consent=page.getByRole('dialog',{name:'Authorize draft assignment'});
+      await consent.waitFor();
+      await check('draft consent');
+      await consent.getByRole('button',{name:'Confirm',exact:true}).click();
+      await page.getByRole('button',{name:'Cancel authorization'}).waitFor();
+      assert.ok(authorized);
+      preparing=false;
       await open('/portal/projects/p?credit=water');
       const assessment=page.getByRole('dialog',{name:'Assessment',exact:true});
       await assessment.getByText('Reviewer feedback').waitFor();

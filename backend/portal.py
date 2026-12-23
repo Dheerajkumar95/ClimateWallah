@@ -1148,6 +1148,7 @@ async def _submit_checked(p,user):
     result = await db.certification_projects.update_one(
         {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at"),"members":p.get("members")},
         {"$set": {
+            **({"assisted":False, "draft_authorized":False} if p.get("draft_authorized") else {}),
             "status": new_status, "submitted_by":user["id"], "draft_submit":False, "draft_stage":"",
             "version": snapshot["version"],
             "complimentary_submission": not fee_required,

@@ -254,6 +254,7 @@ async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
     guard = {k:a.get(k) for k in ('id','status','auditor_id','access_version','updated_at','draft_submit')}
     changed=await db.energy_audits.update_one(guard,{'$set':{
         'status':'assigned' if a.get('auditor_id') else 'submitted',
+        'auditor_edit':False,'draft_authorized':False,
         'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
     if not changed.modified_count: fail('Audit already submitted',409)
     if a.get('auditor_id'):
