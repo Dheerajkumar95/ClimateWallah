@@ -17,7 +17,8 @@ async function run(){
   const failures=[];
   try{
     for(const [width,height] of [[360,800],[390,844],[768,1024],[1366,768],[1536,960],[1920,1080],[2560,1440]]){
-      const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
+      const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce'});
+      const page=await context.newPage();
       page.setDefaultTimeout(7000);
       const errors=[];
       page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
@@ -288,7 +289,7 @@ async function run(){
         await locked.waitFor({state:'hidden'});
         assert.equal(await page.getByLabel('Find project').inputValue(),'Green');
         // Use a second same-origin tab to notify this tab of a manual logout.
-        const sibling=await page.context().newPage();
+        const sibling=await context.newPage();
         await sibling.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<p>Other tab</p>'}));
         await sibling.goto('http://localhost:3000/session-peer');
         await sibling.evaluate(()=>localStorage.setItem('cw:session:v1',JSON.stringify({type:'logout',at:Date.now()})));
@@ -297,7 +298,7 @@ async function run(){
         await check('session recovery and cross-tab logout');
       }
       console.log('Workspace checked',width,height);
-      await page.close();
+      await context.close();
     }
     assert.deepEqual(failures,[]);
   }finally{await browser.close();}
