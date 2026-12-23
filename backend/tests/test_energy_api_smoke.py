@@ -65,7 +65,7 @@ def test_energy_workflow():
             await db.team_members.insert_one({'id':mid,'owner':ids['client'],'uid':ids['other'],
                 'name':'CI Other','email':f'other-{suffix}@example.com','status':'active'})
             acl = base + '/access'
-            plan = {'version':0,'action':'assign','ids':[ids['other']],'level':'custom',
+            plan = {'version':0,'action':'assign','ids':[ids['other']],'level':'custom','chat':True,
                     'sections':{'1_Project_Site':'edit'}}
             assert (await c.put(acl,json={**plan,'sections':{'billing':'edit'}})).status_code == 422
             saved = await c.put(acl,json=plan)
@@ -76,6 +76,9 @@ def test_energy_workflow():
             invite = (await c.get('/api/energy/shared')).json()[0]
             assert invite['pending']
             assert (await c.put(acl,json={'action':'accept','version':invite['version']})).status_code == 200
+            chat = base + '/room'
+            assert (await c.get(chat)).json()['role']=='client'
+            assert (await c.post(chat+'/messages',data={'body':'Team update'})).status_code == 200
             detail = (await c.get(base)).json()
             assert 'bills' not in detail and 'documents' not in detail and 'audit_members' not in detail
             assert (await c.get(acl)).status_code == 404
@@ -93,11 +96,13 @@ def test_energy_workflow():
             assert updated.status_code == 200,updated.text
             await db.team_members.update_one({'id':mid},{'$set':{'status':'blocked'}})
             assert (await c.get(base)).status_code == 404
+            assert (await c.get(chat+'/feed')).status_code == 404
             await db.team_members.update_one({'id':mid},{'$set':{'status':'active'}})
             await login('client')
-            assert (await c.put(acl,json={**plan,'version':2,'level':'viewer','sections':{}})).status_code == 200
+            assert (await c.put(acl,json={**plan,'version':2,'chat':False,'level':'viewer','sections':{}})).status_code == 200
             await login('other')
             assert (await c.put(base+'/form/1_Project_Site',json=payload)).status_code == 403
+            assert (await c.get(chat+'/feed')).status_code==403
             await login('client')
             assert (await c.put(acl,json={'version':3,'action':'remove','ids':[ids['other']]})).status_code == 200
             assert len((await c.get(acl)).json()['history']) == 4
@@ -123,4 +128,42 @@ def test_energy_workflow():
             r=await c.post(base+'/requests',json={'months':['2024-12'],'reason':'CI historical evidence'}); assert r.status_code==200,r.text
             r=await c.post(base+'/messages',json={'text':'CI audit message'}); assert r.status_code==200,r.text
             await login('client'); r=await c.get(base); assert r.status_code==200 and r.json()['requests'][0]['months']==['2024-12']
+            async def create_item(kind,start):
+                res=await c.post(chat+'/messages',data={'body':'Meeting notes','kind':kind,'due':start})
+                assert res.status_code==200,res.text
+                return chat+'/tasks/'+res.json()['id']
+            future=await create_item('Meeting','2099-05-10T12:00:00+05:30')
+            assert (await c.put(future+'?done=true')).status_code==409
+            past=await create_item('Meeting','2020-01-01T00:00:00Z')
+            assert (await c.put(past+'?done=true')).status_code==200
+            assert (await c.put(past+'?done=false')).status_code==409
+            for kind in ['Action','Inspection']:
+                task=await create_item(kind,'2026-01-01T00:00:00Z')
+                assert (await c.put(task+'?done=true')).status_code==200
+            uploaded=await c.post(chat+'/messages',files={'file':('audit.pdf',b.getvalue(),'application/pdf')})
+            assert uploaded.status_code==200,uploaded.text
+            message_id=uploaded.json()['id']
+            url=chat+'/messages/'+message_id
+            await login('other')
+            assert (await c.get(url+'/file')).status_code==404
+            assert (await c.get(chat+'/activity')).status_code==404
+            await login('auditor')
+            assert (await c.get(url+'/preview')).json()['pages']==1
+            assert (await c.get(url+'/file')).content==b.getvalue()
+            feed=(await c.get(chat+'/feed')).json()
+            assert set(feed['unread'])=={'Message','Meeting','Action','Inspection'}
+            assert all(m['kind']=='Message' for m in feed['rows'])
+            assert (await c.get(chat+'/feed?kind=Meeting')).json()['rows'][-1]['done']
+            for seen in [False,True]:
+                assert (await c.put(chat+'/receipts',json={'ids':[message_id],'seen':seen})).status_code==200
+            await login('client')
+            last=(await c.get(chat+'/feed')).json()['rows'][-1]
+            assert ids['auditor'] in last['seen'] and ids['auditor'] in last['delivered']
+            history=(await c.get(chat+'/activity')).json()
+            assert len(history['items'])==10 and history['more']
+            assert (await c.get(chat+'/activity?offset=10')).json()['items']
+            assert any(m.get('before',{}).get('status')=='Open' for m in history['items'])
+            await login('admin')
+            assert (await c.post(chat+'/messages',data={'body':'Admin update'})).status_code==200
+            assert await db.notifications.find_one({'user_id':ids['client'],'href':f'/portal/energy?audit={aid}&chat=Message'})
     asyncio.run(check())

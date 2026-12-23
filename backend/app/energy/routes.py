@@ -115,18 +115,22 @@ async def create(p:Create,u=Depends(client_write)):
     a={**values,**demo_tags(u),'id':uid(),'client_id':u['id'],'auditor_id':None,'expected':expected,'created_at':now(),'status':'draft'}
     await db.energy_audits.insert_one(a.copy()); await log(a['id'],u,'Audit created'); return a
 @router.get('/audits/{id}')
-async def detail(id:str,u=Depends(read)):
+async def detail(id:str,u=Depends(read),include_messages:bool=True):
     from .team_access import scoped, shared_detail
     a = await scoped(id,u)
     if 'shared_access' in a:
         return await shared_detail(a)
     a.pop('audit_members',None)
     a.pop('access_history',None)
-    collections={"bills":db.energy_bills,"requests":db.energy_requests,"messages":db.energy_messages,"visits":db.energy_visits}
+    collections={"bills":db.energy_bills,"requests":db.energy_requests,"visits":db.energy_visits}
     *rows,rules=await asyncio.gather(
         *(col.find({"audit_id":id},{"_id":0}).sort("created_at",1).to_list(300) for col in collections.values()),
         db.energy_tariffs.find({"approved":True},{"_id":0}).to_list(1000))
     a.update(zip(collections,rows))
+    # Older clients expect a text-only discussion in detail. New clients load the feed on demand.
+    if include_messages:
+        a['messages']=await db.energy_messages.find({'audit_id':id,'kind':{'$in':[None,'Message']}},
+            {'_id':0,'file_id':0}).sort('created_at',1).to_list(300)
     a['analysis']=analyze(a['bills'],a['expected'],a.get('area'))
     for b in a['bills']:
         b.setdefault('revision',0)
@@ -194,7 +198,7 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
         await bucket.delete(file_id); fail('Bill or month already exists',409)
     from .workflow import mark_inputs_changed
     await mark_inputs_changed(id,u)
-    await log(id,u,'Electricity bill uploaded',month=month,bill_id=bid); await notify(a,u,'New electricity bill uploaded'); return b
+    await log(id,u,'Electricity bill uploaded',month=month,bill_id=bid,after={'file':b['filename']}); await notify(a,u,'New electricity bill uploaded'); return b
 @router.get('/audits/{id}/bills/{bid}/file')
 async def original(id:str,bid:str,u=Depends(read)):
     from .team_access import scoped, BILLS
@@ -225,7 +229,7 @@ async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
     from .workflow import mark_inputs_changed
     if not b.get('confirmed') or b.get('data')!=data:
         await mark_inputs_changed(id,u)
-    await log(id,u,'Electricity bill confirmed',month=b['month'],bill_id=bid); return {'ok':True}
+    await log(id,u,'Electricity bill confirmed',month=b['month'],bill_id=bid,before=b.get('data',{}),after=data); return {'ok':True}
 @router.post('/audits/{id}/submit')
 async def submit(id:str,u=Depends(client_write)):
     a=await access(id,u)
@@ -276,7 +280,8 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
 @router.post('/audits/{id}/messages')
 async def message(id:str,p:Message,u=Depends(write)):
-    a=await access(id,u); await db.energy_messages.insert_one({**demo_tags(a),'id':uid(),'audit_id':id,'text':p.text,'role':u['role'],'author_id':u['id'],'author_name':u.get('name'),'created_at':now()}); await notify(a,u,'New audit message'); return {'ok':True}
+    from .room import post, room
+    return await post(await room(id,u,True),u,p.text)
 @router.post('/audits/{id}/requests')
 async def request_docs(id:str,p:RequestDocs,u=Depends(auditor_write)):
     a=await access(id,u)

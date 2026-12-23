@@ -30,6 +30,7 @@ class Change(BaseModel):
     level: Literal['viewer','contributor','editor','manager','custom'] = 'viewer'
     sections: dict[str, Literal['view','edit']] = Field(default_factory=dict, max_length=80)
     enabled: bool = False
+    chat: bool = False
 
 
 def member(a, uid):
@@ -65,6 +66,7 @@ async def scoped(aid, u, section=None, edit=False):
     if a['status'] not in OPEN:
         rights = {k:'view' for k in rights if k != 'remove_documents'}
     a['shared_access'] = rights
+    a['chat_access'] = bool(m.get('chat'))
     if section and (section not in rights or (edit and rights[section] != 'edit')):
         fail('Permission required for this audit section.', 403)
     return a
@@ -90,6 +92,7 @@ async def shared_detail(a):
     rights = a['shared_access']
     result = {k:a[k] for k in SUMMARY if k in a}
     result['shared_access'] = rights
+    result['chat_access'] = a.get('chat_access',False)
     if BILLS in rights:
         result['bills'] = await db.energy_bills.find({'audit_id':a['id']},{'_id':0,'file_id':0,'replacement_history':0}).to_list(300)
         result['analysis'] = {'confirmed_bills':sum(bool(b.get('confirmed')) for b in result['bills'])}
@@ -173,14 +176,14 @@ async def change(id:str, data:Change, u=Depends(client_write)):
         if {p['uid'] for p in people} != set(data.ids):
             fail('Choose active members of My Team.',422)
         expires = (datetime.now(timezone.utc)+timedelta(days=7)).isoformat()
-        event.update(names=[p['name'] for p in people],level=data.level,sections=rights)
+        event.update(names=[p['name'] for p in people],level=data.level,sections=rights,chat=data.chat)
         for person in people:
             require_same_demo_scope(person,u)
             uid = person['uid']
             old = members.get(uid,{})
             accepted = old.get('team_id') == person['id'] and old.get('accepted',False)
             members[uid] = {'uid':uid,'team_id':person['id'],'name':person['name'],'level':data.level,
-                            'accepted':accepted,'sections':rights,'expires':expires}
+                            'accepted':accepted,'chat':data.chat,'sections':rights,'expires':expires}
             targets.append((uid,accepted))
     patch['audit_members'] = list(members.values())
     guard = {'id':id,'status':{'$ne':'deleted'},'client_id':a['client_id'],'auditor_id':a.get('auditor_id'),
