@@ -130,3 +130,12 @@ body.cw-software-theme dialog.cw-project-panel .cw-body > .cw-room[data-pane] {
   .studio-desk .studio-decisions {grid-template-columns:repeat(2,minmax(0,1fr))}
   .studio-desk .studio-file > div:first-of-type {flex-basis:calc(100% - 40px)}
 }
+.ea-workspace .ea-report-stack .ea-results-summary {
+  grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));
+  gap:18px;
+}
+.ea-workspace .ea-report-stack .ea-results-summary strong {font-size:clamp(18px,1.6vw,22px)}
+.ea-workspace .ea-report-stack,.ea-workspace .ea-report-controls {min-width:0;overflow-wrap:anywhere}
+.ea-workspace .ea-breadcrumb button {flex:none}
+.ea-workspace .ea-panel-heading > svg {flex:none}
+body.cw-software-theme .studio-assess > div {min-width:0;overflow-wrap:anywhere}

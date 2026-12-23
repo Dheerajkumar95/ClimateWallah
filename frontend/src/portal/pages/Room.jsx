@@ -40,7 +40,7 @@ function Contribution({data,base,refresh,credit,onUpdate}){
     <label className="cw-field-title" htmlFor="cw-current-requirement">Requirement</label>
     <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} onChange={e=>pick(e.target.value)}>
       {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
-        <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</optgroup>)}
+        <option key={c.id} value={c.id}>{c.code} · {c.name}{data.decisions[c.id]?.status && " — "+data.decisions[c.id].status}</option>)}</optgroup>)}
     </select>
     <Claim key={row.id} {...{row,base,data,refresh,onUpdate}}/>
   </section>;

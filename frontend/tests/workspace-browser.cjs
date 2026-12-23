@@ -46,6 +46,9 @@ async function run(){
             '/api/admin/portal/certification-projects/assignment/options':[],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
             '/api/energy/audits':[],
+            '/api/energy/audits/a':{...audit,name:longProject.name,status:'reviewed',start:'2026-01',
+              assignee:{name:longProject.name},report:{status:'ready',summary:{confirmed_bills:12,total_kwh:456789,total_payable:9876543}}},
+            '/api/client/projects/p/assessment/water':{section,sections:[section],summary:longProject,score:{...score,band:'Uncertified'},editable:false},
             '/api/auth/me':{role,super_admin:role==='admin',id:'demo',name:'Ananya',active:true},
             '/api/auth/csrf':{csrf_token:'fixture'},
             '/api/workspace/notifications':{unread_count:0,items:[]},
@@ -153,6 +156,12 @@ async function run(){
       await page.getByLabel('Find project').fill('Green');
       await page.getByTestId('project-card-p').waitFor();
       await check('client project search');
+      await open('/portal/projects/p/assessment/water');
+      await page.getByTestId('section-total-score').waitFor();
+      const band=await page.locator('.cw-section-score').getByText('Uncertified',{exact:true}).boundingBox();
+      const bar=await page.locator('.cw-section-score .cw-progress-track').boundingBox();
+      assert.ok(band.y+band.height+6<=bar.y,'score badge clears progress bar');
+      await check('section progress');
       await open('/portal/team');
       await page.getByLabel('Manage Ananya Kumar').click();
       await page.getByText('Project access',{exact:true}).waitFor();
@@ -231,6 +240,13 @@ async function run(){
       await page.getByText('Your audits will appear here').waitFor();
       await checkSearch('Find an audit');
       await check('auditor');
+      await open('/auditor/energy?audit=a&tab=reports');
+      await page.locator('.ea-results-summary').waitFor();
+      const actions=page.locator('.ea-report-actions button');
+      assert.ok(await actions.count()>=2);
+      const [first,second]=await Promise.all([actions.first().boundingBox(),actions.nth(1).boundingBox()]);
+      assert.ok(first.x+first.width<=second.x+1 || first.y+first.height<=second.y+1,'report actions overlap');
+      await check('audit report');
       console.log('Workspace checked',width,height);
       await page.close();
     }
