@@ -36,6 +36,9 @@ async def create_indexes():
     await db.certification_projects.create_index([("reviewer_id",1),("submitted_at",-1)])
     await db.certification_projects.create_index([("reviewer_id",1),("status",1)])
     await db.certification_projects.create_index("created_at")
+    for stamp in ("created_at","changed_at"):
+        await db.energy_messages.create_index([("audit_id",1),("kind",1),(stamp,-1),("id",-1)])
+    await db.energy_events.create_index([("audit_id",1),("created_at",-1),("id",-1)])
     for col in (db.energy_messages,db.energy_bills):
         await col.create_index([("audit_id",1),("created_at",1)])
     for field in ("client_id","auditor_id"):

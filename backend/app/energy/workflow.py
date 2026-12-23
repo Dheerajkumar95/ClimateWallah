@@ -148,7 +148,7 @@ async def report_state(audit, bills=None, rules=None):
 
 
 async def timeline(audit):
-    events = await db.energy_events.find({'audit_id': audit['id']}, {'_id': 0}).sort('created_at', 1).to_list(1000)
+    events = await db.energy_events.find({'audit_id': audit['id']}, {'_id': 0,'details.before':0,'details.after':0}).sort('created_at', 1).to_list(1000)
     # Older events lack stored display names. Resolve only actors attached to this audit.
     ids = list({e['actor_id'] for e in events if e.get('actor_id') and not e.get('actor_name')})
     actors = {}
@@ -330,7 +330,17 @@ async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(write
     result = await db.energy_audits.update_one(query, {'$set': fields, '$inc': {'input_revision': 1}})
     if not result.modified_count:
         fail('This draft changed in another window. Reload before saving again.', 409)
+    def snapshot(values):
+        return {**values.get('cells',{}),'notes':values.get('notes',''),
+                'complete':values.get('complete',False),'not_applicable':values.get('not_applicable',False)}
+    old, new = snapshot(previous), snapshot(form['sections'][section_id])
+    if period_changed:
+        old['start'],new['start']=audit.get('start'),p.start
+    differences = [key for key in sorted(old.keys() | new.keys()) if old.get(key)!=new.get(key)]
+    changes_before = {k:old.get(k) for k in differences}
+    changes_after = {k:new.get(k) for k in differences}
     await log(id, u, 'Building section completed' if p.complete else 'Building section saved',
+              before=changes_before, after=changes_after,
               section_id=section_id, section_title=next(s['title'] for s in get_schema()['sections'] if s['id'] == section_id))
     if reopened:
         await log(id,u,'Audit reopened after evidence changed',section_id=section_id)
@@ -626,7 +636,7 @@ async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: Upl
         fail('This bill is already uploaded', 409)
     # Keep previous private evidence in GridFS for an attributable replacement history.
     await mark_inputs_changed(id,u)
-    await log(id, u, 'Electricity bill replaced', month=old['month'], bill_id=bid)
+    await log(id, u, 'Electricity bill replaced', month=old['month'], bill_id=bid, before={'file':old.get('filename')}, after={'file':values['filename']})
     return {**old, **values}
 
 
@@ -664,7 +674,7 @@ async def upload_document(id: str, label: str = Form(...), file: UploadFile = Fi
            'filename': (file.filename or 'document')[:200], 'file_id': str(fid), 'content_type': mime,
            'size': len(raw), 'created_at': now(), 'uploaded_by': u['id'], 'uploaded_by_name': u.get('name', 'Client')}
     await db.energy_documents.insert_one(doc.copy())
-    await log(id, u, 'Supporting document uploaded', document_id=docid, label=doc['label'])
+    await log(id, u, 'Supporting document uploaded', document_id=docid, label=doc['label'], after={'file':doc.get('filename')})
     doc.pop('file_id', None)
     return doc
 
@@ -689,5 +699,5 @@ async def delete_document(id: str, did: str, u=Depends(write)):
     if not doc:
         fail('Document not found', 404)
     await bucket.delete(ObjectId(doc['file_id']))
-    await log(id, u, 'Supporting document removed', document_id=did, label=doc['label'])
+    await log(id, u, 'Supporting document removed', document_id=did, label=doc['label'], before={'file':doc.get('filename')})
     return {'ok': True}

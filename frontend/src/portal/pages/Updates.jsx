@@ -46,7 +46,7 @@ export function Attachment({file,base,chat=false,download=true}){
   return <div className="cw-file">
     {supported?<button type="button" onClick={()=>show(true)}><FileText size={16}/>{title}</button>:<span>{title} · Preview unavailable</span>}
     {download&&<a rel="noreferrer" href={API+src} target="_blank">Open original ↗</a>}
-    {open&&<Panel title={title} close={()=>show(false)}><Preview url={"/uploads/evidence/preview/"+pid+"/"+(chat?"chat":"evidence")+"/"+file.id}/></Panel>}
+    {open&&<Panel title={title} close={()=>show(false)}><Preview url={base.startsWith("/energy/")?base+"/messages/"+file.id+"/preview":"/uploads/evidence/preview/"+pid+"/"+(chat?"chat":"evidence")+"/"+file.id}/></Panel>}
   </div>;
 }
 function More({onClick}){

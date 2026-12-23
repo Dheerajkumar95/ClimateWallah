@@ -21,3 +21,27 @@
   .cw-room button{transition:background-color .15s,color .15s}
   @keyframes cw-enter{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 }
+
+.ea-room-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.ea-room-title strong{font-size:17px;overflow-wrap:anywhere}
+.ea-room-title small{color:#556963}
+.ea-workspace .ea-room-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.ea-workspace .ea-room-tools button{border-radius:14px}
+.ea-workspace .cw-room .cr-feed{max-height:min(42dvh,440px);padding:14px}
+.ea-workspace .cw-room .cr-feed .cr-read{color:#08744e;font-weight:600}
+.ea-workspace .cw-room .cr-feed article{border-radius:16px;padding:12px 16px;box-shadow:0 1px 3px #173b2510}
+.ea-workspace .cw-room .cr-feed .mine{background:#dff4e9}
+.ea-workspace .cw-room textarea{min-height:64px;resize:vertical;border-radius:14px}
+.ea-workspace .cw-room .cw-channels button{min-width:0;white-space:normal;padding:10px 6px;border:0}
+.ea-workspace .cw-room .cw-channels button[aria-pressed=true]{color:#18583e;background:white}
+.ea-workspace .cw-room button.cw-quiet{background:transparent;color:#52685e}
+.ea-workspace .cw-room form .cr-line{justify-content:space-between}
+.ea-workspace .cw-room .cr-line label{min-width:0;overflow-wrap:anywhere}
+
+/* Keep the accessible picker inside its label, independent of full-width audit fields. */
+.cw-energy .cw-room .cr-line label:has(input.sr-only){position:relative}
+.cw-energy .cw-room .cr-line label:focus-within{outline:2px solid #236d50;outline-offset:3px}
+.cw-energy .cw-room input.sr-only[type=file]{
+  position:absolute;inset:0 auto auto 0;width:1px;height:1px;min-height:0;min-width:0;
+  padding:0;margin:0;border:0;clip-path:inset(50%);overflow:hidden
+}

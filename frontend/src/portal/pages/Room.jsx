@@ -95,13 +95,13 @@ function Claim({row,base,data,refresh,onUpdate}){
     </div>;
 }
 
-export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate,status}){
-  const base="/collaboration/"+pid;
+export default function Room({pid,energy=false,expanded=false,chatRequest=0,overview,onUpdate,status}){
+  const base=energy?"/energy/audits/"+pid+"/room":"/collaboration/"+pid;
   const location=useLocation();
   const credit=new URLSearchParams(location.search).get("credit");
   const params=new URLSearchParams(location.search);
-  const chat=params.get("chat"),access=params.has("access");
-  const linked=!!credit&&(expanded||!!overview);
+  const chat=params.get("chat")||(energy&&params.get("tab")==="messages"?"Message":""),access=!energy&&params.has("access");
+  const linked=!energy&&!!credit&&(expanded||!!overview);
   const [open,show]=useState(linked);
   const [data,set]=useState(null);
   const [messages,update]=useState([]);
@@ -225,7 +225,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
   const count=Object.values(overview?.decisions||{}).filter(d=>d.status==="Changes requested").length;
   return <>
     {expanded&&<h2 className="text-xl font-semibold">{data?.name||"Shared project"}</h2>}
-    <div className="cw-tools">
+    <div className={energy?"cw-tools ea-room-tools":"cw-tools"}>
       {expanded&&(can(data,"assessment")||can(data,"documents"))&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
       {count>0&&<button className="cw-primary" onClick={()=>enter("Assessment")}>{count} changes requested →</button>}
       {(!expanded||can(data,"read_chat"))&&<button onClick={()=>{choose("Message");enter("Discussion");}}><MessagesSquare size={16}/>Project chat</button>}
@@ -249,8 +249,9 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
       {tab==="Assessment"&&<Contribution key={location.key} {...{data,base,refresh,credit,onUpdate}}/>}
       {tab==="Activity"&&<Updates base={base} download={can(data,"download")}/>}
       {tab==="Discussion"&&<>
+        {energy&&<div className="ea-room-title"><strong>{data.name}</strong><small>{data.locked?"View only":"Project conversation"}</small></div>}
         <nav className="cw-channels" aria-label="Project channels">{Object.entries(channels).map(([k,label])=>
-          <button key={k} aria-pressed={kind===k} onClick={()=>choose(k)}>{label}{unread.includes(k)&&<i aria-label="Unread"/>}</button>)}</nav>
+          <button key={k} disabled={busy} aria-pressed={kind===k} onClick={()=>choose(k)}>{label}{unread.includes(k)&&<i aria-label="Unread"/>}</button>)}</nav>
         {offline&&<p role="status">Connection interrupted. Retrying…</p>}
         {more&&<button disabled={older} onClick={loadEarlier}>Earlier messages</button>}
         <div ref={list} className="cr-feed">
@@ -261,14 +262,14 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
             <p>{m.body}</p>
             {m.kind!=="Message"&&<div className="cr-line">
               {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
-              {!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Math.max(clock,Date.now())))}
+              {!(energy&&kind==="Meeting"&&m.done)&&!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Math.max(clock,Date.now())))}
                 className={m.done?"cw-quiet":""} onClick={()=>{if(m.done&&!window.confirm("Reopen this "+kind.toLowerCase()+"?"))return;
                 run(async()=>{await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
                   merge(rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));reload(n=>n+1);
                 },null,false);}}>{m.done?"Reopen":"Mark complete"}</button>}
             </div>}
             {m.filename&&<Attachment base={base} file={m} chat download={can(data,"download")}/>}
-            {kind==="Message"&&m.sender===me&&<small className={m.seen.length?"text-green-700":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
+            {kind==="Message"&&m.sender===me&&<small className={m.seen.length?"text-green-700 cr-read":""}>{m.seen.length?"✓✓ Read by "+m.seen.length:m.delivered.length?"✓✓ Delivered":"✓ Sent"}</small>}
           </article>)}
         </div>
         {can(data,capability[kind])&&!data.locked&&<form key={kind} onSubmit={e=>{
