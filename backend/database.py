@@ -21,6 +21,8 @@ async def workspace_indexes(database):
 
 
 async def create_indexes():
+    await db.auth_sessions.create_index("expires", expireAfterSeconds=0)
+    await db.auth_sessions.create_index([("uid",1), ("role",1)])
     await db.room_messages.create_index([("project",1),("created_at",-1)])
     await db.room_messages.create_index([("project",1),("created_at",-1),("id",-1)])
     await db.room_messages.create_index([("project",1),("changed_at",-1),("id",-1)])

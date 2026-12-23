@@ -43,7 +43,7 @@ from app.services.payment_settings import payment_settings, save_payment_setting
 from app.services.secure_data import decrypt_json, encrypt_json
 from app.services.account_ids import next_public_id
 from app.services.audit_service import record_audit
-from auth import create_access_token, hash_password, new_csrf_token, set_auth_cookies, verify_password
+from auth import start_session, hash_password, verify_password
 from database import db
 from email_service import send_email, send_otp_email
 from portal_auth import get_current_user, current_admin_portal, current_admin_portal_write, current_client, current_client_write, current_reviewer, current_reviewer_write
@@ -74,8 +74,7 @@ def _otp() -> str:
     return f"{random.randint(0, 999999):06d}"
 
 
-def _session(response: Response, user_id: str, role: str) -> None:
-    set_auth_cookies(response, create_access_token(user_id, role), new_csrf_token())
+
 
 
 async def _email_taken(email: str) -> bool:
@@ -655,7 +654,7 @@ async def reviewer_verify(data: OtpInput, response: Response):
     }
     await db.users.insert_one(copy.deepcopy(reviewer))
     await db.pending_reviewer_registrations.delete_one({"email": email})
-    _session(response, reviewer["id"], "reviewer")
+    await start_session(response, reviewer, "reviewer")
     return _public_reviewer(reviewer)
 
 

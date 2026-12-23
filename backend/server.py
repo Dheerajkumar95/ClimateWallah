@@ -24,8 +24,8 @@ from database import db, create_indexes, workspace_indexes
 from app.services import storage
 from app.api.files import router as files_router
 from auth import (
-    hash_password, verify_password, create_access_token, set_auth_cookies,
-    clear_auth_cookies, new_csrf_token, get_current_admin, admin_write,
+    hash_password, verify_password, start_session, end_session,
+    get_current_admin, admin_write,
     check_lockout, register_failed, clear_attempts,
 )
 from email_service import send_enquiry_notification
@@ -88,16 +88,13 @@ async def login(data: LoginInput, request: Request, response: Response):
         await register_failed(key)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     await clear_attempts(key)
-    token = create_access_token(admin["id"])
-    csrf = new_csrf_token()
-    set_auth_cookies(response, token, csrf)
+    await start_session(response, admin, "admin")
     return {**admin_view(admin), "id": admin["id"], "login_id": admin["login_id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
 
 
 @api.post("/admin/auth/logout")
-async def logout(response: Response, admin: dict = Depends(get_current_admin)):
-    clear_auth_cookies(response)
-    return {"message": "Logged out"}
+async def logout(request: Request, response: Response):
+    return await end_session(request, response)
 
 
 @api.get("/admin/auth/me")
@@ -1003,6 +1000,7 @@ app.add_middleware(
     allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Idle-Until", "X-Access-Until"],
 )
 
 

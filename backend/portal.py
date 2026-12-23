@@ -17,8 +17,8 @@ from app.services.plans import paid, reserve
 from database import db
 from app.services import storage
 from auth import (
-    hash_password, verify_password, create_access_token, set_auth_cookies,
-    set_csrf_cookie, clear_auth_cookies, new_csrf_token, check_lockout, register_failed, clear_attempts,
+    hash_password, verify_password, start_session, renew_session, refresh_csrf, end_session,
+    set_csrf_cookie, new_csrf_token, check_lockout, register_failed, clear_attempts,
 )
 from portal_auth import (
     get_current_user, current_client, current_client_write,
@@ -294,11 +294,6 @@ def _public_user(u: dict) -> dict:
     return result
 
 
-def _issue_session(response: Response, sub: str, role: str):
-    token = create_access_token(sub, role)
-    csrf = new_csrf_token()
-    set_auth_cookies(response, token, csrf)
-
 # ---------------- Auth: client registration (OTP) ----------------
 
 @portal.post("/auth/client/register", status_code=202)
@@ -400,7 +395,7 @@ async def client_verify_otp(data: VerifyOtpInput, response: Response):
     }
     await db.users.insert_one(user)
     await db.pending_registrations.delete_one({"email": email})
-    _issue_session(response, user["id"], "client")
+    await start_session(response, user, "client")
     return _public_user(user)
 
 
@@ -529,7 +524,7 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
     admin = await db.admins.find_one({"$or": [{"login_id": ident}, {"email": ident}]})
     if admin and admin.get("active", True) and verify_password(data.password, admin["password_hash"]):
         await clear_attempts(key)
-        _issue_session(response, admin["id"], "admin")
+        await start_session(response, admin, "admin")
         return {**admin_view(admin), "id": admin["id"], "email": admin["email"], "name": admin["name"], "role": "admin"}
     # Client / reviewer by email or generated CLI-/REV- ID.
     user = await db.users.find_one({"$or": [
@@ -538,30 +533,43 @@ async def unified_login(data: LoginInput, request: Request, response: Response):
     ]})
     if user and user.get("role") in {"client", "reviewer", "auditor"} and user.get("active", True) and verify_password(data.password, user["password_hash"]):
         await clear_attempts(key)
-        _issue_session(response, user["id"], user["role"])
+        await start_session(response, user, user["role"])
         return _public_user(user)
     await register_failed(key)
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
 
 @portal.post("/auth/logout")
-async def portal_logout(response: Response):
-    clear_auth_cookies(response)
-    return {"message": "Logged out"}
+async def portal_logout(request: Request, response: Response):
+    return await end_session(request, response)
+
+
+@portal.post("/auth/refresh")
+async def refresh(request: Request, response: Response, active: bool = False):
+    return await renew_session(request, response, active)
+
+
+@portal.get("/auth/refresh-csrf")
+async def recover_refresh_csrf(request: Request, response: Response):
+    return await refresh_csrf(request, response)
 
 
 @portal.get("/auth/csrf")
 async def session_csrf(request: Request, response: Response, user: dict = Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     token = request.cookies.get("csrf_token")
-    if not token:
-        token = new_csrf_token()
+    expected = getattr(request.state, "session_csrf", None)
+    if not token or (expected and expected != token):
+        token = expected or new_csrf_token()
         set_csrf_cookie(response, token)
     return {"csrf_token": token}
 
 
 @portal.get("/auth/me")
-async def portal_me(user: dict = Depends(get_current_user)):
+async def portal_me(request: Request, response: Response, user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Idle-Until"] = str(request.state.session_expiry)
+    response.headers["X-Access-Until"] = str(request.state.access_until)
     if user.get("role") == "admin":
         return {**admin_view(user), "id": user["id"], "email": user["email"], "name": user["name"], "role": "admin"}
     return _public_user(user)
