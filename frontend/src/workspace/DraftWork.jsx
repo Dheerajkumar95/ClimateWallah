@@ -32,7 +32,8 @@ function Changes({base, version, reload}) {
   }}>New project updates · Refresh</button>;
 }
 
-export default function DraftWork({project:p, energy=false, role, reload}) {
+export default function DraftWork({project:p, energy=false, role, reload, requestOnly=false}) {
+  const [requested,setRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState("");
   const [note, setNote] = useState("");
@@ -63,6 +64,11 @@ export default function DraftWork({project:p, energy=false, role, reload}) {
       else if (action === "complete") await api.post(base+"/complete-section/"+encodeURIComponent(current.id));
       else await api.put(base+"/draft-work", {action, confirmed:action==="request_expert", note:["request_expert","reply","awaiting_information"].includes(action) ? note.trim() : ""});
       saved = true; setDialog(""); setNote("");
+      // Re-fetching the audit here would remount the wizard and discard unsaved inputs.
+      if (requestOnly) {
+        setRequested(true);
+        return;
+      }
       await reload();
       toast.success(action === "submit" ? "Submitted for review" : "Draft updated");
     } catch (e) {
@@ -73,6 +79,7 @@ export default function DraftWork({project:p, energy=false, role, reload}) {
   const act = (action, label, disabled=false) => <button type="button" className={button} disabled={busy || disabled}
     onClick={() => {setError(""); setNote(""); if (prompts[action]) setDialog(action); else save(action);}}>{label}</button>;
   const warning = error && <p role="alert" className="text-sm text-red-700">{error}</p>;
+  if (requestOnly && requested) return <p role="status" className="cw-notice">Expert requested. Keep editing or return to the audit to track assignment.</p>;
   return <section className="my-4 space-y-3 rounded-2xl border bg-white p-4 text-sm shadow-sm" aria-label="Draft preparation">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <strong>{expert ? "Expert assistance" : "Draft preparation"}</strong>
@@ -90,7 +97,7 @@ export default function DraftWork({project:p, energy=false, role, reload}) {
     <div className="flex flex-wrap items-center gap-2">
       {owner && !assigned && !expert && <button type="button" className="cw-primary" disabled={busy} onClick={()=>{setError("");setNote("");setDialog("request_expert");}}>Request Expert Assistance</button>}
       {owner && expert && waiting && act("reply","Reply to expert")}
-      {owner && !assigned && !expert && (p.draft_authorized ? act("cancel","Cancel authorization") : act("authorize","Authorize draft assignment"))}
+      {!requestOnly && owner && !assigned && !expert && (p.draft_authorized ? act("cancel","Cancel authorization") : act("authorize","Authorize draft assignment"))}
       {owner && assigned && (p.draft_submit ? act("deny_submit","Disable submission") : act("allow_submit","Allow submission",!edit))}
       {role===professional && <>
         {waiting ? act("in_progress","Resume preparation") : act("awaiting_information","Request information")}

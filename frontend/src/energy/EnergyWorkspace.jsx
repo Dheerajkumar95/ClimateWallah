@@ -180,7 +180,7 @@ export default function EnergyWorkspace({role}) {
   }
   async function createDraft() {
     const result = await run(() => api.post('/energy/drafts', {}), false, '');
-    if (result?.ok && result.value?.data?.id) navigate({audit: result.value.data.id});
+    if (result?.ok && result.value?.data?.id) navigate({audit: result.value.data.id, edit: true});
   }
   const back = () => navigate({});
   const edit = step => navigate({audit: audit.id, edit: true, step});
@@ -218,6 +218,8 @@ export default function EnergyWorkspace({role}) {
         {!!writable?.sections.length && <button type="button" disabled={busy} className={audit.status === 'draft' ? 'cw-primary' : ''} onClick={() => edit('')}><Pencil size={16}/>{audit.status === 'draft' ? 'Continue audit details' : 'Edit building details'}</button>}
       </div>}
     </header>
+    {view.edit && owner && audit.status==="draft" && !audit.auditor_id && !audit.expert_request &&
+      <DraftWork key={"request-"+audit.id} project={audit} role={role} energy requestOnly/>}
     {error && <p role="alert" className="cw-error">{error}</p>}{notice && <p role="status" className="cw-notice">{notice}</p>}
     {busy && <p className="ea-working" role="status">Working… Your changes are being processed.</p>}
     {loading ? <div className="cw-card ea-loading" role="status">Loading {view.audit ? 'audit' : 'portfolio'}…</div>
