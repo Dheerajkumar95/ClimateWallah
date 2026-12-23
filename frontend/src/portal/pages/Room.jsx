@@ -37,9 +37,10 @@ function Contribution({data,base,refresh,credit,onUpdate}){
   const row=rows.find(r=>r.id===selected)||rows.find(r=>data.decisions[r.id]?.status==="Changes requested")||rows[0];
   if(!row)return <p>No available sections.</p>;
   return <section>
-    <select aria-label="Requirement" className="w-full" value={row.id} onChange={e=>pick(e.target.value)}>
+    <label className="cw-field-title" htmlFor="cw-current-requirement">Requirement</label>
+    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} onChange={e=>pick(e.target.value)}>
       {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
-        <option key={c.id} value={c.id}>{c.code} · {c.name} {data.decisions[c.id]?.status}</option>)}</optgroup>)}
+        <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</optgroup>)}
     </select>
     <Claim key={row.id} {...{row,base,data,refresh,onUpdate}}/>
   </section>;
@@ -66,7 +67,7 @@ function Claim({row,base,data,refresh,onUpdate}){
   }
   return <div className="cw-claim grid gap-3 py-3">
       <h3>{row.code} · {row.name}</h3>
-      {decision&&<div className="rounded-xl bg-emerald-50 p-3"><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
+      {decision&&<div className="cw-review-message" data-state={decision.status}><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
       {can(data,"assessment")&&<>
       <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending||(!row.mandatory&&!can(data,"claim"))}/>
       {row.mandatory?<label><Checkbox disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
@@ -74,12 +75,13 @@ function Claim({row,base,data,refresh,onUpdate}){
       <textarea placeholder="Evidence and notes" disabled={!editable||pending} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
       </>}
       {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")}/>)}
-      {upload&&<form key={key} className="cr-line" onSubmit={async e=>{
+      {upload&&<form key={key} className="cw-evidence-inputs" onSubmit={async e=>{
         e.preventDefault();const form=e.currentTarget;
         setPending(true);
         try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();onUpdate?.();toast.success("Evidence attached");}
         catch(err){failed(err);}finally{setPending(false);}
       }}>
+        <strong>Supporting evidence</strong>
         <input type="hidden" name="key" value={key}/>
         {can(data,"replace")&&own.length>0&&<select name="replace_id" aria-label="Replace own attachment"><option value="">Add new attachment</option>{own.map(f=><option key={f.id} value={f.id}>Replace · {f.original_name}</option>)}</select>}
         <select name="document" aria-label="Document type"><option value="">Supporting evidence</option>
@@ -237,7 +239,7 @@ export default function Room({pid,expanded=false,chatRequest=0,overview,onUpdate
     {open&&<Panel side={tab==="Activity"} close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
     {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
     {!error&&(!data||view!==data.view)&&<p role="status">Loading…</p>}
-    {data&&view===data.view&&<div className="cw-room">
+    {data&&view===data.view&&<div className="cw-room" data-pane={tab}>
       {tab==="Team & access"&&(data.role==="owner"||can(data,"manage_team"))&&<Access base={base} initial={params.get("member")}/>}
       {tab==="Project information"&&<form className="cw-stack" onSubmit={e=>{
         e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));

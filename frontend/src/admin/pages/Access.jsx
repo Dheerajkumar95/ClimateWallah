@@ -25,17 +25,17 @@ export default function Access(){
   if(error)return <p role="alert">{error}</p>;
   return <div className="studio-access">
     <header className="studio-hero"><div><small>SUPER ADMIN · ACCESS CONTROL</small><h1>Administrator access</h1><p>Choose an administrator and set their permissions.</p></div><strong>{list.accounts.length} accounts</strong></header>
-    <div className="grid gap-5 lg:grid-cols-[minmax(210px,1fr)_2fr]">
-      <section className="rounded-xl border bg-white p-4">
+    <div className="cw-grant-layout">
+      <section className="cw-account-list rounded-xl border bg-white p-4">
         <button className="mb-3 rounded-lg border px-4 py-2" onClick={()=>set(empty)}>+ New administrator</button>
-        {list.accounts.map(a=><button key={a.id} aria-pressed={form.id===a.id} className="block w-full break-all border-t py-3 text-left" onClick={()=>set(a)}>{a.name} · {a.active?"Active":"Disabled"}<small className="block">{a.email}</small></button>)}
+        {list.accounts.map(a=><button key={a.id} aria-pressed={form.id===a.id} className="cw-account-option" onClick={()=>set(a)}>{a.name} · {a.active?"Active":"Disabled"}<small className="block">{a.email}</small></button>)}
       </section>
       <form onSubmit={save} className="grid min-w-0 gap-4 rounded-xl border bg-white p-5">
         <h2>{form.id?form.name:"New administrator"}</h2>
         {(form.id?["name","email"]:["name","email","password"]).map(k=><label key={k} className="capitalize">{k}
           <input className="mt-1 block w-full rounded-lg border p-2" type={k==="name"?"text":k} required autoComplete={k==="password"?"new-password":"off"} minLength={k==="password"?12:2} disabled={!!form.id} value={form[k]} onChange={e=>set({...form,[k]:e.target.value})}/></label>)}
         <label><Checkbox role="switch" checked={form.active} onChange={e=>set({...form,active:e.target.checked})}/> Account active</label>
-        <section className="studio-matrix">
+        <section className="studio-matrix" aria-label="Module permissions">
           <div><b>Module</b><b>View</b><b>Manage</b></div>
           {list.modules.map(k=>{
             const current=form.permissions[k];

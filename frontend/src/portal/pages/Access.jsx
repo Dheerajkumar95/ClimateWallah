@@ -83,21 +83,21 @@ export default function Access({base,initial}){
   const save=assignments=>run(()=>api.put(base+"/access",{assignments,version:model.version}));
   return <fieldset disabled={busy||locked} className="cw-access">
     {locked&&<p>Project locked · read only</p>}
-    {owner&&<label><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/> Allow reviewer to edit responses, claim credits and attach evidence</label>}
+    {owner&&<label className="cw-assistance"><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/><span><strong>Reviewer editing access</strong><small>Allow the reviewer to edit responses, claim credits and attach evidence.</small></span></label>}
     <div className="cw-person"><div><strong>Assign team members</strong><small>Invitations expire in 7 days.</small></div>{owner&&<Link to="/portal/team">My Team ↗</Link>}</div>
-    <SearchField aria-label="Search team" placeholder="Search by name, email or designation" onChange={e=>search(e.target.value)}/>
+    <SearchField aria-label="Search team" placeholder="Name, email or designation" onChange={e=>search(e.target.value)}/>
     {available.length>0&&<label><Checkbox mixed={available.some(p=>drafts[p.uid]) && !available.every(p=>drafts[p.uid])} checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}
-    <div className="cw-directory">{available.map(p=><label key={p.uid} className="cw-person">
+    <div className="cw-directory" aria-label="Available team members">{available.map(p=><label key={p.uid} className="cw-person">
       <Checkbox checked={!!drafts[p.uid]} onChange={e=>pick([p],e.target.checked)}/>
       <span className="cw-avatar">{p.name[0]}</span><span>{p.name} · {p.designation}<small>{p.email}</small></span></label>)}</div>
-    {!available.length&&<p>No more matching team members.</p>}
+    {!available.length&&<p className="cw-team-hint">{filter.trim()?"No matches. Try another name or email.":"No more team members available to assign."}</p>}
     {selected.map(v=><details className="cw-editor" open={selected.length===1} key={v.uid}>
       <summary>{team.find(p=>p.uid===v.uid)?.name||members.find(m=>m.id===v.uid)?.name} · {labels[v.level]}</summary>
       <Options model={model} value={v} change={next=>edit({...drafts,[v.uid]:next})}/>
     </details>)}
     {!!selected.length&&<div className="cr-line"><button aria-pressed="false" onClick={()=>edit({})}>Cancel</button>
       <button disabled={selected.length>50} onClick={()=>save(selected)}>Save access · {selected.length}</button>{selected.length>50&&"Choose up to 50 at a time."}</div>}
-    <h3>Assigned members · {members.length}</h3>
+    <h3 className="cw-assigned-heading">Assigned members <span>{members.length}</span></h3>
     {members.map(m=>{
       const status=m.blocked?"Blocked":m.accepted?"Active":Date.parse(m.expires)<=Date.now()?"Expired":"Pending";
       return <div key={m.id} className="cw-person"><div><b>{m.name}</b><small>{labels[m.level]} · {m.sections?"Restricted":"All sections"}</small></div>

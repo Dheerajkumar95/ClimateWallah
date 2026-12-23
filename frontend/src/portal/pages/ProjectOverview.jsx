@@ -3,7 +3,7 @@ import Room from "@/portal/pages/Room";
 import { DeleteDraft } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { MapPin, Droplets, Zap, Layers, Wind, Leaf, Loader2, Lock, CircleDot, ShieldCheck, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
+import { MapPin, Droplets, Zap, Layers, Wind, Leaf, Loader2, Lock, CircleDot, Send, Award, AlertCircle, ArrowRight, Clock, Download, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import { API, api } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
@@ -110,9 +110,6 @@ export default function ProjectOverview() {
       )}
 
       {d.review_payment?.status === "demo_waived" && <div className="mb-5 text-xs text-charcoal/60">Demonstration review · No payment collected</div>}
-      <div className="rounded-xl bg-warm-beige/60 border border-border px-4 py-2.5 text-xs text-charcoal/70 flex items-center gap-2 mb-5">
-        <ShieldCheck className="h-4 w-4 text-natural-green" /> ClimateWallah internal assessment · Official certification is issued separately.
-      </div>
 
       {d.reviewer_comment && (
         <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 text-sm" data-testid="changes-banner">
@@ -153,11 +150,12 @@ export default function ProjectOverview() {
       {d.under_configuration ? (
         <Card className="text-center py-12"><AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-3" /><p className="text-charcoal font-medium">Checklist under configuration</p><p className="text-sm text-charcoal/60 mt-1">The checklist for {project.project_type} projects is being finalised.</p></Card>
       ) : (
-        <div className="studio-project-grid">
+        <section aria-labelledby="certification-heading">
+          <h2 id="certification-heading" className="text-lg font-semibold text-charcoal mb-3">Certification sections</h2>
+          <div className="studio-project-grid">
           <div className="space-y-6">
             {/* Sequential stepper */}
             <div>
-              <h2 className="text-lg font-medium text-charcoal mb-3">Certification sections</h2>
               <div className="studio-tiles">
                 {sections.map((s,i)=>{
                   const Icon=sectionIcons[i] || CircleDot;
@@ -196,25 +194,26 @@ export default function ProjectOverview() {
             </div>
           </div>
 
-          {/* Timeline */}
-          <div>
+          <aside className="cw-project-history" aria-label="Progress timeline">
             <Card>
               <h3 className="text-sm font-medium text-charcoal mb-3 flex items-center gap-2"><Clock className="h-4 w-4 text-natural-green" /> Progress timeline</h3>
-              <ol className="space-y-3" data-testid="project-timeline">
+              {!timeline?.length && <p className="text-sm text-slate-600">No updates yet.</p>}
+              <ol data-testid="project-timeline">
                 {(timeline || []).slice().reverse().map((t, i) => (
                   <li key={i} className="flex gap-3">
-                    <span className="mt-1 h-2 w-2 rounded-full bg-turquoise shrink-0" />
+                    <span className="cw-event-marker" aria-hidden="true"/>
                     <div>
                       <div className="text-sm text-charcoal">{t.event}</div>
-                      <div className="text-xs text-charcoal/45">{new Date(t.at).toLocaleString("en-IN")} · {t.actor}</div>
+                      <div className="cw-event-meta">{t.at && <time dateTime={t.at}>{new Date(t.at).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</time>}{t.actor && <span>{t.actor}</span>}</div>
                       {t.note && <div className="text-xs text-charcoal/55 mt-0.5">{t.note}</div>}
                     </div>
                   </li>
                 ))}
               </ol>
             </Card>
+          </aside>
           </div>
-        </div>
+        </section>
       )}
       {qrOrder && <QrPaymentDialog order={qrOrder} busy={submitting} onCancel={() => setQrOrder(null)} onSubmit={submitQrPayment} />}
       {quoteOpen && (

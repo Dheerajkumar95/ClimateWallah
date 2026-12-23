@@ -141,13 +141,13 @@ export default function ReviewerProject() {
         <div className="studio-totals">
           <Card>
             <div className="text-xs text-charcoal/55 mb-1">Client claimed</div>
-            <div className="flex items-end justify-between mb-1">
+            <div className="cw-score-row">
               <div className="text-2xl font-semibold text-charcoal/70">{p.score?.claimed_total || 0}<span className="text-sm text-charcoal/40">/{p.score?.total_max}</span></div>
               <BandBadge band={p.score?.band} />
             </div>
             <div className="h-px bg-border my-3" />
             <div className="text-xs text-charcoal/55 mb-1">Draft recommendation</div>
-            <div className="flex items-end justify-between mb-2">
+            <div className="cw-score-row">
               <div className="text-3xl font-semibold text-deep-forest-green" data-testid="rec-total">{recScore.total}<span className="text-base text-charcoal/50">/{recScore.max}</span></div>
               <BandBadge band={recScore.band} />
             </div>

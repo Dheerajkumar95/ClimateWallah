@@ -5,6 +5,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const root=path.resolve('build');
 const project={id:'p',name:'Green business centre',status:'under_review',project_type:'Commercial',occupancy_type:'owner'};
+const longProject={...project,name:'Green business centre · '+ 'CommercialTower'.repeat(5),claimed_total:20,total_max:100,band:'Uncertified'};
 const row={id:'water',code:'WC 1',name:'Water management',mandatory:false,max_points:4};
 const section={id:'wc',name:'Water Conservation',slug:'water',max_points:20,state:'complete',criteria:[row],review_keys:['water']};
 const score={claimed_total:3,total_max:100,band:'Pending',categories:{wc:3}};
@@ -48,8 +49,10 @@ async function run(){
             '/api/auth/me':{role,super_admin:role==='admin',id:'demo',name:'Ananya',active:true},
             '/api/auth/csrf':{csrf_token:'fixture'},
             '/api/workspace/notifications':{unread_count:0,items:[]},
+            '/api/client/projects':[longProject],
+            '/api/reviewer/assignments':[longProject],
             '/api/team':{members:[member],incoming:[],projects:[project]},
-            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:[],decisions:state.decisions},
+            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:[{event:'Project created',actor:longProject.name,at:'2026-01-01T05:00:00Z'}],decisions:state.decisions},
             '/api/collaboration/p':state,
             '/api/collaboration/p/access':{owner:true,team:[member],members:[],version:'v1',sections:[section],
               presets:{viewer:['project','assessment','documents','read_chat'],manager:['project','assessment','documents','read_chat','info']}},
@@ -131,6 +134,25 @@ async function run(){
         assert.equal(await chooser.getByRole('link',{name:/West tower/}).getAttribute('href'),'/portal/energy?audit=b&tab=bills');
         await check('bill selection');
       }
+      async function checkSearch(label) {
+        const field=page.getByLabel(label,{exact:true}).first();
+        await field.waitFor();
+        assert.ok(await field.evaluate(input=>{
+          const icon=input.closest('.cw-search-control').querySelector('svg').getBoundingClientRect();
+          const field=input.getBoundingClientRect();
+          return field.left+parseFloat(getComputedStyle(input).paddingLeft)>icon.right &&
+            icon.top>=field.top && icon.bottom<=field.bottom;
+        }),label);
+      }
+      async function checkFrame(){
+        const frame=page.locator('dialog[open] .cw-body > .cw-room[data-pane]');
+        assert.ok(await frame.evaluate(el=>getComputedStyle(el).borderLeftWidth==='0px' && getComputedStyle(el).boxShadow==='none'));
+      }
+      await open('/portal/projects');
+      await checkSearch('Find project');
+      await page.getByLabel('Find project').fill('Green');
+      await page.getByTestId('project-card-p').waitFor();
+      await check('client project search');
       await open('/portal/team');
       await page.getByLabel('Manage Ananya Kumar').click();
       await page.getByText('Project access',{exact:true}).waitFor();
@@ -141,10 +163,20 @@ async function run(){
       await check('invite');
       await open('/portal/projects/p?credit=water');
       await page.getByLabel('Reply',{exact:true}).fill('Updated plan');
+      await checkFrame();
       await check('correction');
       await Promise.all([page.waitForResponse(res=>res.url().endsWith('/correction/water')),page.getByText('Resubmit correction').click()]);
       assert.equal(submitted,true);
       await page.keyboard.press('Escape');
+      await page.locator('dialog[open]').waitFor({state:'hidden'});
+      await page.getByTestId('project-timeline').waitFor();
+      assert.equal(await page.getByText(/Official certification is issued separately/).count(),0);
+      if(width>1250){
+        const card=await page.getByTestId('overview-section-water').boundingBox();
+        const timeline=await page.locator('.cw-project-history .cw-panel').boundingBox();
+        assert.ok(Math.abs(card.y-timeline.y)<=2, 'timeline alignment');
+      }
+      await check('overview');
       await page.getByLabel('Activity history').click();
       await page.locator('.cw-event summary').click();
       await page.locator('.cw-diff').waitFor();
@@ -172,16 +204,21 @@ async function run(){
         const icon=el.querySelector('svg');
         return input.getBoundingClientRect().left+parseFloat(getComputedStyle(input).paddingLeft)>icon.getBoundingClientRect().right;
       }),true);
+      await checkFrame();
       await check('permissions');
       await page.keyboard.press('Escape');
       await panel.waitFor({state:'hidden'});
       role='reviewer';
+      await open('/reviewer/assignments');
+      await page.getByTestId('assignment-p').waitFor();
+      await check('review queue');
       await open('/reviewer/projects/p');
       await page.getByRole('button',{name:'Approve',exact:true}).click();
       await page.getByText('Confirm approval').waitFor();
       await check('review');
       role='admin';
       await open('/admin/certification/projects');
+      await checkSearch('Filter projects');
       await page.getByLabel('Filter projects').fill('Green');
       await page.getByTestId('cert-project-row-p').waitFor();
       await check('admin assignments');
@@ -192,6 +229,7 @@ async function run(){
       role='auditor';
       await open('/auditor/energy');
       await page.getByText('Your audits will appear here').waitFor();
+      await checkSearch('Find an audit');
       await check('auditor');
       console.log('Workspace checked',width,height);
       await page.close();
