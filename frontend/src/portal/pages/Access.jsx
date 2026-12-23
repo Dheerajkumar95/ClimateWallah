@@ -1,3 +1,4 @@
+import {Checkbox, SearchField, Skeleton, ConfirmAction} from "@/theme/Controls";
 import React,{useEffect,useState,useCallback} from "react";
 import {Link} from "react-router-dom";
 import {api,apiError} from "@/lib/api";
@@ -28,9 +29,9 @@ function Options({model,value:v,change}){
       change({...v,level,permissions:model.presets[level]||v.permissions,manage_team:false,submit:false});
     }}>{Object.entries(labels).filter(([k])=>model.owner||k!=="manager").map(([k,title])=><option key={k} value={k}>{title}</option>)}</select></label>
     <div className="cw-checks">{Object.entries(rights).map(([k,title])=><label key={k}>
-      <input type="checkbox" checked={v.permissions.includes(k)} disabled={k==="project"} onChange={e=>toggle(k,e.target.checked)}/>{title}</label>)}</div>
+      <Checkbox checked={v.permissions.includes(k)} disabled={k==="project"} onChange={e=>toggle(k,e.target.checked)}/>{title}</label>)}</div>
     {v.level==="manager"&&model.owner&&<div className="cw-checks">
-      {["manage_team","submit"].map(k=><label key={k}><input type="checkbox" checked={v[k]} onChange={e=>change({...v,[k]:e.target.checked,sections:e.target.checked?null:v.sections})}/>
+      {["manage_team","submit"].map(k=><label key={k}><Checkbox checked={v[k]} onChange={e=>change({...v,[k]:e.target.checked,sections:e.target.checked?null:v.sections})}/>
         {k==="submit"?"Submit for review":"Manage project team"} · owner grant</label>)}</div>}
     <small><LockKeyhole size={13} className="inline"/> Payments, project deletion and certification approval cannot be delegated.</small>
     {(v.manage_team||v.submit)?<p>Delegated managers require all sections.</p>:<details><summary>Section access · {v.sections?"Restricted":"All sections"}</summary>
@@ -56,7 +57,7 @@ export default function Access({base,initial}){
   },[base,initial]);
   useEffect(()=>{load(true);},[load]);
   if(error)return <button onClick={()=>load(false)}>{error} Retry</button>;
-  if(!model)return <p role="status">Loading team…</p>;
+  if(!model)return <Skeleton label="Loading team…"/>;
   const {owner,members,team,locked}=model;
   const available=team.filter(p=>!members.some(m=>m.id===p.uid)&&[p.name,p.email,p.designation].join(" ").toLowerCase().includes(filter.toLowerCase()));
   const selected=Object.values(drafts);
@@ -82,12 +83,12 @@ export default function Access({base,initial}){
   const save=assignments=>run(()=>api.put(base+"/access",{assignments,version:model.version}));
   return <fieldset disabled={busy||locked} className="cw-access">
     {locked&&<p>Project locked · read only</p>}
-    {owner&&<label><input type="checkbox" checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/> Allow reviewer to edit responses, claim credits and attach evidence</label>}
+    {owner&&<label><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/> Allow reviewer to edit responses, claim credits and attach evidence</label>}
     <div className="cw-person"><div><strong>Assign team members</strong><small>Invitations expire in 7 days.</small></div>{owner&&<Link to="/portal/team">My Team ↗</Link>}</div>
-    <input className="w-full" type="search" aria-label="Search team" placeholder="Search by name, email or designation" onChange={e=>search(e.target.value)}/>
-    {available.length>0&&<label><input type="checkbox" checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}
+    <SearchField aria-label="Search team" placeholder="Search by name, email or designation" onChange={e=>search(e.target.value)}/>
+    {available.length>0&&<label><Checkbox mixed={available.some(p=>drafts[p.uid]) && !available.every(p=>drafts[p.uid])} checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}
     <div className="cw-directory">{available.map(p=><label key={p.uid} className="cw-person">
-      <input type="checkbox" checked={!!drafts[p.uid]} onChange={e=>pick([p],e.target.checked)}/>
+      <Checkbox checked={!!drafts[p.uid]} onChange={e=>pick([p],e.target.checked)}/>
       <span className="cw-avatar">{p.name[0]}</span><span>{p.name} · {p.designation}<small>{p.email}</small></span></label>)}</div>
     {!available.length&&<p>No more matching team members.</p>}
     {selected.map(v=><details className="cw-editor" open={selected.length===1} key={v.uid}>
@@ -104,7 +105,7 @@ export default function Access({base,initial}){
         {!m.blocked&&(owner||m.level!=="manager")&&<>
           <button aria-pressed="false" onClick={()=>pick([m],!drafts[m.id])}>{drafts[m.id]?"Cancel edit":"Permissions"}</button>
           {!m.accepted&&<button disabled={!!selected.length} onClick={()=>save([{...config(m,model),resend:true}])}>Resend</button>}
-          <button disabled={!!selected.length} className="cw-quiet" onClick={()=>window.confirm("Remove "+m.name+" from this project?")&&run(()=>api.delete(base+"/members/"+m.id))}>Revoke</button></>}
+          <ConfirmAction disabled={!!selected.length} className="cw-quiet" message={"Remove "+m.name+" from this project?"} onConfirm={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</ConfirmAction></>}
       </div>;
     })}
   </fieldset>;

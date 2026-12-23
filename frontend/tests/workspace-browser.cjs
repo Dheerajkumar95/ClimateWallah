@@ -92,8 +92,19 @@ async function run(){
       await page.getByLabel(/Select all results/).check();
       await page.getByLabel('Project role').selectOption('manager');
       await page.getByRole('checkbox',{name:/Submit for review/}).check();
+      const panel=page.locator('dialog[open].cw-center');
+      await panel.getByRole('button',{name:'Close',exact:true}).first().focus();
+      const selectAll=page.getByLabel(/Select all results/);
+      assert.equal(await selectAll.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
+      assert.equal(await selectAll.isChecked(),true);
+      assert.equal(await panel.locator('.cw-search-control').evaluate(el=>{
+        const input=el.querySelector('input');
+        const icon=el.querySelector('svg');
+        return input.getBoundingClientRect().left+parseFloat(getComputedStyle(input).paddingLeft)>icon.getBoundingClientRect().right;
+      }),true);
       await check('permissions');
       await page.keyboard.press('Escape');
+      await panel.waitFor({state:'hidden'});
       role='reviewer';
       await open('/reviewer/projects/p');
       await page.getByRole('button',{name:'Approve',exact:true}).click();

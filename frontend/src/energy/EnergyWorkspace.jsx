@@ -1,7 +1,8 @@
+import {SearchField, Skeleton} from "@/theme/Controls";
 import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useLocation, useSearchParams} from 'react-router-dom';
-import {Plus, Building2, CalendarDays, CheckCircle2, Search, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
+import {Plus, Building2, CalendarDays, CheckCircle2, Pencil, FolderOpen, ChevronRight, Settings2} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useSession} from '@/context/AuthContext';
 import AdvancedEnergy, {ActionPlans} from './AdvancedEnergy';
@@ -143,7 +144,7 @@ export default function EnergyWorkspace({role}) {
   const periods = [...new Set(audits.flatMap(item => item.expected?.length ? item.expected : [item.start]).filter(Boolean).map(month => month.slice(0, 4)))].sort().reverse();
   const filtered = audits.filter(item => (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''}`.toLowerCase().includes(search.trim().toLowerCase()));
   const base = audit ? `/energy/audits/${audit.id}` : '';
-  const schemaFallback = schemaError ? <div className="cw-error" role="alert"><p>{schemaError}</p><button onClick={() => setSchemaRetry(value => value + 1)}>Retry loading form</button></div> : <p role="status">Loading form sections…</p>;
+  const schemaFallback = schemaError ? <div className="cw-error" role="alert"><p>{schemaError}</p><button onClick={() => setSchemaRetry(value => value + 1)}>Retry loading form</button></div> : <Skeleton label="Loading form sections…"/>;
 
   return <section className="cw-energy ea-workspace" aria-busy={busy || loading}>
     {(view.audit || view.create) && <nav className="ea-breadcrumb" aria-label="Audit breadcrumb"><button type="button" disabled={busy} onClick={back}>AI Energy Audit</button><ChevronRight size={15}/><span>{view.edit ? 'Audit details' : audit?.name || (view.create ? 'New audit' : 'Project')}</span></nav>}
@@ -158,7 +159,7 @@ export default function EnergyWorkspace({role}) {
       : view.create && !view.audit ? <div className="cw-card ea-start-panel"><Building2 size={34}/><h2>Start a new building audit</h2><p>Work through the building-data sections at your own pace. Your saved draft will appear in the portfolio.</p>{role === 'client' && <button className="cw-primary" disabled={busy} onClick={createDraft}><Plus size={17}/> Create AI Energy Audit</button>}</div>
         : !view.audit ? <>
           <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length} {audits.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
-            <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<div className="ea-search-field"><Search size={17}/><input type="search" placeholder="Building or city" value={search} onChange={event => setSearch(event.target.value)}/></div></label></div>
+            <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<SearchField placeholder="Building or city" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
           </div>
           {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <button type="button" className="ea-portfolio-card" key={item.id} onClick={() => navigate({audit: item.id})}>
             <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{pretty(item.status || 'draft')}</span></span>

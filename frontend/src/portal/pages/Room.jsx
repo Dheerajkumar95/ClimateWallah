@@ -1,3 +1,4 @@
+import {Checkbox} from "@/theme/Controls";
 import Passport from "./Passport";
 import {Panel} from "./Team";
 import {Updates,Attachment} from "./Updates";
@@ -68,7 +69,7 @@ function Claim({row,base,data,refresh,onUpdate}){
       {decision&&<div className="rounded-xl bg-emerald-50 p-3"><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
       {can(data,"assessment")&&<>
       <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending||(!row.mandatory&&!can(data,"claim"))}/>
-      {row.mandatory?<label><input type="checkbox" disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
+      {row.mandatory?<label><Checkbox disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
         <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!editable||pending||!can(data,"claim")} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
       <textarea placeholder="Evidence and notes" disabled={!editable||pending} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
       </>}

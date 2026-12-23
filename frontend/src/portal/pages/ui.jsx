@@ -31,7 +31,7 @@ const STATUS_STYLE = {
 export function StatusBadge({ status }) {
   const label = (status || "draft").replace(/_/g, " ");
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[status] || STATUS_STYLE.draft}`} data-testid="status-badge">
+    <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[status] || STATUS_STYLE.draft}`} data-testid="status-badge">
       {label}
     </span>
   );
@@ -47,7 +47,7 @@ const BAND_STYLE = {
 };
 
 export function BandBadge({ band }) {
-  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND_STYLE[band] || BAND_STYLE.Pending}`}>{band || "Pending"}</span>;
+  return <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND_STYLE[band] || BAND_STYLE.Pending}`}>{band || "Pending"}</span>;
 }
 
 export function ProgressBar({ value, max }) {
