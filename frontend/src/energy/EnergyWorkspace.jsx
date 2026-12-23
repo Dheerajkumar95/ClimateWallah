@@ -1,6 +1,7 @@
 import {toast} from 'sonner';
 import {Panel, SearchField, Skeleton} from "@/theme/Controls";
 import {canEdit, billsSection} from './auditRights';
+import Room from '../portal/pages/Room';
 import AuditTeam from './AuditTeam';
 import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
@@ -10,7 +11,7 @@ import {api} from '@/lib/api';
 import {useSession} from '@/context/AuthContext';
 import AdvancedEnergy, {ActionPlans} from './AdvancedEnergy';
 import {AuditorCredentials} from './AuditorOnboarding';
-import {AuditorAdministration, ProfessionalReview, ProjectMessages, ProjectVisits, Tariffs} from './EnergyTools';
+import {AuditorAdministration, ProfessionalReview, ProjectVisits, Tariffs} from './EnergyTools';
 import EnergyWizard from './EnergyWizard';
 import AuditBuildingData from './AuditBuildingData';
 import MonthlyBills from './MonthlyBills';
@@ -21,7 +22,7 @@ import './energy.css';
 import './audit-workflow.css';
 
 const primaryTabs = [['workbook', 'Building data'], ['bills', 'Monthly bills'], ['reports', 'AI analysis & report'], ['requests', 'Requests & timeline']];
-const secondaryTabs = [['visits', 'Site visits'], ['optimization', 'Scenarios & equipment'], ['actions', 'Action plan'], ['messages', 'Messages'], ['professional', 'Professional records']];
+const secondaryTabs = [['visits', 'Site visits'], ['optimization', 'Scenarios & equipment'], ['actions', 'Action plan'], ['professional', 'Professional records']];
 const tabIds = [...primaryTabs, ...secondaryTabs].map(([id]) => id);
 const viewFrom = (params, hash) => ({audit: params.get('audit') || '', edit: params.get('edit') === '1', create: params.get('create') === '1', step: params.get('step') || '', tab: params.get('tab') || hash.replace('#energy-', '').replace('#', '') || 'workbook'});
 
@@ -115,7 +116,7 @@ export default function EnergyWorkspace({role}) {
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     const [result, people, shared] = await Promise.all([
-      view.audit ? api.get(`/energy/audits/${view.audit}`) : api.get('/energy/audits'),
+      view.audit ? api.get(`/energy/audits/${view.audit}`, {params:{include_messages:false}}) : api.get('/energy/audits'),
       role === 'admin' ? api.get('/energy/auditors') : Promise.resolve({data: []}),
       !view.audit && role === 'client' ? api.get('/energy/shared') : Promise.resolve({data:[]}),
     ]);
@@ -247,6 +248,7 @@ export default function EnergyWorkspace({role}) {
           : view.edit && (!schema || writable?.sections.length) ? schema ? <EnergyWizard key={audit.id} audit={audit} schema={writable} user={user} role={role} run={run} busy={busy} initialStep={view.step} onDirtyChange={markDirty} onClose={() => navigate({audit: audit.id})}
             onFinish={async () => {await refresh(); navigate({audit: audit.id, tab: rights ? 'workbook' : 'reports'});}}/> : schemaFallback
             : <>
+              {(!rights || audit.chat_access) && <Room key={audit.id} pid={audit.id} energy/>}
               <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span>{(!rights || rights[billsSection]) && <span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span>}</div>{rights ? <p>Shared audit</p> : <p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p>}</div>
               {role === 'admin' && <section className="ea-assignment"><div><h2>{audit.auditor_id ? 'Assigned auditor' : 'Assign an auditor'}</h2><p>Choose an approved professional for this project.</p></div><label>Auditor<select value={assigned} onChange={event => setAssigned(event.target.value)}><option value="">Select approved auditor</option>{auditors.filter(person => person.auditor_status === 'approved' && !!person.is_demo === !!audit.is_demo && (!audit.is_demo || person.demo_batch_id === audit.demo_batch_id)).map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label><button disabled={!assigned || busy} onClick={() => run(() => api.post(`${base}/assign`, {auditor_id: assigned}), true, 'Auditor assignment updated.')}>{audit.auditor_id ? 'Reassign auditor' : 'Assign auditor'}</button></section>}
               {role === 'auditor' && audit.status === 'assigned' && <div className="ea-inline-info"><div><strong>This audit is assigned to you</strong><p>Begin the review when you are ready to check its data and documents.</p></div><button className="cw-primary" disabled={busy} onClick={() => run(() => api.post(`${base}/review/start`), true, 'Review started. The client can see this update in the timeline.')}><CheckCircle2 size={16}/> Start review</button></div>}
@@ -261,7 +263,6 @@ export default function EnergyWorkspace({role}) {
               {activeTab === 'optimization' && <AdvancedEnergy base={base} role={role}/>}
               {activeTab === 'actions' && <ActionPlans base={base}/>}
               {activeTab === 'professional' && <ProfessionalReview role={role} base={base} run={run} selected={audit.id}/>}
-              {activeTab === 'messages' && <ProjectMessages audit={audit} user={user} run={run} busy={busy} refresh={refresh}/>}
             </>}
   </section>;
 }

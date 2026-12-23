@@ -53,6 +53,12 @@ async function run(){
             '/api/admin/portal/certification-projects/assignment/options':[],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
             '/api/energy/shared':[],
+            '/api/energy/audits/a/room':{me:'demo',name:'East tower',role:'owner'},
+            '/api/energy/audits/a/room/feed':{revision:'r',unread:['Meeting','Action'],rows:[
+              {id:'m',kind:url.searchParams.get('kind'),body:url.searchParams.get('kind')+' audit item',
+               created_at:'2026-01-01T00:00:00Z',due:'2099-01-01T00:00:00Z',sender:'demo',name:'Ananya',
+               role:'client',delivered:['b'],seen:['b']}]},
+            '/api/energy/audits/a/room/activity':{items:[{actor:'Ananya',at:'2026-01-01T00:00:00Z',kind:'Action completed',before:{status:'Open'},after:{status:'Completed'}}],more:false},
             '/api/energy/audits/a/access':{team:[member,{...member,uid:'b',id:'b',name:'Nisha'}],
               version:1,history:[],members:[],sections:[{id:'site',title:'Project and site'},{id:'11_Energy_Bills',title:'Monthly bills'}],
               presets:{viewer:{site:'view','11_Energy_Bills':'view'}}},
@@ -163,10 +169,29 @@ async function run(){
         assert.ok(await frame.evaluate(el=>getComputedStyle(el).borderLeftWidth==='0px' && getComputedStyle(el).boxShadow==='none'));
       }
       await open('/portal/energy?audit=a&tab=reports');
+      await page.getByRole('button',{name:'Project chat'}).click();
+      const auditRoom=page.getByRole('dialog',{name:'Project chat'});
+      await auditRoom.getByText('Message audit item').waitFor();
+      await auditRoom.getByText('✓✓ Read by 1').waitFor();
+      await auditRoom.locator('[aria-label="Unread"]').first().waitFor();
+      assert.ok(await auditRoom.evaluate(el=>el.classList.contains('cw-center')));
+      await check('audit discussion');
+      await auditRoom.getByRole('button',{name:/Meetings/}).click();
+      await auditRoom.getByText('Meeting audit item').waitFor();
+      assert.equal(await auditRoom.getByText('Message audit item').count(),0);
+      assert.ok(await auditRoom.getByText('Mark complete').isDisabled());
+      await check('audit meetings');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Activity history'}).click();
+      await page.getByText('Action completed').click();
+      await page.locator('.cw-diff').getByText('Before').waitFor();
+      await check('audit changes');
+      await page.keyboard.press('Escape');
       await page.getByRole('button',{name:'Team & access'}).click();
       const teamPanel=page.getByRole('dialog',{name:'Team & access'});
       await teamPanel.getByLabel('Select all shown (2)').check();
       await teamPanel.getByLabel('Edit Monthly bills').check();
+      await teamPanel.getByLabel(/Project chat/).check();
       assert.equal(await teamPanel.getByLabel('Project role').inputValue(),'custom');
       await teamPanel.getByRole('button',{name:'Apply access (2)'}).waitFor();
       await check('audit permissions');

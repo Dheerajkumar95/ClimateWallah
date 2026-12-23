@@ -49,6 +49,7 @@ function AuditAccess({audit}) {
   const [busy,setBusy] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState([]);
+  const [chat,setChat] = useState(false);
   const [level,setLevel] = useState('viewer');
   const [rights,setRights] = useState({});
   const [history,setHistory] = useState(false);
@@ -59,7 +60,7 @@ function AuditAccess({audit}) {
     setError('');
     api.get(base).then(({data}) => {
       if (!live) return;
-      setModel(data); setLevel('viewer'); setRights(data.presets.viewer); setSelected([]);
+      setModel(data); setChat(false); setLevel('viewer'); setRights(data.presets.viewer); setSelected([]);
     }).catch(e => {if (live) setError(errorMessage(e));});
     return () => {live = false;};
   }, [base,revision]);
@@ -83,7 +84,7 @@ function AuditAccess({audit}) {
   }
   function edit(m) {
     formRef.current?.scrollIntoView({block:'start'});
-    setSelected([m.uid]); setLevel(m.level); setRights(m.sections); setQuery('');
+    setSelected([m.uid]); setChat(!!m.chat); setLevel(m.level); setRights(m.sections); setQuery('');
   }
   const describe = obj => Object.entries(obj || {}).map(([id,v]) =>
     (model.sections.find(s => s.id === id)?.title || 'Remove documents') + ' · ' + v).join(', ');
@@ -99,7 +100,7 @@ function AuditAccess({audit}) {
       {model.history.map((e,i) => <article className="eat-event" key={i}>
         <strong>{e.actor} · {e.action} {e.action === 'auditor' ? (e.enabled ? 'editing enabled' : 'editing disabled') : roles[e.level]}</strong>
         <span>{e.names?.join(', ')}</span><small>{dateLabel(e.at)}</small>
-        {(e.sections || e.before) && <details><summary>Section permissions</summary>{describe(e.sections || e.before)}</details>}
+        {(e.sections || e.before) && <details><summary>Section permissions</summary>{describe(e.sections || e.before)}{typeof e.chat === 'boolean' && (e.chat ? ' · Chat on' : ' · Chat off')}</details>}
       </article>)}</section> :
     <fieldset disabled={busy}>
       {model.auditor && <label className="eat-auditor"><Checkbox checked={model.enabled}
@@ -118,9 +119,12 @@ function AuditAccess({audit}) {
           {assigned.has(p.uid) && <small>{roles[assigned.get(p.uid).level]}</small>}
         </label>)}</div></>}
       {selected.length > 0 && <>
+        <label className="eat-auditor"><Checkbox checked={chat} onChange={e => setChat(e.target.checked)}/>
+          Project chat · {level === 'viewer' ? 'Read channels and download shared files' : 'Read, send, share files and manage meetings, actions and inspections'}
+        </label>
         <Permissions {...{model,level,setLevel,rights,setRights}}/>
         <button className="cw-primary" disabled={!Object.keys(rights).length || selected.length > 100}
-          onClick={() => apply({action:'assign',ids:selected,level,sections:level === 'custom' ? rights : {}})}>Apply access ({selected.length})</button>
+          onClick={() => apply({action:'assign',ids:selected,level,chat,sections:level === 'custom' ? rights : {}})}>Apply access ({selected.length})</button>
         <small>{selected.length > 100 ? 'Select up to 100 members at a time.' : 'New members receive a 7-day invitation. Existing permissions will be replaced.'}</small>
       </>}
       <strong>Assigned members · {model.members.length}</strong>
@@ -128,7 +132,7 @@ function AuditAccess({audit}) {
         const active = model.team.some(p => p.id === m.team_id);
         const status = !active ? 'Unavailable' : m.accepted ? 'Active' : Date.parse(m.expires) <= Date.now() ? 'Expired' : 'Pending';
         return <div key={m.uid} className="eat-row"><div><strong>{m.name}</strong><small>{roles[m.level]} · {status}</small>
-          <details><summary>Permissions</summary>{describe(m.sections)}</details></div>
+          <details><summary>Permissions</summary>{describe(m.sections)} · Chat {m.chat ? 'on' : 'off'}</details></div>
           {active && <button onClick={() => edit(m)}>Edit</button>}
           <button className="eat-remove" onClick={() => apply({action:'remove',ids:[m.uid]})}>Remove</button></div>;
       })}
