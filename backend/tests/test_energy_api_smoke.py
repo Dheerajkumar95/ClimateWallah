@@ -60,6 +60,45 @@ def test_energy_workflow():
             assert (await c.get(url)).status_code == 404
             assert await totals() == 1
             assert [a['id'] for a in (await c.get('/api/energy/audits')).json()] == [aid]
+            # A team directory entry alone never grants audit access.
+            mid = uuid.uuid4().hex
+            await db.team_members.insert_one({'id':mid,'owner':ids['client'],'uid':ids['other'],
+                'name':'CI Other','email':f'other-{suffix}@example.com','status':'active'})
+            acl = base + '/access'
+            plan = {'version':0,'action':'assign','ids':[ids['other']],'level':'custom',
+                    'sections':{'1_Project_Site':'edit'}}
+            assert (await c.put(acl,json={**plan,'sections':{'billing':'edit'}})).status_code == 422
+            saved = await c.put(acl,json=plan)
+            assert saved.status_code == 200, saved.text
+            assert (await c.put(acl,json=plan)).status_code == 409
+            await login('other')
+            assert (await c.get(base)).status_code == 403
+            invite = (await c.get('/api/energy/shared')).json()[0]
+            assert invite['pending']
+            assert (await c.put(acl,json={'action':'accept','version':invite['version']})).status_code == 200
+            detail = (await c.get(base)).json()
+            assert 'bills' not in detail and 'documents' not in detail and 'audit_members' not in detail
+            assert (await c.get(acl)).status_code == 404
+            assert (await c.get(base+'/documents')).status_code == 403
+            assert (await c.get(base+'/bills/fake/file')).status_code == 403
+            assert (await c.post(base+'/submit')).status_code == 404
+            assert (await remove(base)).status_code == 404
+            form = (await c.get(base+'/form')).json()
+            assert set(form['calculated']) == {'1_Project_Site'}
+            payload = {'revision':form['revision'],'notes':'Delegated change'}
+            assert (await c.put(base+'/form/11_Energy_Bills',json=payload)).status_code == 403
+            updated = await c.put(base+'/form/1_Project_Site',json=payload)
+            assert updated.status_code == 200,updated.text
+            await db.team_members.update_one({'id':mid},{'$set':{'status':'blocked'}})
+            assert (await c.get(base)).status_code == 404
+            await db.team_members.update_one({'id':mid},{'$set':{'status':'active'}})
+            await login('client')
+            assert (await c.put(acl,json={**plan,'version':2,'level':'viewer','sections':{}})).status_code == 200
+            await login('other')
+            assert (await c.put(base+'/form/1_Project_Site',json=payload)).status_code == 403
+            await login('client')
+            assert (await c.put(acl,json={'version':3,'action':'remove','ids':[ids['other']]})).status_code == 200
+            assert len((await c.get(acl)).json()['history']) == 4
             path=Path(__file__).resolve().parents[1]/'app/energy/template.xlsx'
             r=await c.post(base+'/workbook',files={'file':('template.xlsx',path.read_bytes(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}); assert r.status_code==200,r.text
             r=await c.get(base+'/workbook/export'); assert r.status_code==200 and r.content.startswith(b'PK')
@@ -72,6 +111,13 @@ def test_energy_workflow():
             await login('other'); assert (await c.get(base)).status_code==404; assert (await c.get(base+'/bills/'+bid+'/file')).status_code==404
             await login('admin'); r=await c.post(base+'/assign',json={'auditor_id':ids['auditor']}); assert r.status_code==200,r.text
             await login('auditor'); assert (await c.get(base)).status_code==200
+            assert (await c.put(base+'/form/1_Project_Site',json=payload)).status_code == 403
+            await login('client')
+            version = (await c.get(acl)).json()['version']
+            assert (await c.put(acl,json={'action':'auditor','enabled':True,'version':version})).status_code == 200
+            await login('auditor')
+            payload['revision'] = (await c.get(base+'/form')).json()['revision']
+            assert (await c.put(base+'/form/1_Project_Site',json=payload)).status_code == 200
             r=await c.post(base+'/requests',json={'months':['2024-12'],'reason':'CI historical evidence'}); assert r.status_code==200,r.text
             r=await c.post(base+'/messages',json={'text':'CI audit message'}); assert r.status_code==200,r.text
             await login('client'); r=await c.get(base); assert r.status_code==200 and r.json()['requests'][0]['months']==['2024-12']

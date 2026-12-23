@@ -84,6 +84,7 @@ async def create_indexes():
 
     await db.energy_requests.create_index([("requested_by",1),("status",1)])
     await db.energy_audits.create_index("id", unique=True)
+    await db.energy_audits.create_index("audit_members.uid", sparse=True)
     await db.energy_audits.create_index("client_id")
     await db.energy_audits.create_index("auditor_id")
     await db.energy_bills.create_index([("audit_id",1),("month",1)], unique=True)

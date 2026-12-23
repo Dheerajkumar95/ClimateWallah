@@ -19,6 +19,7 @@ from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 
 from .routes import router, db, bucket, read, write, client_write, auditor_write, access, fail, log, notify, now, uid
+from .team_access import scoped, visible_form, BILLS, DOCS
 from .engine import months, analyze, normalize
 from .form_schema import get_schema, validate_section, calculate_section, derive_metadata
 from .recommendations import input_fingerprint, build_recommendations
@@ -239,9 +240,11 @@ async def create_draft(p: DraftCreate, u=Depends(client_write)):
 
 @router.get('/audits/{id}/form')
 async def get_form(id: str, u=Depends(read)):
-    audit=await access(id,u)
-    bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
-    return form_payload(audit,bills)
+    audit=await scoped(id,u)
+    bills = None
+    if 'shared_access' not in audit or BILLS in audit['shared_access']:
+        bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
+    return visible_form(audit,bills)
 
 
 class SectionEdit(BaseModel):
@@ -256,8 +259,8 @@ class SectionEdit(BaseModel):
 
 
 @router.put('/audits/{id}/form/{section_id}')
-async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(client_write)):
-    audit = await access(id, u)
+async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(write)):
+    audit = await scoped(id, u, section_id, True)
     form = form_state(audit)
     ids = [s['id'] for s in get_schema()['sections']]
     if section_id not in ids or p.current_section and p.current_section not in ids:
@@ -305,7 +308,11 @@ async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(clien
             fields['area']=metadata.get('area')
     fields.update(metadata)
     fields.update(form=form, updated_at=stamp, report_inputs_changed=True)
-    query = {'id': id, 'client_id': u['id'], 'status': {'$ne': 'deleted'}}
+    query = {'id': id, 'client_id': audit['client_id'], 'status': audit['status']}
+    if audit['client_id'] != u['id']:
+        query['access_version'] = audit.get('access_version')
+        if u['role'] == 'auditor':
+            query.update(auditor_id=u['id'], auditor_edit=True)
     if semantic_change:
         # A professional review may complete after we read the draft. Never
         # publish new evidence while retaining that newly completed status.
@@ -328,7 +335,7 @@ async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(clien
     if reopened:
         await log(id,u,'Audit reopened after evidence changed',section_id=section_id)
     bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
-    return form_payload({**audit, **fields},bills)
+    return visible_form({**audit, **fields},bills)
 
 
 class Generation(BaseModel):
@@ -559,8 +566,8 @@ async def resolve_request(id: str, rid: str, p: RequestResponse, u=Depends(audit
 
 
 @router.put('/audits/{id}/bills/{bid}/file')
-async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: UploadFile = File(...), u=Depends(client_write)):
-    audit = await access(id, u)
+async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: UploadFile = File(...), u=Depends(write)):
+    audit = await scoped(id, u, BILLS, True)
     old = await db.energy_bills.find_one({'id': bid, 'audit_id': id}, {'_id': 0})
     if not old:
         fail('Bill not found', 404)
@@ -594,6 +601,7 @@ async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: Upl
             data = normalize({})
     if data.get('month') and data['month'] != old['month']:
         extraction_status = 'Billing month mismatch; verify before confirming'
+    await scoped(id, u, BILLS, True)
     fid = await bucket.upload_from_stream(uid(), raw, metadata={'audit_id': id, **demo_tags(audit)})
     values = {'data': data, 'confirmed': False, 'sha256': digest, 'file_id': str(fid), 'revision':old.get('revision',0)+1,
               'filename': (file.filename or 'electricity-bill.pdf')[:200], 'extraction_status': extraction_status,
@@ -622,13 +630,13 @@ async def replace_bill(id: str, bid: str, consent: bool = Form(False), file: Upl
 
 @router.get('/audits/{id}/documents')
 async def documents(id: str, u=Depends(read)):
-    await access(id, u)
+    await scoped(id, u, DOCS)
     return await db.energy_documents.find({'audit_id': id}, {'_id': 0, 'file_id': 0}).sort('created_at', 1).to_list(100)
 
 
 @router.post('/audits/{id}/documents')
-async def upload_document(id: str, label: str = Form(...), file: UploadFile = File(...), u=Depends(client_write)):
-    audit = await access(id, u)
+async def upload_document(id: str, label: str = Form(...), file: UploadFile = File(...), u=Depends(write)):
+    audit = await scoped(id, u, DOCS, True)
     if not 2 <= len(label.strip()) <= 150:
         fail('Enter a document label between 2 and 150 characters')
     if await db.energy_documents.count_documents({'audit_id': id}) >= 100:
@@ -661,7 +669,7 @@ async def upload_document(id: str, label: str = Form(...), file: UploadFile = Fi
 
 @router.get('/audits/{id}/documents/{did}/file')
 async def document_file(id: str, did: str, u=Depends(read)):
-    await access(id, u)
+    await scoped(id, u, DOCS)
     doc = await db.energy_documents.find_one({'id': did, 'audit_id': id})
     if not doc:
         fail('Document not found', 404)
@@ -673,8 +681,8 @@ async def document_file(id: str, did: str, u=Depends(read)):
 
 
 @router.delete('/audits/{id}/documents/{did}')
-async def delete_document(id: str, did: str, u=Depends(client_write)):
-    await access(id, u)
+async def delete_document(id: str, did: str, u=Depends(write)):
+    await scoped(id, u, 'remove_documents', True)
     doc = await db.energy_documents.find_one_and_delete({'id': did, 'audit_id': id})
     if not doc:
         fail('Document not found', 404)

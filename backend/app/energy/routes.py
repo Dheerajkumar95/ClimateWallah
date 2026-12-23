@@ -58,7 +58,7 @@ async def listing(u=Depends(read)):
     q={} if u['role']=='admin' else {'client_id' if u['role']=='client' else 'auditor_id':u['id']}
     if u['role']=='auditor' and u.get('auditor_status')!='approved': return []
     q['status'] = {'$ne': 'deleted'}
-    rows = await db.energy_audits.find(q, {'_id':0, 'workbook':0, 'form':0, 'analysis_generation':0}).sort('created_at', -1).to_list(200)
+    rows = await db.energy_audits.find(q, {'_id':0, 'workbook':0, 'form':0, 'analysis_generation':0,'audit_members':0,'access_history':0}).sort('created_at', -1).to_list(200)
     if u['role'] == 'client':
         candidates = [row['id'] for row in rows if row.get('status') == 'draft' and not row.get('auditor_id')]
         protected = set(await db.payment_orders.distinct('project_id', payment_filter(candidates))) if candidates else set()
@@ -116,7 +116,12 @@ async def create(p:Create,u=Depends(client_write)):
     await db.energy_audits.insert_one(a.copy()); await log(a['id'],u,'Audit created'); return a
 @router.get('/audits/{id}')
 async def detail(id:str,u=Depends(read)):
-    a=await access(id,u)
+    from .team_access import scoped, shared_detail
+    a = await scoped(id,u)
+    if 'shared_access' in a:
+        return await shared_detail(a)
+    a.pop('audit_members',None)
+    a.pop('access_history',None)
     collections={"bills":db.energy_bills,"requests":db.energy_requests,"messages":db.energy_messages,"visits":db.energy_visits}
     *rows,rules=await asyncio.gather(
         *(col.find({"audit_id":id},{"_id":0}).sort("created_at",1).to_list(300) for col in collections.values()),
@@ -146,8 +151,9 @@ async def workbook(id:str,file:UploadFile=File(...),u=Depends(client_write)):
     await mark_inputs_changed(id,u)
     await log(id,u,'workbook imported'); return {'sheets':len(data)}
 @router.post('/audits/{id}/bills')
-async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:UploadFile=File(...),u=Depends(client_write)):
-    a=await access(id,u)
+async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:UploadFile=File(...),u=Depends(write)):
+    from .team_access import scoped, BILLS
+    a=await scoped(id,u,BILLS,True)
     if consent:
         block_demo_external(u, 'External AI extraction')
         block_demo_external(a, 'External AI extraction for demonstration data')
@@ -178,6 +184,7 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
         except Exception: data=normalize({})
     if not isinstance(data,dict): data=normalize({})
     if data.get('month') and data['month']!=month: status='Billing month mismatch; verify before confirming'
+    await scoped(id,u,BILLS,True)
     file_id=await bucket.upload_from_stream(bid,raw,metadata={'audit_id':id,**demo_tags(a)})
     b={**demo_tags(a),'id':bid,'audit_id':id,'month':month,'data':data,'confirmed':False,'revision':0,'sha256':digest,'file_id':str(file_id),'filename':(file.filename or 'electricity-bill.pdf')[:200],'extraction_status':status,'created_at':now()}
     try: await db.energy_bills.insert_one(b.copy())
@@ -188,14 +195,15 @@ async def upload(id:str,month:str=Form(...),consent:bool=Form(False),file:Upload
     await log(id,u,'Electricity bill uploaded',month=month,bill_id=bid); await notify(a,u,'New electricity bill uploaded'); return b
 @router.get('/audits/{id}/bills/{bid}/file')
 async def original(id:str,bid:str,u=Depends(read)):
-    await access(id,u); b=await db.energy_bills.find_one({'audit_id':id,'id':bid})
+    from .team_access import scoped, BILLS
+    await scoped(id,u,BILLS); b=await db.energy_bills.find_one({'audit_id':id,'id':bid})
     if not b: fail('Bill not found',404)
     from bson import ObjectId
     f=await bucket.open_download_stream(ObjectId(b['file_id'])); return StreamingResponse(io.BytesIO(await f.read()),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="electricity-bill.pdf"','X-Content-Type-Options':'nosniff'})
 @router.put('/audits/{id}/bills/{bid}')
 async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
-    audit=await access(id,u)
-    if u['role']=='admin': fail('Only assigned auditor or client may confirm',403)
+    from .team_access import scoped, BILLS
+    audit=await scoped(id,u,BILLS,True)
     b=await db.energy_bills.find_one({'id':bid,'audit_id':id})
     if not b: fail('Bill not found',404)
     if (audit.get('workflow_version',1)>=2 and not p.sha256) or (p.sha256 and p.sha256!=b.get('sha256')):
@@ -260,7 +268,7 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
         if not _subscription_state(auditor)["active"]:
             fail("Auditor subscription inactive",409)
     await reserve(auditor,id,settings)
-    assigned = await db.energy_audits.update_one({'id':id, 'status':a['status']},{'$set':{'auditor_id':p.auditor_id,'status':'assigned','assigned_at':now(),'updated_at':now()}})
+    assigned = await db.energy_audits.update_one({'id':id, 'status':a['status']},{'$set':{'auditor_id':p.auditor_id,'auditor_edit':False,'status':'assigned','assigned_at':now(),'updated_at':now()},'$inc':{'access_version':1}})
     if not assigned.matched_count: fail('Audit changed. Refresh before assigning.',409)
     await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
     await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
