@@ -37,3 +37,11 @@
 .ea-workspace .cw-room button.cw-quiet{background:transparent;color:#52685e}
 .ea-workspace .cw-room form .cr-line{justify-content:space-between}
 .ea-workspace .cw-room .cr-line label{min-width:0;overflow-wrap:anywhere}
+
+/* Keep the accessible picker inside its label, independent of full-width audit fields. */
+.cw-energy .cw-room .cr-line label:has(input.sr-only){position:relative}
+.cw-energy .cw-room .cr-line label:focus-within{outline:2px solid #236d50;outline-offset:3px}
+.cw-energy .cw-room input.sr-only[type=file]{
+  position:absolute;inset:0 auto auto 0;width:1px;height:1px;min-height:0;min-width:0;
+  padding:0;margin:0;border:0;clip-path:inset(50%);overflow:hidden
+}
