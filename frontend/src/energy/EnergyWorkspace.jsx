@@ -180,7 +180,7 @@ export default function EnergyWorkspace({role}) {
   }
   async function createDraft() {
     const result = await run(() => api.post('/energy/drafts', {}), false, '');
-    if (result?.ok && result.value?.data?.id) navigate({audit: result.value.data.id, edit: true});
+    if (result?.ok && result.value?.data?.id) navigate({audit: result.value.data.id});
   }
   const back = () => navigate({});
   const edit = step => navigate({audit: audit.id, edit: true, step});

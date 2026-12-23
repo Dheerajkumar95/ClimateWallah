@@ -75,7 +75,7 @@ async def update_draft(p, user, data, *, energy=False):
             raise HTTPException(403, "Only the client owner may request expert assistance.")
         if not data.confirmed:
             raise HTTPException(422, "Confirm collaborative editing before requesting assistance.")
-        if assigned or expert or p.get("under_configuration"):
+        if assigned or expert or p.get("under_configuration") or (p.get("template_snapshot") or {}).get("under_configuration"):
             raise HTTPException(409, "This draft is already assigned, requested or unavailable.")
         patch = dict(draft_authorized=True, draft_submit=False, draft_stage="Awaiting assignment",
                      expert_request={"by":user["id"],"at":now_iso(),"note":note,

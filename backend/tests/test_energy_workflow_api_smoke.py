@@ -103,6 +103,16 @@ def test_guided_energy_workflow(monkeypatch):
             assert claim.status_code==200, claim.text
             assert (await c.post(work+'/complete-section/ssp')).status_code == 200
             await login('client')
+            section_url='/api/client/projects/'+pid+'/assessment/site-selection'
+            latest=await c.get(section_url)
+            assert latest.status_code==200,latest.text
+            version=latest.json()['section_revision']
+            assert version
+            stale={'section_revision':'','responses':{'ssp-p1':{'met':False}}}
+            assert (await c.put(section_url,json=stale)).status_code==409
+            saved=await c.put(section_url,json={'section_revision':version,'responses':{'ssp-p1':{'met':True}}})
+            assert saved.status_code==200,saved.text
+            assert saved.json()['section_revision']!=version
             assert (await c.put(work+'/assistance?enabled=false')).status_code==409
             assert (await c.get(work+'/access')).json()['expert']
             assert (await c.put(work+'/draft-work',json={'action':'allow_submit'})).status_code == 200

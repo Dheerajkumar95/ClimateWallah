@@ -54,6 +54,7 @@ export default function AssessmentSection() {
   const debounceRef = useRef(null);
   const dirtyRef = useRef(false);
   const revision = useRef(0);
+  const sectionVersion = useRef({});
   const writes = useRef(Promise.resolve());
   useEffect(() => {
     function warn(event) {
@@ -100,6 +101,7 @@ export default function AssessmentSection() {
 
       dirtyRef.current = false;
 
+      sectionVersion.current = {value:result.section_revision};
       setData(result);
       setResponses(savedResponses);
       setEvidence(savedEvidence);
@@ -209,9 +211,13 @@ export default function AssessmentSection() {
       setSaveState("saving");
 
       try {
+        const saved = sectionVersion.current;
         const request = writes.current.then(() => api.put(
-          `/client/projects/${id}/assessment/${slug}`, {responses}
-        ));
+          `/client/projects/${id}/assessment/${slug}`, {responses,section_revision:saved.value}
+        )).then(result => {
+          saved.value = result.data.section_revision;
+          return result;
+        });
         writes.current = request.catch(() => undefined);
         const response = await request;
         if (version !== revision.current) return false;
@@ -244,7 +250,9 @@ export default function AssessmentSection() {
         if (version !== revision.current) return false;
         setSaveState("error");
 
-        if (showToast) {
+        if (error.response?.status===409) {
+          toast.error(apiError(error) || "Project changed. Copy your edits and reload.");
+        } else if (showToast) {
           toast.error(
             apiError(
               error.response?.data?.detail
@@ -335,6 +343,7 @@ export default function AssessmentSection() {
         `/client/projects/${id}/assessment/${slug}`,
         {
           responses,
+          section_revision: sectionVersion.current.value,
           completed_categories: ["_"],
         }
       );

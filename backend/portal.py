@@ -209,6 +209,7 @@ class CreateProjectInput(BaseModel):
 
 
 class ResponsesInput(BaseModel):
+    section_revision: str | None = None
     responses: dict = Field(default_factory=dict)
     completed_categories: list | None = None
     current_category_index: int | None = None
@@ -850,6 +851,7 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
                          "decision": prior, "final": (p.get("final_responses") or {}).get(key),
                          "history": [event for event in p.get("score_history", []) if event["criterion"] == key]})
     return {
+        "section_revision":(p.get("section_revisions") or {}).get(f"s{idx}","") if drafts.expert_active(p) else None,
         "section": {"id": c["id"], "slug": c["slug"], "name": c["name"], "order": c["order"], "max_points": c["max_points"], "criteria": criteria},
         "prev_slug": cats[idx - 1]["slug"] if idx > 0 else None,
         "next_slug": cats[idx + 1]["slug"] if idx < len(cats) - 1 else None,
@@ -877,6 +879,11 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
     if idx > p.get("current_category_index", 0):
         raise HTTPException(status_code=403, detail="This section is locked.")
     c = cats[idx]
+    revision_key = f"s{idx}"
+    collaborative = drafts.expert_active(p)
+    previous = (p.get("section_revisions") or {}).get(revision_key)
+    if collaborative and data.section_revision != (previous or ""):
+        raise HTTPException(409,"Someone changed this section. Copy your edits and reload before saving.")
     # merge responses for this section's criteria only
     incoming = data.responses or {}
     criteria = {cr["id"]: cr for cr in c["criteria"]}
@@ -899,20 +906,25 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         new_current = max(p.get("current_category_index", 0), min(len(cats) - 1, idx + 1))
         update["completed_categories"] = completed
         update["current_category_index"] = new_current
+    revision = uuid.uuid4().hex if collaborative else None
+    guard = {"id": project_id,"status":p["status"],"responses":p.get("responses"),
+             "expert_request":p.get("expert_request")}
+    if collaborative:
+        guard["section_revisions."+revision_key] = previous
+        update["section_revisions."+revision_key] = revision
     write = {"$set": update}
     if p["status"] in ("draft", "changes_requested"):
         changes = _score_changes(p.get("responses"), merged, user, "Revision" if p["status"] == "changes_requested" else "Draft")
         if changes:
             write["$push"] = {"score_history": {"$each": changes}}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": p["status"], "responses": p.get("responses")},
-        write,
+        guard, write,
     )
     if not result.matched_count:
         raise HTTPException(409, "The assessment changed. Refresh before editing again.")
     next_slug = cats[idx + 1]["slug"] if (proceed and idx < len(cats) - 1) else None
     merged_p = {**p, **update}
-    return {"saved": True, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
+    return {"saved": True, "section_revision":revision, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
 
 
 async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_scope: dict | None = None) -> dict:

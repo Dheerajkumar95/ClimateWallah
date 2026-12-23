@@ -67,6 +67,11 @@ async def modify(p, user, fields, event):
     change = {"$set":{**fields, "updated_at":now_iso()}, "$push":{bucket:event}}
     where={"id":p["id"],"status":p["status"],"updated_at":p.get("updated_at"),
            "reviewer_id":p.get("reviewer_id"),"members":p.get("members")}
+    if drafts.expert_active(p) and "responses" in fields and "criterion" in event:
+        for index, section in enumerate(project_view_template(p)["categories"]):
+            if any(row["id"] == event["criterion"] for row in section["criteria"]):
+                change["$set"][f"section_revisions.s{index}"] = uuid4().hex
+                break
     if event.get("kind") == "Reviewer update":
         where["assisted"] = True
     for key in ("evidence","responses"):
@@ -181,11 +186,14 @@ async def assistance(pid:str, enabled:bool, user=Depends(current_client_write)):
     p,role = await room(pid,user)
     if role != "owner" or p["status"] in LOCKED:
         raise HTTPException(403,"Cannot change assistance.")
+    if drafts.expert_active(p):
+        raise HTTPException(409,"Editing is included during expert preparation.")
     await modify(p,user,{"assisted":enabled, "draft_submit":bool(enabled and p.get("draft_submit"))},history(user,"Reviewer assistance",enabled=enabled))
     return {"assisted":enabled}
 
 
 class Contribution(BaseModel):
+    version:str | None = None
     key:str
     response:dict
 
@@ -265,6 +273,8 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
     p,role=await room(pid,user)
     if role=="reviewer" or p["status"] not in ("draft","changes_requested"):
         raise HTTPException(403,"Editing unavailable.")
+    if drafts.expert_active(p) and data.version != p.get("updated_at"):
+        raise HTTPException(409,"Project changed. Reopen the assessment before saving.")
     policy.criterion(p,user,role,"edit",data.key,data.response)
     if role=="admin":
         raise HTTPException(403,"Editing unavailable.")

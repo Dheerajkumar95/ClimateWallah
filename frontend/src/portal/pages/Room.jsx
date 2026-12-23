@@ -75,7 +75,7 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}){
     setPending(true);setIssue("");
     try{
       if(correction)await api.post(base+"/correction/"+key,{response:value,reply,version:data.version});
-      else await api.put(base+"/contribute",{key,response:value});
+      else await api.put(base+"/contribute",{key,response:value,version:data.version});
       modified.current=false;mark(false);write("");
       toast.success(correction?"Correction sent to reviewer":"Contribution saved");
       await refresh();onUpdate?.();
