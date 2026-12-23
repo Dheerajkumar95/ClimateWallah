@@ -75,12 +75,25 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.put(work+'/draft-work',json={'action':'authorize'})).status_code == 404
             await login('client')
             assert (await c.put(work+'/draft-work',json={'action':'authorize'})).status_code == 200
+            expert={'action':'request_expert','confirmed':True,'note':'Prepare all sections'}
+            endpoint=work+'/draft-work'
+            assert (await c.put(endpoint,json={'action':'request_expert'})).status_code==422
+            results=await asyncio.gather(c.put(endpoint,json=expert),c.put(endpoint,json=expert))
+            assert sorted(r.status_code for r in results)==[200,409]
+            assert (await c.put(endpoint,json={'action':'cancel'})).status_code==409
+            assert (await c.post('/api/client/projects/'+pid+'/submit')).status_code==409
+            assert await db.notifications.count_documents({'key':'expert-'+pid,'user_id':principals['admin']['id']})==1
             await login('admin')
+            queue=(await c.get('/api/admin/portal/certification-projects')).json()
+            assert next(row for row in queue if row['id']==pid)['expert_requested']
             assigned = await c.post(assign,json=payload)
             assert assigned.status_code == 200, assigned.text
             await login('reviewer')
             draft = (await c.get(desk)).json()
             assert draft['status']=='draft' and draft['assisted']
+            assert draft['expert_request']['note']==expert['note']
+            assert (await c.put(endpoint,json=expert)).status_code==403
+            assert (await c.get(endpoint)).json()['version']==draft['updated_at']
             assert (await c.post(desk+'/forward',json={})).status_code == 409
             assert (await c.post(desk+'/submit-draft')).status_code == 403
             assert (await c.post(work+'/complete-section/ssp')).status_code == 400
@@ -90,6 +103,18 @@ def test_guided_energy_workflow(monkeypatch):
             assert claim.status_code==200, claim.text
             assert (await c.post(work+'/complete-section/ssp')).status_code == 200
             await login('client')
+            section_url='/api/client/projects/'+pid+'/assessment/site-selection'
+            latest=await c.get(section_url)
+            assert latest.status_code==200,latest.text
+            version=latest.json()['section_revision']
+            assert version
+            stale={'section_revision':'','responses':{'ssp-p1':{'met':False}}}
+            assert (await c.put(section_url,json=stale)).status_code==409
+            saved=await c.put(section_url,json={'section_revision':version,'responses':{'ssp-p1':{'met':True}}})
+            assert saved.status_code==200,saved.text
+            assert saved.json()['section_revision']!=version
+            assert (await c.put(work+'/assistance?enabled=false')).status_code==409
+            assert (await c.get(work+'/access')).json()['expert']
             assert (await c.put(work+'/draft-work',json={'action':'allow_submit'})).status_code == 200
             await login('reviewer')
             assert (await c.post(desk+'/submit-draft')).status_code == 400
@@ -136,7 +161,9 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 409
             await login('client')
             work = base+'/draft-work'
-            assert (await c.put(work,json={'action':'authorize'})).status_code == 200
+            assert (await c.put(work,json=expert)).status_code == 200
+            assert (await c.put(work,json=expert)).status_code == 409
+            assert (await c.post(base+'/submit')).status_code == 409
             await login('admin')
             assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 200
             await login('auditor')
@@ -147,8 +174,16 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.put(work,json={'action':'awaiting_information','note':'Please confirm the address'})).status_code == 200
             await login('client')
             assert (await c.get(base)).json()['draft_note']=='Please confirm the address'
+            acl=(await c.get(base+'/access')).json()
+            assert (await c.put(base+'/access',json={'action':'auditor','enabled':False,'version':acl['version']})).status_code==409
+            assert (await c.put(work,json={'action':'reply','note':'  '})).status_code==422
+            reply={'action':'reply','note':'Address confirmed'}
+            assert (await c.put(work,json=reply)).status_code==200
+            assert (await c.put(work,json=reply)).status_code==422
+            assert (await c.get(work)).json()['status']=='draft'
             assert (await c.put(work,json={'action':'allow_submit'})).status_code == 200
             await login('auditor')
+            assert (await c.get(base)).json()['draft_reply']=='Address confirmed'
             assert (await c.post(base+'/submit')).status_code == 409
             assert (await c.put(work,json={'action':'in_progress'})).status_code == 200
             competing = await asyncio.gather(*[

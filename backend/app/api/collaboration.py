@@ -38,7 +38,7 @@ async def room(pid, user, *, access_only=False, fields=()):
     projection={"_id":0}
     if access_only or fields:
         projection.update({key:1 for key in fields})
-        projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
+        projection.update(**{"expert_request.at":1},draft_stage=1,id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if role in policy.MEMBER:
@@ -67,6 +67,11 @@ async def modify(p, user, fields, event):
     change = {"$set":{**fields, "updated_at":now_iso()}, "$push":{bucket:event}}
     where={"id":p["id"],"status":p["status"],"updated_at":p.get("updated_at"),
            "reviewer_id":p.get("reviewer_id"),"members":p.get("members")}
+    if drafts.expert_active(p) and "responses" in fields and "criterion" in event:
+        for index, section in enumerate(project_view_template(p)["categories"]):
+            if any(row["id"] == event["criterion"] for row in section["criteria"]):
+                change["$set"][f"section_revisions.s{index}"] = uuid4().hex
+                break
     if event.get("kind") == "Reviewer update":
         where["assisted"] = True
     for key in ("evidence","responses"):
@@ -181,11 +186,14 @@ async def assistance(pid:str, enabled:bool, user=Depends(current_client_write)):
     p,role = await room(pid,user)
     if role != "owner" or p["status"] in LOCKED:
         raise HTTPException(403,"Cannot change assistance.")
+    if drafts.expert_active(p):
+        raise HTTPException(409,"Editing is included during expert preparation.")
     await modify(p,user,{"assisted":enabled, "draft_submit":bool(enabled and p.get("draft_submit"))},history(user,"Reviewer assistance",enabled=enabled))
     return {"assisted":enabled}
 
 
 class Contribution(BaseModel):
+    version:str | None = None
     key:str
     response:dict
 
@@ -265,6 +273,8 @@ async def contribute(pid:str,data:Contribution,user=Depends(write)):
     p,role=await room(pid,user)
     if role=="reviewer" or p["status"] not in ("draft","changes_requested"):
         raise HTTPException(403,"Editing unavailable.")
+    if drafts.expert_active(p) and data.version != p.get("updated_at"):
+        raise HTTPException(409,"Project changed. Reopen the assessment before saving.")
     policy.criterion(p,user,role,"edit",data.key,data.response)
     if role=="admin":
         raise HTTPException(403,"Editing unavailable.")
@@ -301,7 +311,7 @@ async def details(pid:str,user=Depends(read),view:Literal["summary","checklist",
     if view in ("activity","full") and role not in policy.MEMBER:
         events=[h for h in p.get("room_history",[]) if "criterion" not in h and
                 (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
-    return {"decisions":subset("decisions","assessment"),"version":p.get("updated_at",""),
+    return {"expert_stage":p.get("draft_stage") if drafts.expert_active(p) else None,"decisions":subset("decisions","assessment"),"version":p.get("updated_at",""),
         "city":(p.get("location") or {}).get("city","") if "info" in rights else "",
         "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),
         "name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
@@ -842,7 +852,7 @@ async def project_access(pid:str,user=Depends(current_client)):
     team_admin(p,user,role)
     directory=await db.team_members.find({"owner":p["client_id"],"status":"active"},
         {"_id":0,"uid":1,"name":1,"designation":1,"email":1,"level":1}).sort("name",1).to_list(1000)
-    return {"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
+    return {"expert":drafts.expert_active(p),"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
             "version":p.get("updated_at",""),"locked":p["status"] in LOCKED,"assisted":p.get("assisted",False),
             "presets":{k:sorted(v) for k,v in policy.PRESETS.items()},
             "sections":[{"name":c["name"],"slug":c["slug"]} for c in project_view_template(p).get("categories",[])]}
@@ -941,3 +951,11 @@ async def complete_section(pid:str, section_id:str, user=Depends(write)):
                          "current_category_index":min(index+1,len(categories)-1)},
                  history(user,"Draft section completed",section=section_id))
     return {"completed":section_id}
+
+
+@router.get("/{pid}/draft-work")
+async def draft_version(pid:str, user=Depends(read)):
+    p, role = await room(pid,user,access_only=True)
+    if role not in {"reviewer","owner","admin"}:
+        raise HTTPException(403,"Use the shared workspace.")
+    return {"version":p.get("updated_at"), "status":p["status"]}

@@ -103,7 +103,7 @@ function AuditAccess({audit}) {
         {(e.sections || e.before) && <details><summary>Section permissions</summary>{describe(e.sections || e.before)}{typeof e.chat === 'boolean' && (e.chat ? ' · Chat on' : ' · Chat off')}</details>}
       </article>)}</section> :
     <fieldset disabled={busy}>
-      {model.auditor && <label className="eat-auditor"><Checkbox checked={model.enabled}
+      {audit.expert_request && audit.status==="draft" ? <p>Expert editing is included until submission. Manage team access below.</p> : model.auditor && <label className="eat-auditor"><Checkbox checked={model.enabled}
         onChange={e => apply({action:'auditor',enabled:e.target.checked})}/> Allow {audit.assignee?.name || 'assigned auditor'} to edit building data, bills and supporting documents during review</label>}
       <div ref={formRef} className="eat-row"><strong>Assign team members</strong><Link to="/portal/team">My Team ↗</Link></div>
       <SearchField aria-label="Search audit team" placeholder="Name, email or designation" value={query} onChange={e => setQuery(e.target.value)}/>

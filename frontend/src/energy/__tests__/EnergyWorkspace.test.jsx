@@ -85,6 +85,7 @@ test('Create opens one persisted draft even when clicked twice before the respon
   await act(async () => resolveDraft({data: {id: 'audit-a'}}));
   await settle();
   expect(location.search).toBe('?audit=audit-a&edit=1');
+  expect(button('Request Expert Assistance')).toBeDefined();
   expect(container.querySelector('[data-testid="wizard"]').textContent).toContain('Draft audit-a');
   expect(container.querySelector('.ea-portfolio-grid')).toBeNull();
 });

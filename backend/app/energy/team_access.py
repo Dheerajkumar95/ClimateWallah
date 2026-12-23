@@ -92,6 +92,8 @@ def visible_form(a, bills):
 async def shared_detail(a):
     rights = a['shared_access']
     result = {k:a[k] for k in SUMMARY if k in a}
+    if a.get('expert_request') and a['status']=='draft':
+        result['expert_stage']=a.get('draft_stage')
     result['shared_access'] = rights
     result['chat_access'] = a.get('chat_access',False)
     if BILLS in rights:
@@ -136,7 +138,7 @@ async def change(id:str, data:Change, u=Depends(client_write)):
     responding = data.action in ('accept','decline')
     scope = {'audit_members.uid':u['id']} if responding else {'client_id':u['id']}
     a = await db.energy_audits.find_one({'id':id,'status':{'$ne':'deleted'},**scope},
-        {'_id':0,'name':1,'audit_members':1,'access_version':1,'auditor_id':1,'client_id':1,'is_demo':1,'demo_batch_id':1})
+        {'_id':0,'name':1,'status':1,'expert_request.at':1,'audit_members':1,'access_version':1,'auditor_id':1,'client_id':1,'is_demo':1,'demo_batch_id':1})
     if not a:
         fail('Audit not found',404)
     if data.version != a.get('access_version',0):
@@ -155,6 +157,8 @@ async def change(id:str, data:Change, u=Depends(client_write)):
         else:
             del members[u['id']]
     elif data.action == 'auditor':
+        if a.get('expert_request') and a['status']=='draft':
+            fail('Editing is included during expert preparation.',409)
         if not a.get('auditor_id'):
             fail('Assign an auditor first.',409)
         patch['auditor_edit'] = data.enabled

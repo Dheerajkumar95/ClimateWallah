@@ -209,6 +209,7 @@ class CreateProjectInput(BaseModel):
 
 
 class ResponsesInput(BaseModel):
+    section_revision: str | None = None
     responses: dict = Field(default_factory=dict)
     completed_categories: list | None = None
     current_category_index: int | None = None
@@ -581,7 +582,7 @@ from app.services import draft_assignment as drafts
 
 SUMMARY_FIELDS = {"_id":0, **{key:1 for key in (
     "id","name","project_type","certification_type","occupancy_type","status","location.city",
-    "draft_authorized","draft_stage","reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
+    "expert_request.at","draft_authorized","draft_stage","reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
     "submitted_at","review_payment","template_snapshot.under_configuration","template_snapshot.thresholds",
     "template_snapshot.total_max","template_snapshot.categories.id","template_snapshot.categories.max_points",
     "template_snapshot.categories.criteria.id","template_snapshot.categories.criteria.mandatory",
@@ -601,7 +602,7 @@ async def _project_rows(docs, include_reviewers=False):
     rows=[]
     for project in docs:
         row=_project_summary(project)
-        row.update(draft_authorized=project.get("draft_authorized"),draft_stage=project.get("draft_stage"))
+        row.update(expert_requested=bool(project.get("expert_request")),draft_authorized=project.get("draft_authorized"),draft_stage=project.get("draft_stage"))
         row["client"]=people.get(project.get("client_id"),{})
         if include_reviewers and project.get("reviewer_id"):
             person=people.get(project["reviewer_id"],{})
@@ -805,7 +806,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     tpl = project_view_template(p)
     score = score_project(p)
     return {
-        "project": {**{k:p.get(k) for k in ("reviewer_id","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
+        "project": {**{k:p.get(k) for k in ("reviewer_id","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
                     "id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
                     "certification_type": p.get("certification_type", "IGBC"),
@@ -850,6 +851,7 @@ async def get_assessment_section(project_id: str, slug: str, user: dict = Depend
                          "decision": prior, "final": (p.get("final_responses") or {}).get(key),
                          "history": [event for event in p.get("score_history", []) if event["criterion"] == key]})
     return {
+        "section_revision":(p.get("section_revisions") or {}).get(f"s{idx}","") if drafts.expert_active(p) else None,
         "section": {"id": c["id"], "slug": c["slug"], "name": c["name"], "order": c["order"], "max_points": c["max_points"], "criteria": criteria},
         "prev_slug": cats[idx - 1]["slug"] if idx > 0 else None,
         "next_slug": cats[idx + 1]["slug"] if idx < len(cats) - 1 else None,
@@ -877,6 +879,11 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
     if idx > p.get("current_category_index", 0):
         raise HTTPException(status_code=403, detail="This section is locked.")
     c = cats[idx]
+    revision_key = f"s{idx}"
+    collaborative = drafts.expert_active(p)
+    previous = (p.get("section_revisions") or {}).get(revision_key)
+    if collaborative and data.section_revision != (previous or ""):
+        raise HTTPException(409,"Someone changed this section. Copy your edits and reload before saving.")
     # merge responses for this section's criteria only
     incoming = data.responses or {}
     criteria = {cr["id"]: cr for cr in c["criteria"]}
@@ -899,20 +906,25 @@ async def save_assessment_section(project_id: str, slug: str, data: ResponsesInp
         new_current = max(p.get("current_category_index", 0), min(len(cats) - 1, idx + 1))
         update["completed_categories"] = completed
         update["current_category_index"] = new_current
+    revision = uuid.uuid4().hex if collaborative else None
+    guard = {"id": project_id,"status":p["status"],"responses":p.get("responses"),
+             "expert_request":p.get("expert_request")}
+    if collaborative:
+        guard["section_revisions."+revision_key] = previous
+        update["section_revisions."+revision_key] = revision
     write = {"$set": update}
     if p["status"] in ("draft", "changes_requested"):
         changes = _score_changes(p.get("responses"), merged, user, "Revision" if p["status"] == "changes_requested" else "Draft")
         if changes:
             write["$push"] = {"score_history": {"$each": changes}}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": p["status"], "responses": p.get("responses")},
-        write,
+        guard, write,
     )
     if not result.matched_count:
         raise HTTPException(409, "The assessment changed. Refresh before editing again.")
     next_slug = cats[idx + 1]["slug"] if (proceed and idx < len(cats) - 1) else None
     merged_p = {**p, **update}
-    return {"saved": True, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
+    return {"saved": True, "section_revision":revision, "score": score_project(merged_p), "next_slug": next_slug, "sections": _section_states(merged_p, tpl)}
 
 
 async def _save_upload(project_id: str, up: UploadFile, content: bytes, demo_scope: dict | None = None) -> dict:
@@ -1119,6 +1131,7 @@ async def submit_prepared(project_id:str, user:dict=Depends(current_reviewer_wri
 
 async def _submit_checked(p,user):
     project_id = p["id"]
+    drafts.check_handoff(p,"reviewer_id")
     if p.get("under_configuration"):
         raise HTTPException(409, "Checklist under configuration.")
     if p.get("status") not in ("draft", "changes_requested"):
@@ -1302,7 +1315,9 @@ async def admin_portal_dashboard(user: dict = Depends(current_admin_portal)):
         "clients": clients,
         "reviewers": reviewers,
         "projects": await cnt({}),
-        "unassigned": await cnt({"status": {"$in": ["submitted", "changes_requested"]}, "reviewer_id": None}),
+        "unassigned": await cnt({"reviewer_id":None, "$or":[
+            {"status":{"$in":["submitted","changes_requested"]}},
+            {"status":"draft","draft_authorized":True}]}),
         "submitted": await cnt({"status": "submitted"}),
         "assigned": await cnt({"status": "assigned"}),
         "under_review": await cnt({"status": "under_review"}),
@@ -1664,7 +1679,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     }
     result = await db.certification_projects.update_one(
         {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id"),
-         "draft_authorized":project.get("draft_authorized")},
+         "draft_authorized":project.get("draft_authorized"),"expert_request":project.get("expert_request")},
         {"$set": {**extra,"reviewer_id": data.reviewer_id, "status": target,
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},

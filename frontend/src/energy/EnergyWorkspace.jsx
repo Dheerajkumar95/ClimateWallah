@@ -195,7 +195,9 @@ export default function EnergyWorkspace({role}) {
   const activeTab = (rights ? tabs.some(([id]) => id === view.tab) : tabIds.includes(view.tab)) ? view.tab : 'workbook';
   const pending = audits.filter(row => row.pending);
   const periods = [...new Set(audits.flatMap(item => item.expected?.length ? item.expected : [item.start]).filter(Boolean).map(month => month.slice(0, 4)))].sort().reverse();
-  const filtered = audits.filter(item => !item.pending && (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const [onlyExperts, filterExperts] = useState(false);
+  const pendingExpert = item => item.status==="draft" && item.expert_request && !item.auditor_id;
+  const filtered = audits.filter(item => (!onlyExperts || pendingExpert(item)) && !item.pending && (year === 'all' || (item.expected?.length ? item.expected : [item.start]).some(month => month?.startsWith(year))) && `${item.name || ''} ${item.city || ''} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()));
   function onDeleted(id) {
     setDeleting(null);
     setAudits(rows => rows.filter(row => row.id !== id));
@@ -216,6 +218,8 @@ export default function EnergyWorkspace({role}) {
         {!!writable?.sections.length && <button type="button" disabled={busy} className={audit.status === 'draft' ? 'cw-primary' : ''} onClick={() => edit('')}><Pencil size={16}/>{audit.status === 'draft' ? 'Continue audit details' : 'Edit building details'}</button>}
       </div>}
     </header>
+    {view.edit && owner && audit.status==="draft" && !audit.auditor_id && !audit.expert_request &&
+      <DraftWork key={"request-"+audit.id} project={audit} role={role} energy requestOnly/>}
     {error && <p role="alert" className="cw-error">{error}</p>}{notice && <p role="status" className="cw-notice">{notice}</p>}
     {busy && <p className="ea-working" role="status">Working… Your changes are being processed.</p>}
     {loading ? <div className="cw-card ea-loading" role="status">Loading {view.audit ? 'audit' : 'portfolio'}…</div>
@@ -228,11 +232,12 @@ export default function EnergyWorkspace({role}) {
           <div className="ea-portfolio-toolbar"><div><h2>Audit portfolio</h2><p>{audits.length - pending.length} {audits.length - pending.length === 1 ? 'audit' : 'audits'} across your selected buildings</p></div>
             <div className="ea-portfolio-filters"><label>Reporting year<select value={year} onChange={event => setYear(event.target.value)}><option value="all">All years</option>{periods.map(value => <option key={value}>{value}</option>)}</select></label><label>Find an audit<SearchField aria-label="Find an audit" placeholder="Building, city or audit ID" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
           </div>
+          {role==="admin" && <button type="button" className="mb-3 rounded-full border bg-white px-3 py-2 text-sm aria-pressed:bg-emerald-100" aria-pressed={onlyExperts} onClick={()=>{filterExperts(!onlyExperts);setYear("all");setSearch("");}}>Expert requests · {audits.filter(pendingExpert).length}</button>}
           {filtered.length ? <div className="ea-portfolio-grid">{filtered.map(item => <article key={item.id} className="ea-audit-tile">
             <button type="button" className="ea-portfolio-card" onClick={() => navigate({audit: item.id})}>
             <span className="ea-portfolio-card-top"><span className="ea-building-icon"><Building2 size={23}/></span><span className={`ea-status ${['reviewed', 'completed'].includes(item.status) ? 'is-complete' : item.status === 'draft' ? '' : 'is-pending'}`}>{item.shared ? 'Shared · ' + pretty(item.level) : pretty(item.status || 'draft')}</span></span>
             <strong>{item.name || 'Untitled audit'}</strong><span className="ea-card-city">{item.city || 'Add building details'}</span><span className="ea-card-period"><CalendarDays size={15}/>{item.start ? `${monthLabel(item.start)} – ${monthLabel(item.expected?.at(-1))}` : 'Audit period not selected'}</span>
-            <span className="ea-card-footer">{item.status === 'draft' ? 'Open saved draft' : 'View audit details'}<ChevronRight size={16}/></span>
+            <span className="ea-card-footer">{item.status==="draft" && item.expert_request ? "Expert · "+item.draft_stage : item.status === 'draft' ? 'Open saved draft'  : 'View audit details'}<ChevronRight size={16}/></span>
           </button>
             {role === 'client' && !item.shared && item.status === 'draft' && <div className="ea-draft-actions">
               <button type="button" onClick={() => navigate({audit:item.id, edit:true})}><Pencil size={15}/> Edit draft</button>
@@ -251,6 +256,7 @@ export default function EnergyWorkspace({role}) {
             : <>
               {(!rights || audit.chat_access) && <Room key={audit.id} pid={audit.id} energy/>}
               <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span>{(!rights || rights[billsSection]) && <span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span>}</div>{rights ? <p>Shared audit</p> : <p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p>}</div>
+              {rights && audit.expert_stage && <p>Expert assistance · {audit.expert_stage}</p>}
               {!rights && <DraftWork key={'draft'+audit.id} project={audit} role={role} energy reload={refresh}/>}
               {role === 'admin' && (audit.status==='draft' ? audit.draft_authorized && !audit.auditor_id : ['assigned','submitted','under_review','changes_requested'].includes(audit.status)) &&
                 <AuditorPicker key={audit.id} audit={audit} auditors={auditors} run={run} busy={busy} base={base}/>}

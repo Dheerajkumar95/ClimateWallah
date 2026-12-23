@@ -42,6 +42,7 @@ export default function ReviewerDashboard() {
             <Link key={p.id} to={`/reviewer/projects/${p.id}`} data-testid={`assignment-${p.id}`}
               className="cw-assignment group flex items-center justify-between bg-white border border-border rounded-xl px-5 py-4 hover:border-natural-green/50 transition-colors">
               <div>
+                {p.expert_requested && p.status==="draft" && <small>Expert assistance · {p.draft_stage}</small>}
                 <div className="font-medium text-charcoal">{p.name}</div>
                 <div className="text-xs text-charcoal/50 mt-0.5">{p.project_type} · {p.client?.name || "—"} {p.client?.organization ? `(${p.client.organization})` : ""}</div>
               </div>

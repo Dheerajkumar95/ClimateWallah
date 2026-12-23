@@ -195,7 +195,7 @@ export default function ProjectOverview() {
                     className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors">
                     {doneCount === 0 ? "Start assessment" : "Continue assessment"} <ArrowRight className="h-4 w-4" />
                   </button>
-                  {allComplete && (
+                  {allComplete && !(project.expert_request && !project.reviewer_id) && (
                     <button aria-describedby="cert-readiness" onClick={prepareSubmit} disabled={submitting || !!d.missing_evidence?.length} data-testid="overview-submit-btn"
                       className="inline-flex items-center gap-2 rounded-lg bg-turquoise text-deep-forest-green px-5 py-2.5 text-sm font-semibold hover:brightness-95 transition-all">
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Submit for review

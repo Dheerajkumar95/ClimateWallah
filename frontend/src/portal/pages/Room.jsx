@@ -75,7 +75,7 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}){
     setPending(true);setIssue("");
     try{
       if(correction)await api.post(base+"/correction/"+key,{response:value,reply,version:data.version});
-      else await api.put(base+"/contribute",{key,response:value});
+      else await api.put(base+"/contribute",{key,response:value,version:data.version});
       modified.current=false;mark(false);write("");
       toast.success(correction?"Correction sent to reviewer":"Contribution saved");
       await refresh();onUpdate?.();
@@ -284,6 +284,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
   function enter(t){select(t);show(true);}
   const count=Object.values(overview?.decisions||{}).filter(d=>d.status==="Changes requested").length;
   return <>
+    {expanded && data?.expert_stage && <p>Expert assistance · {data.expert_stage}</p>}
     {expanded&&<h2 className="text-xl font-semibold">{data?.name||"Shared project"}</h2>}
     <div className={energy?"cw-tools ea-room-tools":"cw-tools"}>
       {expanded&&(can(data,"assessment")||can(data,"documents"))&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}
