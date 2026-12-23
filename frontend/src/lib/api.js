@@ -1,3 +1,4 @@
+import {installSession} from "./session";
 import {sessionWrite} from "./errors.mjs";
 export {apiError} from "./errors.mjs";
 import axios from "axios";
@@ -75,7 +76,7 @@ api.interceptors.request.use(async (config) => {
     const url = new URL(config.url, API + "/");
     if (url.origin !== new URL(API).origin) return config;
     let token = getCookie("csrf_token");
-    if (sessionWrite(config.url) && (!token || url.origin !== window.location.origin)) {
+    if ((sessionWrite(config.url) || config.url === "/auth/logout") && (!token || url.origin !== window.location.origin)) {
       token = await csrfForSession();
     }
 
@@ -87,6 +88,8 @@ api.interceptors.request.use(async (config) => {
 
   return config;
 });
+
+installSession(api, API, () => new URL(API).origin === window.location.origin ? getCookie("csrf_token") : null);
 
 // Public API
 export const publicApi = axios.create({

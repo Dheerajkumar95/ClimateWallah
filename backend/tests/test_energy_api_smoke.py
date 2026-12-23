@@ -27,6 +27,9 @@ def test_energy_workflow():
                 return r.json()
             assert (await login('admin'))['role']=='admin'
             assert (await c.get('/api/auth/me')).json()['role']=='admin'
+            assert (await c.post('/api/auth/refresh?active=true')).status_code==200
+            assert (await c.post('/api/admin/auth/logout')).status_code==200
+            assert (await c.get('/api/admin/auth/me')).status_code==401
             assert (await login('client'))['role']=='client'
             assert (await c.get('/api/admin/auth/me')).status_code==401
             r=await c.post('/api/energy/audits',json={'name':'CI Building','city':'Test City','start':'2025-01','area':1000}); assert r.status_code==200,r.text
