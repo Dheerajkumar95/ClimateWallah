@@ -85,9 +85,5 @@ dialog.cw-project-panel.cw-center{margin:auto;width:min(760px,calc(100vw - 24px)
 .cw-editor summary:after{content:"＋";margin-left:auto}
 .cw-editor[open]>summary:after{content:"−"}
 .cw-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]{appearance:none;flex:none;width:19px;height:19px;border-radius:50%;border:1.5px solid #97b0a5;background:white;vertical-align:middle;cursor:pointer}
-:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:checked{background:#156047;border-color:#156047}
-:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:checked:after{content:"";display:block;width:6px;height:10px;transform:rotate(45deg);margin:2px auto;border:solid white;border-width:0 2px 2px 0}
-:is(.cw-access,.cw-project-panel,.cw-requirement,.cw-team) input[type=checkbox]:disabled{opacity:.55;cursor:default}
 @media(max-width:560px){.cw-channels{grid-template-columns:repeat(2,minmax(0,1fr))}.cw-checks{grid-template-columns:1fr}.cw-project-panel .cr-feed article{max-width:96%}.cw-project-panel .cr-feed{height:31dvh}}
 @media(prefers-reduced-motion:no-preference){.cw-center[open].cw-project-panel{animation:cw-rise .24s ease-out}@keyframes cw-rise{from{opacity:0;transform:translateY(15px) scale(.99)}}}

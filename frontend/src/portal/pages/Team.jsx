@@ -1,28 +1,16 @@
-import React,{useState,useEffect,useRef} from "react";
+import {Panel, SearchField, EmptyState, ConfirmAction} from "@/theme/Controls";
+import React,{useState,useEffect} from "react";
 import {Link} from "react-router-dom";
-import {Users,UserPlus,X,History} from "lucide-react";
+import {Users,UserPlus,History} from "lucide-react";
 import {api,apiError} from "@/lib/api";
-import {toast,Toaster} from "sonner";
+import {toast} from "sonner";
 import "./team.css";
 
 const failure=e=>toast.error(apiError(e)||"Could not save. Please retry.");
 const date=s=>new Date(s).toLocaleString();
 const blank={name:"",designation:"",email:"",level:"viewer"};
 
-export function Panel({title,close,children,side=false}){
-  const ref=useRef(null);
-  useEffect(()=>{const n=ref.current;n.showModal();return ()=>n.close();},[]);
-  return <dialog ref={ref} aria-label={title} className={"cw-project-panel"+(side?"":" cw-center")} onCancel={close}
-    onClick={e=>{
-      if(e.target!==e.currentTarget)return;
-      const r=e.currentTarget.getBoundingClientRect();
-      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
-    }}>
-    <Toaster position="top-center" richColors closeButton duration={5200}/>
-    <header><h2>{title}</h2><button type="button" className="cw-close" aria-label="Close" onClick={close}><X size={19}/></button></header>
-    <div className="cw-body">{children}</div>
-  </dialog>;
-}
+export {Panel};
 
 function Grants({member,projects,run,busy}){
   return <div className="cw-stack"><h3>Project access</h3>
@@ -73,8 +61,8 @@ export function Directory({pid,refresh}){
     </div>)}
     <div className="cw-person"><div><h2>{pid?"Assign team members":"My Team"}</h2><small>{pid?"Each person accepts their project invitation.":"Manage your organisation and individual project access."}</small></div>
       {pid?<Link to="/portal/team">Manage team ↗</Link>:<button className="cw-primary" onClick={()=>{edit(true);pick("new");}}><UserPlus size={16}/> Invite member</button>}</div>
-    <input type="search" aria-label="Search team" placeholder="Search by name, email, role or status" value={filter} onChange={e=>search(e.target.value)}/>
-    {!list.length&&<p className="py-5">No matching members.</p>}
+    <SearchField aria-label="Search team" placeholder="Search by name, email, role or status" value={filter} onChange={e=>search(e.target.value)}/>
+    {!list.length&&<EmptyState>No matching members.</EmptyState>}
     {list.map(m=>{
       const assigned=projects.filter(p=>p.members?.some(i=>i.id===m.uid));
       return <div className="cw-person" key={m.id}>
@@ -101,7 +89,7 @@ export function Directory({pid,refresh}){
         {!pid&&<>
           <div className="cr-line"><button onClick={()=>edit(true)}>Edit details</button>
           {["active","blocked"].includes(member.status)?<button disabled={busy} onClick={()=>act(member,member.status==="active"?"block":"unblock")}>{member.status==="active"?"Block":"Unblock"}</button>:<button disabled={busy} onClick={()=>act(member,"resend")}>Resend invitation</button>}
-          <button disabled={busy} onClick={()=>window.confirm("Remove "+member.name+" and revoke all project access?")&&act(member,"remove")}>{member.status==="pending"?"Cancel invitation":"Remove"}</button></div>
+          <ConfirmAction disabled={busy} message={member.status==="pending"?"Cancel the invitation for "+member.name+"?":"Remove "+member.name+" and revoke all project access?"} onConfirm={()=>act(member,"remove")}>{member.status==="pending"?"Cancel invitation":"Remove"}</ConfirmAction></div>
           <details><summary aria-label="Member history"><History size={17}/></summary>{[...member.history].reverse().map((h,i)=><p key={i}>{h.actor} · {h.kind} · {date(h.at)}</p>)}</details>
         </>}
       </>}

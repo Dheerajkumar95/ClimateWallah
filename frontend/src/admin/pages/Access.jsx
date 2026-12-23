@@ -1,3 +1,4 @@
+import {Checkbox} from "@/theme/Controls";
 import React,{useEffect,useState} from "react";
 import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
@@ -33,7 +34,7 @@ export default function Access(){
         <h2>{form.id?form.name:"New administrator"}</h2>
         {(form.id?["name","email"]:["name","email","password"]).map(k=><label key={k} className="capitalize">{k}
           <input className="mt-1 block w-full rounded-lg border p-2" type={k==="name"?"text":k} required autoComplete={k==="password"?"new-password":"off"} minLength={k==="password"?12:2} disabled={!!form.id} value={form[k]} onChange={e=>set({...form,[k]:e.target.value})}/></label>)}
-        <label><input type="checkbox" checked={form.active} onChange={e=>set({...form,active:e.target.checked})}/> Account active</label>
+        <label><Checkbox role="switch" checked={form.active} onChange={e=>set({...form,active:e.target.checked})}/> Account active</label>
         <section className="studio-matrix">
           <div><b>Module</b><b>View</b><b>Manage</b></div>
           {list.modules.map(k=>{
@@ -45,8 +46,8 @@ export default function Access(){
               set({...form,permissions});
             }
             return <div key={k}><span>{k.replace(/_/g," ")}</span>
-              <input type="checkbox" aria-label={"View "+k} checked={!!current} onChange={e=>grant(e.target.checked?"view":null)}/>
-              <input type="checkbox" aria-label={"Manage "+k} checked={current==="manage"} onChange={e=>grant(e.target.checked?"manage":"view")}/>
+              <Checkbox aria-label={"View "+k} checked={!!current} onChange={e=>grant(e.target.checked?"view":null)}/>
+              <Checkbox aria-label={"Manage "+k} checked={current==="manage"} onChange={e=>grant(e.target.checked?"manage":"view")}/>
             </div>;
           })}
         </section>
@@ -54,7 +55,7 @@ export default function Access(){
         {Object.values(list.actions||{}).some(m=>form.permissions[m]==="manage")&&<h3>Allowed actions</h3>}
         {Object.entries(list.actions||{}).filter(([,module])=>form.permissions[module]==="manage").map(([action])=>
           <label key={action} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!(form.blocked_actions||[]).includes(action)} onChange={e=>{
+            <Checkbox checked={!(form.blocked_actions||[]).includes(action)} onChange={e=>{
               const blocked=new Set(form.blocked_actions||[]);
               if(e.target.checked)blocked.delete(action);else blocked.add(action);
               set({...form,blocked_actions:[...blocked]});
