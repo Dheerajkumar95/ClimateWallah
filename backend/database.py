@@ -67,6 +67,7 @@ async def create_indexes():
         "razorpay_order_id": {"$type": "string"}
     }
 )
+    await db.payment_orders.create_index([("project_id", 1), ("status", 1)])
     await db.payment_orders.create_index("transaction_id", unique=True, sparse=True)
     await db.payment_orders.create_index("request_key", unique=True, sparse=True)
     await db.payment_orders.create_index([("owner_id", 1), ("created_at", -1)])

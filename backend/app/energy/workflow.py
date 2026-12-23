@@ -305,7 +305,7 @@ async def save_section(id: str, section_id: str, p: SectionEdit, u=Depends(clien
             fields['area']=metadata.get('area')
     fields.update(metadata)
     fields.update(form=form, updated_at=stamp, report_inputs_changed=True)
-    query = {'id': id, 'client_id': u['id']}
+    query = {'id': id, 'client_id': u['id'], 'status': {'$ne': 'deleted'}}
     if semantic_change:
         # A professional review may complete after we read the draft. Never
         # publish new evidence while retaining that newly completed status.
@@ -355,7 +355,7 @@ async def generate_analysis(id: str, p: Generation, u=Depends(write)):
     await assert_ready(audit, bills)
     token, stamp = uid(), now()
     cutoff = (datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat()
-    claimed = await db.energy_audits.update_one({'id': id, '$or': [
+    claimed = await db.energy_audits.update_one({'id': id, 'status': {'$ne': 'deleted'}, '$or': [
         {'analysis_generation.state': {'$ne': 'generating'}},
         {'analysis_generation.started_at': {'$lt': cutoff}}]},
         {'$set': {'analysis_generation': {'state': 'generating', 'token': token, 'started_at': stamp}}})

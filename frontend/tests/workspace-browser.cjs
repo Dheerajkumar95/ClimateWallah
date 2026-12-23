@@ -36,17 +36,23 @@ async function run(){
           ...(i===0?{voltage_min:230,voltage_max:415,voltage_records:2}:{})
         }))
       });
+      let drafts=[{...audit,can_delete:true}];
       let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url()),p=url.pathname;
         if(!['localhost','127.0.0.1'].includes(url.hostname))return r.abort();
         if(p.startsWith('/api/')){
+          if(p==='/api/energy/audits/a' && r.request().method()==='DELETE'){
+            assert.equal(r.request().postDataJSON().confirmation,'DELETE');
+            drafts=[];
+            return r.fulfill({json:{status:'deleted'}});
+          }
           const data={
             '/api/workspace/dashboard':overview,
             '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
             '/api/admin/portal/certification-projects/assignment/options':[],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
-            '/api/energy/audits':[],
+            '/api/energy/audits':role==='client'?drafts:[],
             '/api/energy/audits/a':{...audit,name:longProject.name,status:'reviewed',start:'2026-01',
               assignee:{name:longProject.name},report:{status:'ready',summary:{confirmed_bills:12,total_kwh:456789,total_payable:9876543}}},
             '/api/client/projects/p/assessment/water':{section,sections:[section],summary:longProject,score:{...score,band:'Uncertified'},editable:false},
@@ -152,6 +158,21 @@ async function run(){
         const frame=page.locator('dialog[open] .cw-body > .cw-room[data-pane]');
         assert.ok(await frame.evaluate(el=>getComputedStyle(el).borderLeftWidth==='0px' && getComputedStyle(el).boxShadow==='none'));
       }
+      await open('/portal/energy');
+      await checkSearch('Find an audit');
+      const removeDraft=page.getByRole('button',{name:'Delete draft East tower'});
+      await removeDraft.click();
+      const popup=page.getByRole('dialog',{name:'Delete audit draft?'});
+      const confirmDelete=popup.getByRole('button',{name:'Delete draft'});
+      await popup.getByLabel('Type DELETE to confirm').fill('delete');
+      assert.ok(await confirmDelete.isDisabled());
+      await check('confirm removal');
+      await popup.getByText('Cancel',{exact:true}).click();
+      await removeDraft.click();
+      await popup.getByLabel('Type DELETE to confirm').fill('DELETE');
+      await confirmDelete.click();
+      await page.getByText('Your audits will appear here').waitFor();
+      assert.equal(drafts.length,0);
       await open('/portal/projects');
       await checkSearch('Find project');
       await page.getByLabel('Find project').fill('Green');
