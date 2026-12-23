@@ -66,6 +66,8 @@ async def change(key: str, data: Grants, user=Depends(current_admin_portal_write
         {"$set":data.model_dump(), "$push":{"grant_history":{"at":now_iso(),"by":user["id"],**data.model_dump()}}})
     if not result.matched_count:
         raise HTTPException(404, "Delegated account not found.")
+    if not data.active:
+        await db.auth_sessions.delete_many({"uid":key, "role":"admin"})
     return {"saved": True}
 
 

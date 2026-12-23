@@ -17,7 +17,8 @@ async function run(){
   const failures=[];
   try{
     for(const [width,height] of [[360,800],[390,844],[768,1024],[1366,768],[1536,960],[1920,1080],[2560,1440]]){
-      const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
+      const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce'});
+      const page=await context.newPage();
       page.setDefaultTimeout(7000);
       const errors=[];
       page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
@@ -247,8 +248,57 @@ async function run(){
       const [first,second]=await Promise.all([actions.first().boundingBox(),actions.nth(1).boundingBox()]);
       assert.ok(first.x+first.width<=second.x+1 || first.y+first.height<=second.y+1,'report actions overlap');
       await check('audit report');
+      if (width===1366) {
+        role='client';
+        let state='interrupted', renewals=0;
+        const principal={id:'demo',email:'client@example.com',role,name:'Ananya',active:true};
+        await page.route('**/api/auth/**',async route=>{
+          const req=route.request();
+          const path=new URL(req.url()).pathname;
+          const ok=json=>route.fulfill({json});
+          const reject=status=>route.fulfill({status,json:{detail:'Session unavailable'}});
+          if(path==='/api/auth/me'){
+            if(state==='interrupted') return reject(503);
+            return state==='ok' ? ok(principal) : reject(401);
+          }
+          if(path.endsWith('csrf')) return ok({csrf_token:'fixture'});
+          if(path==='/api/auth/refresh'){
+            assert.equal(req.headers()['x-csrf-token'],'fixture');
+            renewals++;
+            if(state==='expired') return reject(401);
+            state='ok';
+            return ok({expires_at:Date.now()/1000+604800,access_until:Date.now()/1000+900});
+          }
+          if(path==='/api/auth/login'){state='ok';return ok(principal);}
+          return route.fallback();
+        });
+        await open('/portal/projects');
+        await page.getByText(/Connection interrupted/).first().waitFor();
+        assert.ok(page.url().endsWith('/portal/projects'));
+        state='renew';
+        await page.getByRole('button',{name:'Retry',exact:true}).first().click();
+        await page.getByLabel('Find project').waitFor();
+        assert.equal(renewals,1);
+        await page.getByLabel('Find project').fill('Green');
+        state='expired';
+        await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+        const locked=page.getByRole('dialog',{name:'Session expired'});
+        await locked.waitFor();
+        await locked.getByLabel('Password').fill('fixture-only');
+        await locked.getByRole('button',{name:'Sign in and continue'}).click();
+        await locked.waitFor({state:'hidden'});
+        assert.equal(await page.getByLabel('Find project').inputValue(),'Green');
+        // Use a second same-origin tab to notify this tab of a manual logout.
+        const sibling=await context.newPage();
+        await sibling.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<p>Other tab</p>'}));
+        await sibling.goto('http://localhost:3000/session-peer');
+        await sibling.evaluate(()=>localStorage.setItem('cw:session:v1',JSON.stringify({type:'logout',at:Date.now()})));
+        await page.waitForURL('**/portal/login');
+        await sibling.close();
+        await check('session recovery and cross-tab logout');
+      }
       console.log('Workspace checked',width,height);
-      await page.close();
+      await context.close();
     }
     assert.deepEqual(failures,[]);
   }finally{await browser.close();}

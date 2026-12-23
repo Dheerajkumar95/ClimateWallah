@@ -81,4 +81,37 @@ def test_private_workspace_flow():
             assert (await client.get("/api/workspace/notifications")).json()["unread_count"] == 0
             assert (await client.delete("/api/workspace/profile/avatar")).json()["avatar_url"] is None
 
+
+            from datetime import datetime, timezone, timedelta
+            for role in ("client", "reviewer", "auditor"):
+                await login(role)
+                sid = client.cookies["cw_refresh"].split(".")[0]
+                assert (await client.post("/api/auth/refresh", headers={"X-CSRF-Token":"wrong"})).status_code == 403
+                old = datetime.now(timezone.utc)-timedelta(days=6)
+                await db.auth_sessions.update_one({"_id":sid},{"$set":{"expires":old+timedelta(days=7)}})
+                client.cookies.delete("access_token")
+                assert (await client.get("/api/auth/me")).status_code == 401
+                passive = await client.post("/api/auth/refresh")
+                assert passive.status_code == 200
+                assert passive.json()["expires_at"] == int((old+timedelta(days=7)).timestamp())
+                before = client.cookies["cw_refresh"]
+                active = await client.post("/api/auth/refresh?active=true")
+                assert active.status_code == 200 and before != client.cookies["cw_refresh"]
+                assert 604790 <= active.json()["expires_at"] - int(datetime.now(timezone.utc).timestamp()) <= 604800
+                me = await client.get("/api/auth/me")
+                assert me.json()["role"] == role and "password_hash" not in me.json()
+                saved = client.cookies["access_token"]
+                assert (await client.post("/api/auth/logout")).status_code == 200
+                assert "cw_refresh" not in client.cookies
+                assert (await client.get("/api/auth/me",headers={"Authorization":"Bearer "+saved})).status_code == 401
+            await login("client")
+            sid = client.cookies["cw_refresh"].split(".")[0]
+            await db.auth_sessions.update_one({"_id":sid},{"$set":{"expires":datetime.now(timezone.utc)-timedelta(seconds=1)}})
+            assert (await client.post("/api/auth/refresh?active=true")).status_code == 401
+            assert (await client.get("/api/auth/me")).status_code == 401
+            await login("client")
+            await db.users.update_one({"id":user_ids["client"]},{"$set":{"password_hash":hash_password(password+"x")}})
+            assert (await client.post("/api/auth/refresh")).status_code == 401
+            assert (await client.get("/api/auth/me")).status_code == 401
+
     asyncio.run(check())

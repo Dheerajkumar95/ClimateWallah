@@ -146,7 +146,7 @@ async def complete_visit(id:str,vid:str,p:VisitChange,u=Depends(auditor_write)):
 # Professional onboarding: email verification first, credential files private, admin decision explicit.
 from datetime import datetime, timedelta, timezone
 from fastapi import Request, Response
-from auth import hash_password, verify_password, create_access_token, set_auth_cookies, new_csrf_token
+from auth import hash_password, verify_password, start_session
 from portal_auth import require_role
 from email_service import send_otp_email
 from pymongo.errors import DuplicateKeyError
@@ -199,7 +199,7 @@ async def auditor_verify(p:AuditorCode,response:Response):
     try: await db.users.insert_one(a)
     except DuplicateKeyError: fail('Account already exists',409)
     await db.energy_auditor_applications.delete_one({'email':email,'nonce':pending['nonce']})
-    set_auth_cookies(response,create_access_token(a['id'],'auditor'),new_csrf_token())
+    await start_session(response, a, 'auditor')
     return {'id':a['id'],'role':'auditor','public_id':a['public_id'],'name':a['name'],'email':a['email'],'auditor_status':'pending'}
 
 @router.get('/auditor/credentials')
