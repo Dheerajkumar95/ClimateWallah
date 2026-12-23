@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const [unavailable, setUnavailable] = useState(false);
   const revision = useRef(0);
   const current = useRef(null);
+  const invalidate = useCallback(() => { revision.current += 1; },[]);
   const expire = useCallback(()=>{lockSession(); lock(true);},[]);
   const apply = useCallback(value => {
     current.current = value;
@@ -48,8 +49,8 @@ export function AuthProvider({ children }) {
       }
     });
     window.addEventListener('cw:expired',expire);
-    return () => { revision.current++; off(); window.removeEventListener('cw:expired',expire); };
-  }, [check,clear,expire]);
+    return () => { invalidate(); off(); window.removeEventListener('cw:expired',expire); };
+  }, [check,clear,expire,invalidate]);
   useEffect(() => {
     if (!unavailable) return;
     const timer = setInterval(check,15000);
