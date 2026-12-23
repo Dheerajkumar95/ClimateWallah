@@ -13,6 +13,7 @@ from seed import now_iso
 class DraftAction(BaseModel):
     action: Literal["authorize", "cancel", "allow_submit", "deny_submit",
                     "in_progress", "awaiting_information", "request_expert", "reply"]
+    assignment_version: int = Field(default=0,ge=0)
     confirmed: bool = False
     note: str = Field(default="", max_length=500)
 
@@ -97,6 +98,8 @@ async def update_draft(p, user, data, *, energy=False):
         recipient = None
         title = "Draft assignment authorized" if enabled else "Draft authorization cancelled"
     elif owner and assigned and action in ("allow_submit", "deny_submit"):
+        if data.assignment_version != p.get("assignment_version",0):
+            raise HTTPException(409,"Professional changed. Refresh before granting submission access.")
         if action == "allow_submit" and not p.get(edit):
             raise HTTPException(409, "Enable editing in Team & access first.")
         patch = dict(draft_submit=action == "allow_submit")

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, EmailStr
 from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from database import db
-from app.services import draft_assignment as drafts
+from app.services import draft_assignment as drafts, reassignment
 from app.services.plans import paid, reserve, policy
 from portal_auth import require_role, require_role_write
 from auth import hash_password
@@ -44,7 +44,7 @@ async def notify(a,u,title):
 class Create(BaseModel):
     building_id:str|None=None
     name:str=Field(min_length=2,max_length=150); city:str=Field(min_length=2,max_length=100); address:str=Field(default='',max_length=500); start:str; area:float|None=Field(default=None,gt=0)
-class Assignment(BaseModel):
+class Assignment(reassignment.AssignmentIntent):
     auditor_id:str
     instructions:str = Field(default="", max_length=1000)
 class BillEdit(BaseModel):
@@ -61,7 +61,7 @@ async def listing(u=Depends(read)):
     q={} if u['role']=='admin' else {'client_id' if u['role']=='client' else 'auditor_id':u['id']}
     if u['role']=='auditor' and u.get('auditor_status')!='approved': return []
     q['status'] = {'$ne': 'deleted'}
-    rows = await db.energy_audits.find(q, {'_id':0, 'workbook':0, 'form':0, 'analysis_generation':0,'audit_members':0,'access_history':0}).sort('created_at', -1).to_list(200)
+    rows = await db.energy_audits.find(q, {'_id':0, 'workbook':0, 'form':0, 'analysis_generation':0,'audit_members':0,'access_history':0,'assignment_history':0}).sort('created_at', -1).to_list(200)
     if u['role'] == 'client':
         candidates = [row['id'] for row in rows if row.get('status') == 'draft' and not row.get('auditor_id')]
         protected = set(await db.payment_orders.distinct('project_id', payment_filter(candidates))) if candidates else set()
@@ -125,6 +125,8 @@ async def detail(id:str,u=Depends(read),include_messages:bool=True):
         return await shared_detail(a)
     a.pop('audit_members',None)
     a.pop('access_history',None)
+    if u['role']!='admin':
+        a.pop('assignment_history',None)
     collections={"bills":db.energy_bills,"requests":db.energy_requests,"visits":db.energy_visits}
     *rows,rules=await asyncio.gather(
         *(col.find({"audit_id":id},{"_id":0}).sort("created_at",1).to_list(300) for col in collections.values()),
@@ -293,11 +295,11 @@ ACTIVE_AUDITS = ['draft','assigned','under_review','changes_requested']
 @router.post('/audits/{id}/assign')
 async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     a=await access(id,u)
+    replacing = reassignment.validate_intent(a,'auditor_id',p)
     draft = a['status']=='draft'
-    if draft:
+    if draft and not replacing:
         drafts.require_assignment(a,'auditor_id')
-    elif a['status'] not in ('submitted','assigned','under_review','changes_requested'):
-        fail('Audit is locked.',409)
+
     auditor=await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True})
     if not auditor: fail('Approved auditor required')
     require_same_demo_scope(a, auditor)
@@ -310,14 +312,16 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     active = await db.energy_audits.count_documents({'auditor_id':p.auditor_id,'status':{'$in':ACTIVE_AUDITS}})
     if active >= int(auditor.get('max_workload') or 5) or auditor.get('available') is False:
         fail('Auditor is unavailable or at capacity.',409)
+    if replacing:
+        return await reassignment.transfer(a,auditor,p,u,settings,energy=True)
     await reserve(auditor,id,settings)
-    guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','expert_request','updated_at')}
+    guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','expert_request','updated_at','assignment_version')}
     fields = {'auditor_id':p.auditor_id,'auditor_edit':draft,'status':'draft' if draft else 'assigned',
               'draft_stage':'In progress' if draft else '', 'draft_submit':False,
               'assignment':{'instructions':p.instructions.strip()},'assigned_at':now(),'updated_at':now()}
-    assigned = await db.energy_audits.update_one(guard,{'$set':fields,'$inc':{'access_version':1}})
+    assigned = await db.energy_audits.update_one(guard,{'$set':fields,'$inc':{'access_version':1,'assignment_version':1}})
     if not assigned.matched_count: fail('Audit changed. Refresh before assigning.',409)
-    await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
+    await log(id,u,'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
     if draft:
         await drafts.alert(a,p.auditor_id,'New audit draft assigned')
         await drafts.alert(a,a['client_id'],'Auditor assigned to draft')

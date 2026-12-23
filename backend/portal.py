@@ -10,6 +10,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter,BackgroundTasks, HTTPException, Depends, Request, Response, UploadFile, File, Form
+from app.services import reassignment
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.services.access import admin_view
@@ -238,12 +239,12 @@ class ReviewerPasswordInput(BaseModel):
     def strong(cls, value):
         return _strong(value)
 
-class AssignInput(BaseModel):
+class AssignInput(reassignment.AssignmentIntent):
     project_id: str
     reviewer_id: str
     due_date: str | None = None
     priority: str = "normal"
-    instructions: str | None = None
+    instructions: str | None = Field(default=None,max_length=1000)
 
 
 class RecommendationsInput(BaseModel):
@@ -750,6 +751,7 @@ async def get_client_project(project_id: str, user: dict = Depends(current_clien
     p = await _get_owned_project(project_id, user)
     p["score"] = score_project(p)
     # Reviewer's internal per-criterion recommendations are confidential — never expose to the client.
+    p.pop("assignment_history", None)
     p.pop("reviewer_recommendations", None)
     p.pop("authority_award", None)
     p.pop("superseded_awards", None)
@@ -806,7 +808,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     tpl = project_view_template(p)
     score = score_project(p)
     return {
-        "project": {**{k:p.get(k) for k in ("reviewer_id","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
+        "project": {**{k:p.get(k) for k in ("reviewer_id","assignment_version","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
                     "id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
                     "certification_type": p.get("certification_type", "IGBC"),
@@ -1189,6 +1191,7 @@ async def reviewer_project(project_id: str, user: dict = Depends(current_reviewe
     p = await db.certification_projects.find_one({"id": project_id, "reviewer_id": user["id"]}, {"_id": 0})
     if not p:
         raise HTTPException(status_code=404, detail="Assignment not found")
+    p.pop("assignment_history",None)
     p["score"] = score_project(p)
     p.pop("authority_award", None)
     p.pop("superseded_awards", None)
@@ -1422,7 +1425,7 @@ async def admin_portal_client_detail(
 @portal.get("/admin/portal/certification-projects/assignment/options")
 async def reviewer_options(user: dict = Depends(current_admin_portal)):
     rows=await admin_portal_reviewers(user)
-    fields=("id","name","specialisation","project_types","active_assignments","max_workload","available","eligibility_reason")
+    fields=("id","name","is_demo","demo_batch_id","specialisation","project_types","active_assignments","max_workload","available","eligibility_reason")
     return [{key:r.get(key) for key in fields} for r in rows]
 
 
@@ -1452,7 +1455,7 @@ async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
         eligible, reason = await reviewer_is_eligible(r,settings)
         r["eligible"] = eligible
         r["eligibility_reason"] = reason
-        r["available"] = eligible and r["active_assignments"] < r.get("max_workload", 5)
+        r["available"] = r.get("available") is not False and eligible and r["active_assignments"] < r.get("max_workload", 5)
     return rows
 
 @portal.get("/admin/portal/reviewers/{reviewer_id}")
@@ -1486,6 +1489,7 @@ async def admin_portal_reviewer_detail(
     reviewer["active_assignments"] = sum(
         1 for project in project_rows
         if project.get("status") in (
+            "draft",
             "assigned",
             "under_review",
             "changes_requested",
@@ -1570,6 +1574,7 @@ async def admin_delete_reviewer(
         "reviewer_id": reviewer_id,
         "status": {
             "$in": [
+                "draft",
                 "assigned",
                 "under_review",
                 "changes_requested",
@@ -1640,6 +1645,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     project = await db.certification_projects.find_one({"id": data.project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    replacing = reassignment.validate_intent(project,"reviewer_id",data)
     if project.get("reviewer_id")==data.reviewer_id:
         raise HTTPException(409,"This reviewer is already assigned.")
     reviewer = await db.users.find_one({"id": data.reviewer_id, "role": "reviewer"})
@@ -1648,7 +1654,10 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     require_same_demo_scope(project, reviewer)
     if not reviewer.get("active", True):
         raise HTTPException(status_code=409, detail="Reviewer account is inactive.")
-    eligible, reason = await reviewer_is_eligible(reviewer)
+    if reviewer.get("available") is False:
+        raise HTTPException(409,"Reviewer is unavailable.")
+    settings = await billing_settings()
+    eligible, reason = await reviewer_is_eligible(reviewer,settings)
     if not eligible:
         raise HTTPException(status_code=409, detail=reason)
     active_workload = await db.certification_projects.count_documents({
@@ -1657,6 +1666,11 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     })
     if active_workload >= int(reviewer.get("max_workload") or 5):
         raise HTTPException(status_code=409, detail="Reviewer has reached the maximum active workload.")
+    if replacing:
+        result = await reassignment.transfer(project,reviewer,data,user,settings)
+        await record_audit(user,"reviewer_reassigned","certification_project",data.project_id,
+                           "Reviewer changed",{"before":data.previous_id,"after":data.reviewer_id})
+        return result
     draft = project["status"] == "draft"
     target = "draft" if draft else "assigned"
     extra = {}
@@ -1667,11 +1681,10 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         extra = dict(draft_professional=reviewer["name"],assisted=True,draft_stage="In progress",draft_submit=False)
     elif project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
         raise HTTPException(status_code=409, detail="Only submitted/under-review projects can be assigned.")
-    await reserve(reviewer,data.project_id,await billing_settings())
-    is_reassign = bool(project.get("reviewer_id")) and project.get("reviewer_id") != data.reviewer_id
+    await reserve(reviewer,data.project_id,settings)
     hist = {
         "id": str(uuid.uuid4()),
-        "action": "reassigned" if is_reassign else "assigned",
+        "action": "assigned",
         "reviewer_id": data.reviewer_id, "reviewer_name": reviewer["name"],
         "previous_reviewer_id": project.get("reviewer_id"),
         "due_date": data.due_date, "priority": data.priority, "instructions": data.instructions,
@@ -1679,11 +1692,12 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     }
     result = await db.certification_projects.update_one(
         {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id"),
+         "assignment_version":project.get("assignment_version"),
          "draft_authorized":project.get("draft_authorized"),"expert_request":project.get("expert_request")},
         {"$set": {**extra,"reviewer_id": data.reviewer_id, "status": target,
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},
-         "$push": {"assignment_history": hist}},
+         "$inc":{"assignment_version":1}, "$push": {"assignment_history": hist}},
     )
     if not result.matched_count:
         raise HTTPException(409, "Assignment changed or locked. Refresh before assigning.")
@@ -1694,7 +1708,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     })
     await _add_timeline(
     data.project_id,
-    "Reviewer Reassigned" if is_reassign else "Reviewer Assigned",
+    "Reviewer Assigned",
     project.get("status"),
     target,
     user.get("name") or "Admin",
@@ -1746,7 +1760,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
 
     await record_audit(
         user,
-        "reviewer_reassigned" if is_reassign else "reviewer_assigned",
+        "reviewer_assigned",
         "certification_project",
         data.project_id,
         "Reviewer assignment updated",
@@ -1759,11 +1773,11 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
 
     return {
         "assigned": True,
-        "reassigned": is_reassign,
+        "reassigned": False,
     }
 
 @portal.post("/admin/portal/projects/{project_id}/unassign")
-async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_admin_portal_write)):
+async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_admin_portal_write), assignment_version:int=0):
     project = await db.certification_projects.find_one({"id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -1771,12 +1785,14 @@ async def admin_unassign_reviewer(project_id: str, user: dict = Depends(current_
         raise HTTPException(status_code=409, detail="No reviewer assigned.")
     if project.get("status") not in ("submitted", "assigned", "under_review", "changes_requested"):
         raise HTTPException(409, "A completed review cannot be reopened by unassigning its reviewer.")
+    if assignment_version != project.get("assignment_version",0):
+        raise HTTPException(409,"Assignment changed. Refresh before removing.")
     prev = project.get("reviewer_id")
     hist = {"id": str(uuid.uuid4()), "action": "removed", "reviewer_id": prev, "by": user.get("name") or "Admin", "at": now_iso()}
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": project["status"], "reviewer_id": prev},
-        {"$set": {"reviewer_id": None, "assignment": None, "status": "submitted", "updated_at": now_iso()},
-         "$push": {"assignment_history": hist}},
+        {"id": project_id, "status": project["status"], "reviewer_id": prev, "assignment_version":project.get("assignment_version")},
+        {"$set": {"reviewer_id": None, "assignment": None, "assisted":False, "draft_submit":False, "status": "submitted", "updated_at": now_iso()},
+         "$inc":{"assignment_version":1}, "$push": {"assignment_history": hist}},
     )
     if not result.matched_count:
         raise HTTPException(409, "Assignment changed or locked. Refresh before removing.")

@@ -60,8 +60,9 @@ async function run(){
           }
           const data={
             '/api/workspace/dashboard':overview,
-            '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
-            '/api/admin/portal/certification-projects/assignment/options':[],
+            '/api/admin/portal/certification-projects':[{...project,reviewer_id:'old',reviewer:{name:'Original'},claimed_total:3,total_max:100}],
+            '/api/admin/portal/certification-projects/p':{...project,reviewer_id:'old',reviewer:{name:'Original'},assignment_version:1},
+            '/api/admin/portal/certification-projects/assignment/options':[{id:'new',name:'New reviewer',available:true,max_workload:5,active_assignments:1}],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
             '/api/energy/shared':[],
             '/api/energy/audits/a/room':{me:'demo',name:'East tower',role:'owner'},
@@ -349,6 +350,14 @@ async function run(){
       await page.getByLabel('Filter projects').fill('Green');
       await page.getByTestId('cert-project-row-p').waitFor();
       await check('admin assignments');
+      await page.getByTestId('assign-open-p').click();
+      await page.getByTestId('assign-reviewer-new').click();
+      const transfer=page.getByTestId('assign-confirm-btn');
+      assert.ok(await transfer.isDisabled());
+      await page.getByPlaceholder('Explain why this assignment is changing').fill('Schedule conflict');
+      await page.getByText(/End the current professional/).click();
+      assert.ok(await transfer.isEnabled());
+      await check('reassignment confirmation');
       await open('/admin/certification/access');
       await page.getByLabel('Manage certification').check();
       assert.ok(await page.getByLabel('View certification').isChecked());
