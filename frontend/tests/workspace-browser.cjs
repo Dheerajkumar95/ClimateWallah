@@ -52,6 +52,10 @@ async function run(){
             '/api/admin/portal/certification-projects':[{...project,claimed_total:3,total_max:100}],
             '/api/admin/portal/certification-projects/assignment/options':[],
             '/api/access/admins':{accounts:[],modules:['certification','energy','billing'],actions:{finalize:'certification'}},
+            '/api/energy/shared':[],
+            '/api/energy/audits/a/access':{team:[member,{...member,uid:'b',id:'b',name:'Nisha'}],
+              version:1,history:[],members:[],sections:[{id:'site',title:'Project and site'},{id:'11_Energy_Bills',title:'Monthly bills'}],
+              presets:{viewer:{site:'view','11_Energy_Bills':'view'}}},
             '/api/energy/audits':role==='client'?drafts:[],
             '/api/energy/audits/a':{...audit,name:longProject.name,status:'reviewed',start:'2026-01',
               assignee:{name:longProject.name},report:{status:'ready',summary:{confirmed_bills:12,total_kwh:456789,total_payable:9876543}}},
@@ -158,6 +162,16 @@ async function run(){
         const frame=page.locator('dialog[open] .cw-body > .cw-room[data-pane]');
         assert.ok(await frame.evaluate(el=>getComputedStyle(el).borderLeftWidth==='0px' && getComputedStyle(el).boxShadow==='none'));
       }
+      await open('/portal/energy?audit=a&tab=reports');
+      await page.getByRole('button',{name:'Team & access'}).click();
+      const teamPanel=page.getByRole('dialog',{name:'Team & access'});
+      await teamPanel.getByLabel('Select all shown (2)').check();
+      await teamPanel.getByLabel('Edit Monthly bills').check();
+      assert.equal(await teamPanel.getByLabel('Project role').inputValue(),'custom');
+      await teamPanel.getByRole('button',{name:'Apply access (2)'}).waitFor();
+      await check('audit permissions');
+      await teamPanel.getByRole('button',{name:'Permission history'}).click();
+      await teamPanel.getByText('No access changes yet.').waitFor();
       await open('/portal/energy');
       await checkSearch('Find an audit');
       const removeDraft=page.getByRole('button',{name:'Delete draft East tower'});

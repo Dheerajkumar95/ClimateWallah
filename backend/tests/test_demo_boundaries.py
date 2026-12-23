@@ -53,7 +53,8 @@ def test_demo_bill_extraction_never_calls_provider(monkeypatch, demo_source):
     from app.energy import routes
     audit = {"id": "audit", "expected": ["2026-01"], **(TAGS if demo_source == "audit" else {})}
     user = DEMO_USER if demo_source == "account" else {"id": "real", "role": "client"}
-    monkeypatch.setattr(routes, "access", AsyncMock(return_value=audit))
+    from app.energy import team_access
+    monkeypatch.setattr(team_access, "scoped", AsyncMock(return_value=audit))
     monkeypatch.setattr(routes, "db", types.SimpleNamespace(energy_bills=types.SimpleNamespace(find_one=AsyncMock(return_value=None))))
     extractor = AsyncMock()
     monkeypatch.setattr(routes, "extract_pdf", extractor)

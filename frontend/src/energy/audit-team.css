@@ -1,0 +1,18 @@
+.eat-panel,.eat-panel fieldset,.eat-event,.eat-people {display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.eat-panel fieldset {border:0;padding:0;margin:0}
+.eat-panel .eat-row,.eat-panel label,.ea-invitation {display:flex;align-items:center;gap:10px;margin:0;min-width:0}
+.eat-panel .eat-row,.ea-invitation {flex-wrap:wrap}
+.eat-row>:first-child,.eat-panel label span,.ea-invitation>div {flex:1;min-width:130px}
+.eat-panel small,.ea-invitation small {display:block;color:#536b64;line-height:1.5;font-size:13px}
+.eat-panel .eat-people {max-height:220px;overflow:auto;padding:6px}
+.eat-panel .eat-rights {display:grid;grid-template-columns:minmax(0,1fr) 48px 48px;gap:12px 6px;align-items:center;background:#f3f8f6;border-radius:16px;padding:16px;font-size:14px}
+.eat-panel .eat-rights>*:not(:nth-child(3n+1)){justify-self:center}
+.eat-panel input[type=checkbox] {flex:none;border-radius:50%;width:18px;height:18px}
+.eat-panel .eat-auditor {background:#edf7f2;padding:14px;border-radius:14px}
+.eat-panel .eat-row,.eat-event {border-bottom:1px solid #dfe9e4;padding-bottom:12px}
+.eat-panel .eat-remove {color:#a12430}
+.eat-panel summary {cursor:pointer;color:#116349}
+.eat-panel [role=alert] {color:#a12430}
+.eat-panel select {min-width:0;flex:1}
+.ea-invitation {padding:16px;overflow-wrap:anywhere}
+.ea-workspace .ea-hero-actions {display:flex;gap:10px;flex-wrap:wrap;align-items:center}

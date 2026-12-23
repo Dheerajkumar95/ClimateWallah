@@ -1,3 +1,4 @@
+import {canEdit, documentsSection} from './auditRights';
 import React, {useState} from 'react';
 import {FileText, Paperclip, Trash2} from 'lucide-react';
 import {api} from '@/lib/api';
@@ -12,7 +13,7 @@ export default function EnergyDocuments({audit, role, run, busy}) {
   const documents = audit.documents || [];
   return <section className="ea-document-panel"><div className="ea-group-heading"><h3>Supporting documents</h3><p>Attach the drawings, equipment sheets and evidence listed in your checklist.</p></div>
     {error && <p className="cw-error" role="alert">{error}</p>}
-    {role === 'client' && <form className="ea-document-upload" onSubmit={async event => {
+    {canEdit(audit,role,documentsSection) && <form className="ea-document-upload" onSubmit={async event => {
       event.preventDefault(); setError('');
       if (!file || file.size > 10000000 || !/\.(pdf|png|jpe?g)$/i.test(file.name)) {setError('Choose a PDF, PNG or JPEG file of 10 MB or less.'); return;}
       const body = new FormData(); body.append('file', file); body.append('label', label.trim() || file.name);
@@ -24,7 +25,7 @@ export default function EnergyDocuments({audit, role, run, busy}) {
     {!documents.length ? <p>No supporting documents attached yet.</p> : <ul className="ea-document-list">{documents.map(document => <li key={document.id}>
       <FileText size={19}/><div><strong>{document.label || document.filename}</strong><p>{document.filename} · {dateLabel(document.created_at)}</p></div>
       <button type="button" disabled={busy} onClick={() => run(async () => download((await api.get(`${base}/documents/${document.id}/file`, {responseType: 'blob'})).data, document.filename || 'supporting-document.pdf'), false, '')}>Open / download</button>
-      {role === 'client' && <button type="button" className="ea-icon-button" aria-label={`Remove ${document.label || document.filename}`} disabled={busy} onClick={() => {if (window.confirm('Remove this supporting document from the audit?')) run(() => api.delete(`${base}/documents/${document.id}`), true, 'Document removed.');}}><Trash2 size={16}/></button>}
+      {canEdit(audit,role,'remove_documents') && <button type="button" className="ea-icon-button" aria-label={`Remove ${document.label || document.filename}`} disabled={busy} onClick={() => {if (window.confirm('Remove this supporting document from the audit?')) run(() => api.delete(`${base}/documents/${document.id}`), true, 'Document removed.');}}><Trash2 size={16}/></button>}
     </li>)}</ul>}
   </section>;
 }

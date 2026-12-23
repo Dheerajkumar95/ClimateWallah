@@ -1,3 +1,4 @@
+import {canEdit} from './auditRights';
 import React, {useEffect, useState} from 'react';
 import {CheckCircle2, Pencil, Circle} from 'lucide-react';
 import {api} from '@/lib/api';
@@ -21,7 +22,7 @@ export default function AuditBuildingData({audit, schema, role, onEdit, run, bus
   if (!form || !section) return <p role="status">Loading building data…</p>;
   return <div className="ea-building-layout"><nav aria-label="Building data sections" className="ea-building-nav">{schema.sections.map(item => <button key={item.id} className={section.id === item.id ? 'is-current' : ''} aria-pressed={section.id === item.id} onClick={() => setActive(item.id)}>
     {form.sections?.[item.id]?.complete ? <CheckCircle2 size={16}/> : <Circle size={16}/>}<span>{item.title}</span></button>)}</nav>
-    <section className="cw-card ea-building-section"><div className="ea-panel-heading"><div><span className="ea-status">{saved?.complete ? 'Complete' : 'In progress'} · Section {schema.sections.indexOf(section) + 1} of {schema.sections.length}</span><h2>{section.title}</h2><p>{section.description}</p></div>{role === 'client' && <button onClick={() => onEdit(section.id)}><Pencil size={15}/> Edit section</button>}</div>
+    <section className="cw-card ea-building-section"><div className="ea-panel-heading"><div><span className="ea-status">{saved?.complete ? 'Complete' : 'In progress'} · Section {schema.sections.indexOf(section) + 1} of {schema.sections.length}</span><h2>{section.title}</h2><p>{section.description}</p></div>{canEdit(audit,role,section.id) && <button onClick={() => onEdit(section.id)}><Pencil size={15}/> Edit section</button>}</div>
       {saved?.not_applicable ? <div className="ea-inline-info"><span><strong>Not applicable to this building</strong><p>{saved.notes}</p></span></div>
         : <EnergyFormFields key={section.id} section={section} cells={saved?.cells || {}} calculated={form.calculated?.[section.id]} readOnly periods={form.expected || audit.expected} bills={audit.bills}/>}
       {!saved?.not_applicable && saved?.notes && <div className="ea-section-notes"><h3>Section notes</h3><p>{saved.notes}</p></div>}
