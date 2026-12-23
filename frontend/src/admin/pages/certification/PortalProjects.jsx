@@ -39,8 +39,10 @@ export default function PortalProjects() {
     loadReviewers();
   }, []);
 
+  const [onlyExperts,filterExperts]=useState(false);
   if (rows === null) return <Spin />;
-  const visible=rows.filter(p=>(!status||p.status===status)&&[p.name,p.client?.name,p.reviewer?.name].some(s=>String(s||"").toLowerCase().includes(search.trim().toLowerCase())));
+  const pendingExpert=p=>p.status==="draft" && p.expert_requested && !p.reviewer_id;
+  const visible=rows.filter(p=>(!onlyExperts || pendingExpert(p)) && (!status||p.status===status)&&[p.name,p.client?.name,p.reviewer?.name].some(s=>String(s||"").toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div>
@@ -49,6 +51,7 @@ export default function PortalProjects() {
         <strong>{rows.length} projects</strong></header>
       <details className="studio-tools"><summary>Portfolio insights</summary><PortfolioInsights/></details>
       <div className="studio-filter cw-filter-row">
+        <button type="button" className="rounded-full border px-3 py-2 text-sm aria-pressed:bg-emerald-100" aria-pressed={onlyExperts} onClick={()=>{filterExperts(!onlyExperts);filterStatus("");find("");}}>Expert requests · {rows.filter(pendingExpert).length}</button>
         <SearchField aria-label="Filter projects" placeholder="Find project, client or reviewer" value={search} onChange={e=>find(e.target.value)}/>
         <select aria-label="Project status" value={status} onChange={e=>filterStatus(e.target.value)}>
           <option value="">All statuses</option>
@@ -65,7 +68,7 @@ export default function PortalProjects() {
             <td className="px-4 py-3 capitalize text-[#667085]">{(project.status || "").replace(/_/g, " ")}</td>
             <td className="px-4 py-3">
               {project.reviewer && <div className="mb-1 text-[#172033]">{project.reviewer.name}</div>}
-              {project.status==="draft" && <small className="block">{project.draft_stage || "Client authorization required"}</small>}
+              {project.status==="draft" && <small className="block">{project.expert_requested && "Expert · "}{project.draft_stage || "Client authorization required"}</small>}
               {(project.status==="draft" && project.draft_authorized && !project.reviewer_id && !project.under_configuration) || ["submitted", "changes_requested", "assigned", "under_review"].includes(project.status) ? (
                 <button
                   type="button"
@@ -154,6 +157,7 @@ function ProjectDetailModal({ projectId, onClose }) {
             <InfoItem label="Client" value={detail.client?.name} />
             <InfoItem label="Client email" value={detail.client?.email} />
             <InfoItem label="Client phone" value={detail.client?.phone} />
+            {detail.expert_request && <InfoItem label="Expert assistance" value={detail.expert_request.note || "Full draft preparation"}/>}
             <InfoItem label="Reviewer" value={detail.reviewer?.name} />
           </div>
 
@@ -273,6 +277,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
           <div className="p-10 text-center text-[#667085]">Project not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">
+            {detail.expert_request && <p className="rounded-xl bg-emerald-50 p-3 break-words">Expert assistance · {detail.expert_request.note || "Full draft preparation"}</p>}
             {detail.status==="draft" && <p>Client authorized draft editing. Submission requires separate permission.</p>}
             <input type="search" className="w-full rounded-xl border p-3" placeholder="Search by name or specialisation" aria-label="Find reviewer" value={search} onChange={e=>setSearch(e.target.value)}/>
             <div className="max-h-[38vh] space-y-2 overflow-y-auto pr-1">

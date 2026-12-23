@@ -237,7 +237,8 @@ async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
 async def draft_work(id:str, data:drafts.DraftAction, u=Depends(write)):
     audit = await access(id,u)
     patch = await drafts.update_draft(audit,u,data,energy=True)
-    await log(id,u,"Draft " + data.action.replace("_"," "))
+    await log(id,u,{"request_expert":"Expert assistance requested","reply":"Client supplied information"}.get(
+        data.action,"Draft " + data.action.replace("_"," ")))
     return patch
 
 
@@ -245,6 +246,7 @@ async def draft_work(id:str, data:drafts.DraftAction, u=Depends(write)):
 async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
     a=await access(id,u)
     if a['status']!='draft': fail('Audit already submitted',409)
+    drafts.check_handoff(a,'auditor_id')
     if u['role']=='auditor':
         drafts.require_submission(a,u,'auditor_id','auditor_edit')
     if a.get('workflow_version',1)>=2:
@@ -309,7 +311,7 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     if active >= int(auditor.get('max_workload') or 5) or auditor.get('available') is False:
         fail('Auditor is unavailable or at capacity.',409)
     await reserve(auditor,id,settings)
-    guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','updated_at')}
+    guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','expert_request','updated_at')}
     fields = {'auditor_id':p.auditor_id,'auditor_edit':draft,'status':'draft' if draft else 'assigned',
               'draft_stage':'In progress' if draft else '', 'draft_submit':False,
               'assignment':{'instructions':p.instructions.strip()},'assigned_at':now(),'updated_at':now()}
@@ -482,3 +484,9 @@ async def review_pdf(id:str,rid:str,u=Depends(read)):
         url=origin+'/energy/verify/'+r['id']; qr=QrCodeWidget(url); bounds=qr.getBounds(); width=bounds[2]-bounds[0]; height=bounds[3]-bounds[1]
         d=Drawing(85,85,transform=[85/width,0,0,85/height,0,0]); d.add(qr); story.extend([Spacer(1,12),Paragraph('Verify record (status only)',styles['Heading3']),d,Paragraph(escape(url),styles['Normal'])])
     SimpleDocTemplate(out).build(story); out.seek(0); return StreamingResponse(out,media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="professional-review.pdf"','Cache-Control':'no-store'})
+
+
+@router.get('/audits/{id}/draft-work')
+async def draft_version(id:str, u=Depends(read)):
+    a = await access(id,u,{"updated_at":1,"status":1})
+    return {"version":a.get("updated_at"), "status":a["status"]}

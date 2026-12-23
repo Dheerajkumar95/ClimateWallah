@@ -284,6 +284,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
   function enter(t){select(t);show(true);}
   const count=Object.values(overview?.decisions||{}).filter(d=>d.status==="Changes requested").length;
   return <>
+    {expanded && data?.expert_stage && <p>Expert assistance · {data.expert_stage}</p>}
     {expanded&&<h2 className="text-xl font-semibold">{data?.name||"Shared project"}</h2>}
     <div className={energy?"cw-tools ea-room-tools":"cw-tools"}>
       {expanded&&(can(data,"assessment")||can(data,"documents"))&&<button className="cw-primary" onClick={()=>enter("Assessment")}>Assessment</button>}

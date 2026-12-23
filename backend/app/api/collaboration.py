@@ -38,7 +38,7 @@ async def room(pid, user, *, access_only=False, fields=()):
     projection={"_id":0}
     if access_only or fields:
         projection.update({key:1 for key in fields})
-        projection.update(id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
+        projection.update(**{"expert_request.at":1},draft_stage=1,id=1,updated_at=1,client_id=1,reviewer_id=1,members=1,status=1,name=1,assisted=1,evidence_stage=1,is_demo=1,demo_batch_id=1)
     p = await db.certification_projects.find_one({"id":pid}, projection)
     role = access(p, user)
     if role in policy.MEMBER:
@@ -301,7 +301,7 @@ async def details(pid:str,user=Depends(read),view:Literal["summary","checklist",
     if view in ("activity","full") and role not in policy.MEMBER:
         events=[h for h in p.get("room_history",[]) if "criterion" not in h and
                 (not h.get("private") or role in ("owner","admin"))]+p.get("score_history",[])
-    return {"decisions":subset("decisions","assessment"),"version":p.get("updated_at",""),
+    return {"expert_stage":p.get("draft_stage") if drafts.expert_active(p) else None,"decisions":subset("decisions","assessment"),"version":p.get("updated_at",""),
         "city":(p.get("location") or {}).get("city","") if "info" in rights else "",
         "tenant":p.get("occupancy_type")=="tenant","status":p["status"],"stage":p.get("evidence_stage"),
         "name":p["name"],"role":role,"me":user["id"],"locked":p["status"] in LOCKED,
@@ -842,7 +842,7 @@ async def project_access(pid:str,user=Depends(current_client)):
     team_admin(p,user,role)
     directory=await db.team_members.find({"owner":p["client_id"],"status":"active"},
         {"_id":0,"uid":1,"name":1,"designation":1,"email":1,"level":1}).sort("name",1).to_list(1000)
-    return {"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
+    return {"expert":drafts.expert_active(p),"owner":role=="owner","me":user["id"],"members":p.get("members",[]),"team":directory,
             "version":p.get("updated_at",""),"locked":p["status"] in LOCKED,"assisted":p.get("assisted",False),
             "presets":{k:sorted(v) for k,v in policy.PRESETS.items()},
             "sections":[{"name":c["name"],"slug":c["slug"]} for c in project_view_template(p).get("categories",[])]}
@@ -941,3 +941,11 @@ async def complete_section(pid:str, section_id:str, user=Depends(write)):
                          "current_category_index":min(index+1,len(categories)-1)},
                  history(user,"Draft section completed",section=section_id))
     return {"completed":section_id}
+
+
+@router.get("/{pid}/draft-work")
+async def draft_version(pid:str, user=Depends(read)):
+    p, role = await room(pid,user,access_only=True)
+    if role not in {"reviewer","owner","admin"}:
+        raise HTTPException(403,"Use the shared workspace.")
+    return {"version":p.get("updated_at"), "status":p["status"]}

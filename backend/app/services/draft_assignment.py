@@ -1,4 +1,5 @@
 """Draft preparation is independent of the formal review lifecycle."""
+import logging
 from typing import Literal
 from uuid import uuid4
 
@@ -11,8 +12,31 @@ from seed import now_iso
 
 class DraftAction(BaseModel):
     action: Literal["authorize", "cancel", "allow_submit", "deny_submit",
-                    "in_progress", "awaiting_information"]
+                    "in_progress", "awaiting_information", "request_expert", "reply"]
+    confirmed: bool = False
     note: str = Field(default="", max_length=500)
+
+
+def expert_active(p):
+    return p.get("status") == "draft" and bool(p.get("expert_request"))
+
+
+def check_handoff(p, key):
+    if expert_active(p) and not p.get(key):
+        raise HTTPException(409, "Your expert request is awaiting assignment. You can keep editing the draft.")
+
+
+async def notify_assigners(p, energy):
+    module, action = ("energy", "assign_audits") if energy else ("certification", "assign")
+    query = {"active":{"$ne":False}, "$or":[{"delegated":{"$ne":True}},
+             {"permissions."+module:"manage","blocked_actions":{"$ne":action}}]}
+    prefix = "/admin/energy?audit=" if energy else "/admin/certification/projects?project="
+    rows = [{"id":uuid4().hex, "user_id":a["id"], "key":"expert-"+p["id"],
+             "title":"Expert assistance requested", "message":p.get("name") or "Draft",
+             "level":"info", "read":False, "created_at":now_iso(), "href":prefix+p["id"],
+             **demo_tags(p)} async for a in db.admins.find(query,{"id":1}) if a.get("id")]
+    if rows:
+        await db.notifications.insert_many(rows, ordered=False)
 
 
 def require_assignment(p, key):
@@ -45,7 +69,28 @@ async def update_draft(p, user, data, *, energy=False):
     note = data.note.strip()
     assigned = p.get(key)
     owner = user["role"] == "client" and user["id"] == p["client_id"]
-    if owner and not assigned and action in ("authorize", "cancel"):
+    expert = expert_active(p)
+    if action == "request_expert":
+        if not owner:
+            raise HTTPException(403, "Only the client owner may request expert assistance.")
+        if not data.confirmed:
+            raise HTTPException(422, "Confirm collaborative editing before requesting assistance.")
+        if assigned or expert or p.get("under_configuration"):
+            raise HTTPException(409, "This draft is already assigned, requested or unavailable.")
+        patch = dict(draft_authorized=True, draft_submit=False, draft_stage="Awaiting assignment",
+                     expert_request={"by":user["id"],"at":now_iso(),"note":note,
+                                     "role":"auditor" if energy else "reviewer"})
+        recipient = None
+        title = "Expert assistance requested"
+    elif owner and expert and assigned and action == "reply":
+        if p.get("draft_stage") != "Awaiting information" or not note:
+            raise HTTPException(422, "Reply to an open information request.")
+        patch = dict(draft_stage="In progress", draft_reply=note)
+        recipient = assigned
+        title = "Client supplied information"
+    elif owner and not assigned and action in ("authorize", "cancel"):
+        if expert:
+            raise HTTPException(409, "Expert assistance is already requested.")
         enabled = action == "authorize"
         patch = dict(draft_authorized=enabled, draft_submit=False,
                      draft_stage="Awaiting assignment" if enabled else "")
@@ -63,16 +108,25 @@ async def update_draft(p, user, data, *, energy=False):
             raise HTTPException(422, "Describe the information needed.")
         title = "Awaiting information" if action == "awaiting_information" else "In progress"
         patch = dict(draft_stage=title, draft_note=note if action == "awaiting_information" else "")
+        if expert:
+            patch["draft_reply"] = ""
         recipient = p["client_id"]
     else:
         raise HTTPException(403, "You cannot perform this draft action.")
     at = now_iso()
-    event = dict(event=title, actor=user.get("name"), actor_id=user["id"], at=at, note=patch.get("draft_note",""))
+    event = dict(event=title, actor=user.get("name"), actor_id=user["id"], at=at, note=note if action in ("request_expert","reply","awaiting_information") else "")
     guard = {"id":p["id"], "status":"draft", key:assigned, "updated_at":p.get("updated_at"),
-             edit:p.get(edit), "client_id":p["client_id"]}
+             "expert_request":p.get("expert_request"), edit:p.get(edit), "client_id":p["client_id"]}
     result = await collection.update_one(guard, {"$set":{**patch,"updated_at":at},
                                          "$push":{"draft_history" if energy else "timeline":event}})
     if not result.matched_count:
         raise HTTPException(409, "The draft changed. Refresh and retry.")
-    await alert(p, recipient, title)
+    try:
+        if action == "request_expert":
+            await notify_assigners(p,energy)
+        else:
+            await alert(p, recipient, title)
+    except Exception:
+        # The durable project queue remains authoritative if notification delivery fails.
+        logging.getLogger(__name__).exception("Draft notification failed for %s",p["id"])
     return patch

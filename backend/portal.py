@@ -581,7 +581,7 @@ from app.services import draft_assignment as drafts
 
 SUMMARY_FIELDS = {"_id":0, **{key:1 for key in (
     "id","name","project_type","certification_type","occupancy_type","status","location.city",
-    "draft_authorized","draft_stage","reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
+    "expert_request.at","draft_authorized","draft_stage","reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
     "submitted_at","review_payment","template_snapshot.under_configuration","template_snapshot.thresholds",
     "template_snapshot.total_max","template_snapshot.categories.id","template_snapshot.categories.max_points",
     "template_snapshot.categories.criteria.id","template_snapshot.categories.criteria.mandatory",
@@ -601,7 +601,7 @@ async def _project_rows(docs, include_reviewers=False):
     rows=[]
     for project in docs:
         row=_project_summary(project)
-        row.update(draft_authorized=project.get("draft_authorized"),draft_stage=project.get("draft_stage"))
+        row.update(expert_requested=bool(project.get("expert_request")),draft_authorized=project.get("draft_authorized"),draft_stage=project.get("draft_stage"))
         row["client"]=people.get(project.get("client_id"),{})
         if include_reviewers and project.get("reviewer_id"):
             person=people.get(project["reviewer_id"],{})
@@ -805,7 +805,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     tpl = project_view_template(p)
     score = score_project(p)
     return {
-        "project": {**{k:p.get(k) for k in ("reviewer_id","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
+        "project": {**{k:p.get(k) for k in ("reviewer_id","updated_at","expert_request","draft_reply","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
                     "id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
                     "certification_type": p.get("certification_type", "IGBC"),
@@ -1119,6 +1119,7 @@ async def submit_prepared(project_id:str, user:dict=Depends(current_reviewer_wri
 
 async def _submit_checked(p,user):
     project_id = p["id"]
+    drafts.check_handoff(p,"reviewer_id")
     if p.get("under_configuration"):
         raise HTTPException(409, "Checklist under configuration.")
     if p.get("status") not in ("draft", "changes_requested"):
@@ -1302,7 +1303,9 @@ async def admin_portal_dashboard(user: dict = Depends(current_admin_portal)):
         "clients": clients,
         "reviewers": reviewers,
         "projects": await cnt({}),
-        "unassigned": await cnt({"status": {"$in": ["submitted", "changes_requested"]}, "reviewer_id": None}),
+        "unassigned": await cnt({"reviewer_id":None, "$or":[
+            {"status":{"$in":["submitted","changes_requested"]}},
+            {"status":"draft","draft_authorized":True}]}),
         "submitted": await cnt({"status": "submitted"}),
         "assigned": await cnt({"status": "assigned"}),
         "under_review": await cnt({"status": "under_review"}),
@@ -1664,7 +1667,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     }
     result = await db.certification_projects.update_one(
         {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id"),
-         "draft_authorized":project.get("draft_authorized")},
+         "draft_authorized":project.get("draft_authorized"),"expert_request":project.get("expert_request")},
         {"$set": {**extra,"reviewer_id": data.reviewer_id, "status": target,
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},
