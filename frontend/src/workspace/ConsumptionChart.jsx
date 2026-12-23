@@ -10,8 +10,8 @@ const measures = [
 const format = new Intl.NumberFormat("en-IN", {maximumFractionDigits:2});
 const axis = new Intl.NumberFormat("en-IN", {notation:"compact", maximumSignificantDigits:3});
 const pct = n => n + "%";
-const monthName = m => new Date(m.month + "-01T00:00:00Z").toLocaleDateString("en-IN",
-  {month:"short", year:"numeric", timeZone:"UTC"});
+const monthFormat = new Intl.DateTimeFormat("en-IN", {month:"short", year:"numeric", timeZone:"UTC"});
+const monthName = m => monthFormat.format(new Date(m.month + "-01T00:00:00Z"));
 
 function reading(row, id) {
   const low = id === "voltage" ? row.voltage_min : row[id];
