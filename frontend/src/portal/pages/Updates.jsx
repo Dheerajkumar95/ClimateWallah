@@ -38,11 +38,20 @@ function Preview({url}){
     {page} / {result.pages}<button type="button" disabled={page>=result.pages} onClick={()=>pick(page+1)}>Next</button>
   </div>}<img className="mx-auto max-w-full" alt={"Page "+page} src={"data:image/png;base64,"+result.image}/></>;
 }
-export function Attachment({file,base,chat=false,download=true}){
+export function Attachment({file,base,chat=false,download=true,assessment=false}){
   const [open,show]=useState(false);
   const pid=base.split("/").pop(),title=file.original_name||file.filename;
   const src=chat?base+"/messages/"+file.id+"/file":"/uploads/evidence/"+pid+"/"+encodeURIComponent(file.filename);
   const supported=/\.(pdf|jpe?g|png|webp)$/i.test(title);
+  if(assessment)return <div className="cert-attachment">
+    <FileText aria-hidden="true" size={18}/><div><strong>{title}</strong>
+      <small>{[file.document,file.stage].filter(Boolean).join(" · ")}</small></div>
+    <div className="cert-file-actions">
+      {supported&&<button type="button" onClick={()=>show(true)}>Preview</button>}
+      {download&&<a href={API+src} download={title} target="_blank" rel="noreferrer">Download</a>}
+    </div>
+    {open&&<Panel title={title} close={()=>show(false)}><Preview url={"/uploads/evidence/preview/"+pid+"/evidence/"+file.id}/></Panel>}
+  </div>;
   return <div className="cw-file">
     {supported?<button type="button" onClick={()=>show(true)}><FileText size={16}/>{title}</button>:<span>{title} · Preview unavailable</span>}
     {download&&<a rel="noreferrer" href={API+src} target="_blank">Open original ↗</a>}

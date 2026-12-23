@@ -16,6 +16,7 @@ const sectionIcons = [MapPin, Droplets, Zap, Layers, Wind, Leaf];
 export default function ProjectOverview() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [historyLimit, setHistoryLimit] = useState(5);
   const [d, setD] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [quote, setQuote] = useState(null);
@@ -28,13 +29,13 @@ export default function ProjectOverview() {
     () => api.get(`/client/projects/${id}/assessment`).then(({ data }) => setD(data)).catch(() => setD(false)),
     [id],
   );
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setHistoryLimit(5); load(); }, [load]);
 
   if (d === null) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-natural-green" /></div>;
   if (d === false) return <Card className="text-center py-12"><p className="text-charcoal/60">Project not found.</p><Link to="/portal/projects" className="text-deep-forest-green hover:underline text-sm mt-3 inline-block">← Back</Link></Card>;
 
   const { project, score, sections, timeline, editable } = d;
-  const currentSection = sections.find((s) => s.state === "current") || sections.find((s) => s.state !== "complete") || sections[0];
+  const currentSection = sections.find(s => s.state === "current") || sections.find(s => !["complete","locked"].includes(s.state)) || sections.find(s => s.state === "complete");
   const allComplete = sections.length > 0 && sections.every((s) => s.state === "complete");
   const doneCount = sections.filter((s) => s.state === "complete").length;
   const gotoSection = (slug) => navigate(`/portal/projects/${id}/assessment/${slug}`);
@@ -87,7 +88,7 @@ export default function ProjectOverview() {
 
 
   return (
-    <div data-testid="project-overview">
+    <div className="cert-overview" data-testid="project-overview">
       <PageHeader title={project.name} subtitle={`${project.certification_type || "IGBC"} · ${project.project_type} · ${project.occupancy_type}-occupied`} action={<div className="flex items-center gap-2"><StatusBadge status={project.status} />
         {project.status === "draft" && d.review_payment?.status !== "paid" && <DeleteDraft project={project} />}
         {!editable && project.status !== "draft" && <Lock aria-label="Assessment locked" size={18} />}</div>} />
@@ -96,7 +97,7 @@ export default function ProjectOverview() {
           <strong data-testid="overview-score">{score.claimed_total}<small>/{score.total_max}</small></strong>
         </div>
         <div><b>Claimed score</b><div><BandBadge band={score.band}/></div></div>
-        <div className="studio-progress"><div>{d.evidence_stage || "Assessment"} · {doneCount} of {sections.length} sections complete</div>
+        <div className="studio-progress"><div className="cert-stage"><span>{d.evidence_stage || "Assessment"}</span><b>{doneCount} of {sections.length} sections complete</b></div>
           <ProgressBar value={doneCount} max={sections.length || 1}/></div>
       </section>}
       <Room key={id} pid={id} overview={d} onUpdate={load}/>
@@ -153,7 +154,7 @@ export default function ProjectOverview() {
         <section aria-labelledby="certification-heading">
           <h2 id="certification-heading" className="text-lg font-semibold text-charcoal mb-3">Certification sections</h2>
           <div className="studio-project-grid">
-          <div className="space-y-6">
+          <div className="cert-section-list">
             {/* Sequential stepper */}
             <div>
               <div className="studio-tiles">
@@ -162,29 +163,38 @@ export default function ProjectOverview() {
                   const locked=s.state==="locked";
                   const states=(s.review_keys||[]).map(k=>d.decisions?.[k]?.status||"Pending");
                   const summary=Object.entries(states.reduce((acc,k)=>({...acc,[k]:(acc[k]||0)+1}),{})).map(([k,n])=>n+" "+k).join(" · ");
+                  const changes=states.filter(state=>state==="Changes requested").length;
+                  const label=locked?"Locked":changes?"Changes requested":s.state==="complete"?"Completed":
+                    s.required_remaining ? s.required_remaining+" mandatory remaining" : "In progress";
                   const pts=score.categories?.[s.id] || 0;
-                  return <button key={s.id} disabled={locked} onClick={()=>gotoSection(s.slug)}
+                  return <button key={s.id} data-state={locked?"locked":changes?"correction":s.state} disabled={locked} onClick={()=>gotoSection(s.slug)}
                     data-testid={`overview-section-${s.slug}`} aria-current={s.state==="current"?"step":undefined}>
                     <span className="studio-flex"><i><Icon size={19}/></i><strong>{pts}<small> / {s.max_points}</small></strong></span>
                     <b>{s.name}</b>
-                    {!editable&&summary&&<small>{summary}</small>}
-                    <span className="studio-flex"><small>{locked?"Locked":s.state==="complete"?"Completed":s.required_remaining+" mandatory remaining"}</small>
+                    {!editable&&summary&&<small className="cert-decisions">{summary}</small>}
+                    <span className="studio-flex"><small className="cert-state">{label}</small>
                       {locked?<Lock size={14}/>:<ArrowRight size={16}/>}</span>
                     <ProgressBar value={pts} max={s.max_points}/>
                   </button>;
                 })}
               </div>
-              {editable&&<details className="cw-room"><summary>Submission readiness · {allComplete&&!d.missing_evidence?.length?"Ready":(sections.length-doneCount)+" sections remaining · "+(d.missing_evidence?.length||0)+" evidence gaps"} <span>⌄</span></summary>
-                {sections.filter(s=>s.state!=="complete").map(s=><p key={s.id}>{s.name} · {s.required_remaining} mandatory remaining</p>)}
-                <ul>{d.missing_evidence?.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
+              {editable&&<details className="cert-ready" id="cert-readiness">
+                <summary><span>Submission readiness</span>
+                  <small>{allComplete&&!d.missing_evidence?.length?"Ready for review":
+                    [!allComplete && (sections.length-doneCount)+" sections remaining", !!d.missing_evidence?.length && d.missing_evidence.length+" missing evidence items"].filter(Boolean).join(" · ")}</small>
+                </summary>
+                {sections.filter(s=>s.state!=="complete").map(s=><p key={s.id}>{s.name} · {s.state==="locked"?"Locked":s.required_remaining?s.required_remaining+" mandatory remaining":"In progress"}</p>)}
+                <ul>{d.missing_evidence?.map((v,i)=><li key={i}>{v}</li>)}</ul>
+                {allComplete&&!d.missing_evidence?.length&&<p>All sections and required evidence are complete.</p>}
+              </details>}
               {editable && (
-                <div className="mt-5 flex flex-wrap gap-3">
-                  <button onClick={() => gotoSection(currentSection.slug)} data-testid="overview-continue-btn"
+                <div className="cert-actions">
+                  <button disabled={!currentSection || submitting} onClick={() => gotoSection(currentSection.slug)} data-testid="overview-continue-btn"
                     className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors">
                     {doneCount === 0 ? "Start assessment" : "Continue assessment"} <ArrowRight className="h-4 w-4" />
                   </button>
                   {allComplete && (
-                    <button onClick={prepareSubmit} disabled={submitting || !!d.missing_evidence?.length} data-testid="overview-submit-btn"
+                    <button aria-describedby="cert-readiness" onClick={prepareSubmit} disabled={submitting || !!d.missing_evidence?.length} data-testid="overview-submit-btn"
                       className="inline-flex items-center gap-2 rounded-lg bg-turquoise text-deep-forest-green px-5 py-2.5 text-sm font-semibold hover:brightness-95 transition-all">
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Submit for review
                     </button>
@@ -199,8 +209,8 @@ export default function ProjectOverview() {
               <h3 className="text-sm font-medium text-charcoal mb-3 flex items-center gap-2"><Clock className="h-4 w-4 text-natural-green" /> Progress timeline</h3>
               {!timeline?.length && <p className="text-sm text-slate-600">No updates yet.</p>}
               <ol data-testid="project-timeline">
-                {(timeline || []).slice().reverse().map((t, i) => (
-                  <li key={i} className="flex gap-3">
+                {(timeline || []).slice(-historyLimit).reverse().map((t, i) => (
+                  <li key={i} className="flex gap-3" aria-current={i===0?"step":undefined}>
                     <span className="cw-event-marker" aria-hidden="true"/>
                     <div>
                       <div className="text-sm text-charcoal">{t.event}</div>
@@ -210,6 +220,9 @@ export default function ProjectOverview() {
                   </li>
                 ))}
               </ol>
+              {timeline?.length>historyLimit && <button type="button" className="cert-older" onClick={()=>setHistoryLimit(n=>n+10)}>
+                Show {Math.min(10,timeline.length-historyLimit)} more
+              </button>}
             </Card>
           </aside>
           </div>

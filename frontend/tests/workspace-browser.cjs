@@ -23,6 +23,9 @@ async function run(){
       const errors=[];
       page.on('pageerror',e=>console.error(e.message) || errors.push(e.message));
       let role='client',submitted=false;
+      const planName='Revised_'+'CommercialFloor'.repeat(12)+'.pdf';
+      const evidence={id:'ev1',original_name:planName,filename:'saved.pdf',stage:'precertification',uploaded_by:'demo'};
+      const events=Array.from({length:16},(_,index)=>({event:'Update '+index,actor:longProject.name,at:'2026-01-01T05:00:00Z'}));
       const audit={id:'a',name:'East tower',status:'draft',expected_bills:12,confirmed_bills:1};
       const dashboard=(audits,projects)=>({
         audits,projects,period_label:'2026',buildings:[],visits:[],actions:[],activity:[],
@@ -72,8 +75,9 @@ async function run(){
             '/api/client/projects':[longProject],
             '/api/reviewer/assignments':[longProject],
             '/api/team':{members:[member],incoming:[],projects:[project]},
-            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:[{event:'Project created',actor:longProject.name,at:'2026-01-01T05:00:00Z'}],decisions:state.decisions},
-            '/api/collaboration/p':state,
+            '/api/client/projects/p/assessment':{project,score,sections:[section],timeline:events,decisions:state.decisions},
+            '/api/collaboration/p':{...state,evidence:{water:[evidence]}},
+            '/api/uploads/evidence/preview/p/evidence/ev1':{pages:1,image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='},
             '/api/collaboration/p/access':{owner:true,team:[member],members:[],version:'v1',sections:[section],
               presets:{viewer:['project','assessment','documents','read_chat'],manager:['project','assessment','documents','read_chat','info']}},
             '/api/collaboration/p/feed':{revision:'r',unread:['Meeting'],rows:[{id:'one',kind:url.searchParams.get('kind'),due:'2099-01-01T00:00:00Z',
@@ -232,7 +236,23 @@ async function run(){
       await page.getByText('Send invitation').waitFor();
       await check('invite');
       await open('/portal/projects/p?credit=water');
+      const assessment=page.getByRole('dialog',{name:'Assessment',exact:true});
+      await assessment.getByText('Reviewer feedback').waitFor();
+      const resubmit=assessment.getByText('Resubmit correction');
+      assert.ok(await resubmit.isDisabled());
+      assert.equal(await assessment.getByText('Download').getAttribute('href').then(h=>h.endsWith('/uploads/evidence/p/saved.pdf')),true);
+      await assessment.getByText('Preview',{exact:true}).click();
+      const preview=page.getByRole('dialog',{name:planName,exact:true});
+      await preview.getByAltText('Page 1').waitFor();
+      await check('long attachment preview');
+      await preview.getByRole('button',{name:'Close',exact:true}).click();
+      await preview.waitFor({state:'hidden'});
       await page.getByLabel('Reply',{exact:true}).fill('Updated plan');
+      await assessment.locator('input[type=file]').setInputFiles({name:planName,mimeType:'application/pdf',buffer:Buffer.from('fixture')});
+      assert.ok(await resubmit.isDisabled());
+      await check('selected long attachment');
+      await assessment.getByText('Clear',{exact:true}).click();
+      assert.ok(await resubmit.isEnabled());
       await checkFrame();
       await check('correction');
       await Promise.all([page.waitForResponse(res=>res.url().endsWith('/correction/water')),page.getByText('Resubmit correction').click()]);
@@ -246,6 +266,12 @@ async function run(){
         const timeline=await page.locator('.cw-project-history .cw-panel').boundingBox();
         assert.ok(Math.abs(card.y-timeline.y)<=2, 'timeline alignment');
       }
+      const entries=page.getByTestId('project-timeline').locator('li');
+      assert.equal(await entries.count(),5);
+      await page.getByText('Show 10 more',{exact:true}).click();
+      assert.equal(await entries.count(),15);
+      await page.getByText('Show 1 more',{exact:true}).click();
+      assert.equal(await entries.count(),16);
       await check('overview');
       await page.getByLabel('Activity history').click();
       await page.locator('.cw-event summary').click();
@@ -261,6 +287,11 @@ async function run(){
       await check('meeting');
       await page.keyboard.press('Escape');
       await page.getByRole('button',{name:'Team & access'}).click();
+      const teamSearch=page.getByLabel('Search team',{exact:true});
+      await teamSearch.fill('unknown person');
+      await page.getByText('No matching members').waitFor();
+      await page.getByText('Clear search',{exact:true}).click();
+      assert.equal(await teamSearch.inputValue(),'');
       await page.getByLabel(/Select all results/).check();
       await page.getByLabel('Project role').selectOption('manager');
       await page.getByRole('checkbox',{name:/Submit for review/}).check();
