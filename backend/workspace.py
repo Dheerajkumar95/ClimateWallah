@@ -255,6 +255,17 @@ def finite_amount(value):
         return None
 
 
+def supply_volts(raw):
+    """Only use explicit units. A bare '11' could be volts or kilovolts."""
+    if not isinstance(raw, str) or len(raw) > 250:
+        return None
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(k?v(?:olts?)?)", raw.strip(), re.I)
+    if not match:
+        return None
+    value = float(match[1]) * (1000 if match[2].lower().startswith("k") else 1)
+    return value if math.isfinite(value) and value > 0 else None
+
+
 def energy_href(role, audit_id):
     prefix = {"client": "/portal/energy", "auditor": "/auditor/energy", "admin": "/admin/energy"}.get(role)
     return prefix + "?audit=" + quote(str(audit_id), safe="") if prefix else None
@@ -308,6 +319,13 @@ def rollup_energy(audits, bills, selected_months, role, reviewed_audits=None):
                 duplicate_count += 1
                 continue
             seen.add(identity)
+            # Keep ranges across supplies, never add voltages across meters.
+            volts = supply_volts(data.get("supply_voltage"))
+            if volts is not None:
+                point = monthly[month]
+                point["voltage_min"] = min(point.get("voltage_min", volts), volts)
+                point["voltage_max"] = max(point.get("voltage_max", volts), volts)
+                point["voltage_records"] = point.get("voltage_records", 0) + 1
             for source, count_key in (("kwh", "kwh_records"), ("payable", "payable_records")):
                 amount = finite_amount(data.get(source))
                 if amount is not None:
@@ -378,7 +396,7 @@ async def dashboard(
     ids = [a["id"] for a in audits]
     scope = {"audit_id": {"$in": ids}}
     bills, reviews, actions, visits = await asyncio.gather(
-        collect(db.energy_bills, {**scope, "month": {"$in": selected_months}}, {"_id": 0, "audit_id": 1, "month": 1, "confirmed": 1, "created_at": 1, "confirmed_at": 1, "sha256": 1, "data.month": 1, "data.account": 1, "data.meter": 1, "data.kwh": 1, "data.payable": 1}),
+        collect(db.energy_bills, {**scope, "month": {"$in": selected_months}}, {"_id": 0, "audit_id": 1, "month": 1, "confirmed": 1, "created_at": 1, "confirmed_at": 1, "sha256": 1, "data.month": 1, "data.account": 1, "data.meter": 1, "data.kwh": 1, "data.payable": 1, "data.supply_voltage": 1}),
         collect(db.energy_reviews, {**scope, "revoked_at": {"$exists": False}}, {"_id": 0, "id": 1, "audit_id": 1, "created_at": 1}),
         collect(db.energy_actions, scope, {"_id": 0, "id": 1, "audit_id": 1, "title": 1, "priority": 1, "status": 1, "deadline": 1, "created_at": 1}),
         collect(db.energy_visits, scope, {"_id": 0, "id": 1, "audit_id": 1, "status": 1, "purpose": 1, "selected": 1, "slots": 1, "created_at": 1}),

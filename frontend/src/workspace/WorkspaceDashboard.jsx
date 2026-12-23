@@ -1,3 +1,4 @@
+import ConsumptionChart from "./ConsumptionChart";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -42,49 +43,6 @@ function StatCard({ label, value, unit, detail, Icon, tone = "forest", to, onCli
 
 function Empty({ title, children, Icon = Layers3 }) {
   return <div className="cw-empty"><Icon size={25} strokeWidth={1.4} /><strong>{title}</strong>{children && <p>{children}</p>}</div>;
-}
-
-function ConsumptionChart({ monthly = [], periodLabel }) {
-  const [metric, setMetric] = useState("kwh");
-  const [hovered, setHovered] = useState(null);
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 767px)");
-    const update = () => setNarrow(query.matches);
-    update(); query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  const values = monthly.filter((m) => typeof m[metric] === "number" && Number.isFinite(m[metric]));
-  const max = Math.max(...values.map((m) => m[metric]), 1);
-  const top = Math.ceil(max / Math.pow(10, Math.floor(Math.log10(max)))) * Math.pow(10, Math.floor(Math.log10(max)));
-  const points = monthly.length || 12;
-  const plot = narrow ? { left: 37, right: 391, top: 32, bottom: 193 } : { left: 48, right: 638, top: 32, bottom: 189 };
-  const col = (plot.right - plot.left) / points;
-  const y = (n) => plot.bottom - ((Math.max(0, n) / top) * (plot.bottom - plot.top));
-  const hoveredRow = hovered == null ? null : monthly[hovered];
-  const total = values.reduce((sum, m) => sum + m[metric], 0);
-  return <section className="cw-surface">
-    <div className="cw-surface-head"><div><h2>{metric === "kwh" ? "Electricity consumption" : "Electricity bill value"}</h2><p className="cw-surface-subtitle">{periodLabel} · {values.length ? `${metric === "kwh" ? `${number(total, 1)} kWh` : `₹${number(total, 0)}`} in verified bill records` : "Awaiting verified bill records"}</p></div><div className="cw-chart-tabs" aria-label="Chart measure"><button type="button" aria-pressed={metric === "kwh"} onClick={() => { setMetric("kwh"); setHovered(null); }}>kWh</button><button type="button" aria-pressed={metric === "payable"} onClick={() => { setMetric("payable"); setHovered(null); }}>₹ INR</button></div></div>
-    {values.length === 0 ? <Empty Icon={Zap} title="Your energy picture starts here">Upload and confirm electricity bills to see consumption for this reporting period.</Empty> : <div className="cw-chart">
-      {hoveredRow && <div className="cw-chart-tooltip" role="status"><strong>{hoveredRow.label || hoveredRow.month}</strong>{hoveredRow[metric] == null ? "No verified value" : metric === "kwh" ? `${number(hoveredRow.kwh, 1)} kWh` : `₹${number(hoveredRow.payable)}`}<br />{hoveredRow.confirmed} of {hoveredRow.expected} expected bill records confirmed</div>}
-      <svg viewBox={narrow ? "0 0 410 231" : "0 0 670 229"} role="img" aria-label={`Monthly ${metric === "kwh" ? "electricity consumption in kilowatt hours" : "electricity bill amount in rupees"}. ${values.length} months have verified numeric values. Missing values are not shown as zero.`}>
-        {[0, .25, .5, .75, 1].map((ratio) => <g key={ratio}><line className="cw-chart-gridline" x1={plot.left} x2={plot.right} y1={y(top * ratio)} y2={y(top * ratio)} /><text className="cw-chart-label" x={plot.left - 12} y={y(top * ratio) + 3} textAnchor="end">{compact(top * ratio)}</text></g>)}
-        {monthly.map((m, i) => {
-          const value = m[metric];
-          const missing = value == null || !Number.isFinite(value);
-          const w = Math.min(24, col * .52);
-          const x = plot.left + i * col + col / 2;
-          return <g key={m.month} tabIndex={0} role="img" aria-label={`${m.label || m.month}: ${missing ? "No verified value" : `${number(value, 1)} ${metric === "kwh" ? "kWh" : "rupees"}`}; ${m.confirmed} of ${m.expected} bills confirmed`} onMouseEnter={() => setHovered(i)} onMouseLeave={() => setHovered(null)} onFocus={() => setHovered(i)} onBlur={() => setHovered(null)}>
-            <rect x={x - col / 2 + 2} y={plot.top} width={col - 4} height={plot.bottom - plot.top + 4} fill={hovered === i ? "var(--cw-primary-soft)" : "transparent"} rx="4" />
-            <rect x={x - w / 2} y={missing ? plot.bottom - 5 : y(value)} width={w} height={missing ? 5 : Math.max(value === 0 ? 1 : 2, plot.bottom - y(value))} rx="3" fill={missing ? "var(--cw-canvas)" : hovered === i ? "var(--cw-primary-ink)" : "color-mix(in srgb,var(--cw-primary) 65%,var(--cw-paper))"} stroke={missing ? "var(--cw-faint)" : "none"} strokeDasharray={missing ? "2 2" : undefined} />
-            <text className="cw-chart-label" x={x} y={plot.bottom + 22} textAnchor="middle">{m.label?.slice(0,3) || m.month.slice(5)}</text>
-          </g>;
-        })}
-      </svg>
-    </div>}
-    <div className="cw-chart-legend"><span><i className="cw-legend-square" />Verified bill records</span><span><i className="cw-legend-square is-missing" />No verified value</span></div>
-    <div className="cw-chart-footnote"><Info size={11} /><span>Totals reflect available confirmed bills. Partial coverage is not a complete annual consumption figure.</span></div>
-  </section>;
 }
 
 function Coverage({ stats }) {
