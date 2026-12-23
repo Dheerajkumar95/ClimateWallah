@@ -28,7 +28,11 @@ async function run(){
           projects:projects.length,active_projects:projects.length,completed_projects:0,
           expected_bills:12*audits.length,confirmed_bills:audits.reduce((n,a)=>n+a.confirmed_bills,0),
           total_kwh:1200,missing_bills:11*audits.length},
-        monthly:[{month:'2026-01',label:'January',confirmed:1,expected:1,kwh:1200}]
+        monthly:Array.from({length:12},(_,i)=>({
+          month:'2026-'+String(i+1).padStart(2,'0'),confirmed:i===2?0:1,expected:1,
+          kwh:[1200,0,null,800,1000][i]??null,payable:i===0?3210:null,
+          ...(i===0?{voltage_min:230,voltage_max:415,voltage_records:2}:{})
+        }))
       });
       let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
@@ -88,6 +92,32 @@ async function run(){
       await overviewCase([audit], [project], 'combined overview');
       assert.equal(await cards.locator('a').count(),4);
       assert.equal(await card(/Verified electricity/).getAttribute('href'),'/portal/energy?audit=a&tab=bills');
+      const chart=home.getByRole('region',{name:'Energy analytics'});
+      const months=chart.locator('.cw-month-target');
+      assert.equal(await months.count(),12);
+      assert.equal(await chart.locator('.cw-energy-series path[stroke]').count(),2);
+      await months.first().hover();
+      const tip=chart.getByRole('status');
+      assert.match(await tip.innerText(),/1,200 kWh/);
+      await months.first().focus();
+      await page.keyboard.press('ArrowRight');
+      assert.match(await tip.innerText(),/0 kWh/);
+      await page.keyboard.press('ArrowRight');
+      assert.match(await tip.innerText(),/No verified value/);
+      await chart.getByRole('button',{name:'Bars',exact:true}).click();
+      assert.equal(await chart.locator('.cw-energy-bar').count(),4);
+      await chart.getByRole('button',{name:'₹ INR',exact:true}).click();
+      await months.first().click();
+      assert.match(await tip.innerText(),/₹3,210/);
+      await chart.getByRole('button',{name:'V',exact:true}).click();
+      await months.first().click();
+      assert.match(await tip.innerText(),/230–415 V/);
+      await months.last().click();
+      const box=await tip.boundingBox(), bounds=await chart.boundingBox();
+      assert.ok(box.x>=bounds.x-1 && box.x+box.width<=bounds.x+bounds.width+1);
+      await page.keyboard.press('Escape');
+      assert.equal(await tip.count(),0);
+      await check('energy chart');
       if(width===360 || width===1366){
         await overviewCase([], [], 'empty overview');
         assert.equal(await home.locator('.cw-overview-choices a').count(),2);

@@ -9,7 +9,7 @@ const groups = [
   ['Charges & adjustments', ['payable', 'energy_charge', 'demand_charge', 'electricity_duty', 'fuel_adjustment', 'wheeling_charge', 'css', 'excess_demand_penalty', 'low_pf_surcharge', 'late_fee', 'rebate', 'arrears']],
 ];
 const textFields = new Set(groups[0][1]);
-const labels = {provider: 'Electricity provider', tariff: 'Tariff category', account: 'Consumer / account number', meter: 'Meter number', kwh: 'Energy (kWh)', kvah: 'Apparent energy (kVAh)', pf: 'Power factor (0–1)', load_factor: 'Load factor (0–1)', demand_unit: 'Comparable demand unit', payable: 'Total payable (₹)', sanctioned_kw: 'Sanctioned load (kW)', contract_kva: 'Contract demand (kVA)', css: 'Cross-subsidy charge (₹)'};
+const labels = {supply_voltage: 'Supply voltage (e.g. 230 V or 11 kV)', provider: 'Electricity provider', tariff: 'Tariff category', account: 'Consumer / account number', meter: 'Meter number', kwh: 'Energy (kWh)', kvah: 'Apparent energy (kVAh)', pf: 'Power factor (0–1)', load_factor: 'Load factor (0–1)', demand_unit: 'Comparable demand unit', payable: 'Total payable (₹)', sanctioned_kw: 'Sanctioned load (kW)', contract_kva: 'Contract demand (kVA)', css: 'Cross-subsidy charge (₹)'};
 
 function BillEditor({bill, role, busy, run, base, onDirtyChange}) {
   const [data, setData] = useState({...bill.data, month: bill.month});
