@@ -1,0 +1,107 @@
+/* Building certification only. Keep shared room, payment and audit styles independent. */
+.cert-overview {--cert-ink:#173d34;--cert-muted:#516960;overflow-wrap:anywhere}
+.cert-overview .studio-project-grid {align-items:start;gap:20px}
+.cert-overview .studio-project-grid>* {min-width:0;margin-top:0}
+.cert-overview .studio-tiles {gap:14px}
+.cert-overview .studio-tiles button {min-width:0;min-height:166px;gap:12px;padding:18px;border-radius:18px;line-height:1.4}
+.cert-overview .studio-tiles button:disabled {opacity:1;color:#566961;background:#f6f9f8}
+.cert-overview .studio-tiles button[data-state=correction] {border-color:#e5bc75;background:#fffbf2}
+.cert-overview .studio-tiles .cert-decisions {color:#53645e;line-height:1.5}
+.cert-overview .studio-tiles .cert-state {font-size:12px;font-weight:600;color:#40574e}
+.cert-overview .studio-tiles [data-state=complete] .cert-state {color:#09704a}
+.cert-overview .studio-tiles [data-state=correction] .cert-state {color:#925215}
+.cert-stage,.cert-actions,.cert-ready summary {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cert-stage {justify-content:space-between;margin-bottom:8px}
+.cert-stage span {text-transform:capitalize}
+.cert-stage b {font-weight:600}
+.cert-overview .cw-project-history .cw-panel {padding:20px;margin:0;border-radius:18px}
+.cert-overview .cw-project-history ol {margin:0;padding:0;list-style:none}
+.cert-overview .cw-project-history li {position:relative;display:grid;grid-template-columns:12px minmax(0,1fr);gap:10px;padding:0 0 19px}
+.cert-overview .cw-project-history li:last-child {padding-bottom:0}
+.cert-overview .cw-project-history .cw-event-marker {position:relative;top:auto;left:auto;display:block;width:8px;height:8px;border-radius:50%;margin:6px auto 0;background:#91aaa0}
+.cert-overview .cw-project-history li:first-child .cw-event-marker {background:#087953;box-shadow:0 0 0 4px #e0f4ea}
+.cert-overview .cw-project-history li:not(:last-child)::after {content:"";position:absolute;top:18px;bottom:-2px;left:5px;border-left:1px solid #d4e4de}
+.cert-overview .cw-event-meta {display:grid;gap:2px;line-height:1.5;font-size:12px;color:var(--cert-muted);margin-top:4px}
+.cert-overview .cert-older {display:block;margin:16px auto 0;padding:8px 16px;border-radius:24px;background:#eef6f3;color:var(--cert-ink);font-size:13px}
+.cert-ready {border-radius:16px;background:white;padding:16px 18px;margin-top:18px;color:var(--cert-ink);font-size:14px}
+.cert-ready summary {cursor:pointer;font-weight:600}
+.cert-ready summary small {margin-left:auto;color:var(--cert-muted)}
+.cert-ready summary::after {content:"⌄";font-size:18px}
+.cert-ready[open] summary::after {transform:rotate(180deg)}
+.cert-ready p,.cert-ready li {margin-top:10px}
+.cert-actions {margin-top:20px}
+.cert-actions button,.cert-overview .cw-tools>button {border-radius:13px;min-height:44px;justify-content:center}
+.cert-actions button:disabled {opacity:.52;cursor:not-allowed}
+.cw-project-panel:has(>.cw-body>.cw-room:is([data-pane="Assessment"],[data-pane="Team & access"])) {width:min(810px,calc(100vw - 24px));scroll-padding-top:84px}
+.cw-project-panel .cw-body>.cw-room:is([data-pane="Assessment"],[data-pane="Team & access"]),
+.cw-project-panel .cw-body .cw-room :is(.cw-access,.cert-claim,.cert-assessment,.cert-upload) {
+  border:0!important;padding:0;margin:0;box-shadow:none!important;background:transparent;min-width:0;max-width:100%;overflow-wrap:anywhere
+}
+.cw-project-panel .cw-body>.cw-room .cw-access {gap:16px}
+.cw-project-panel .cw-access .cw-assistance {display:flex;align-items:flex-start;gap:12px;padding:16px;border:0;background:#edf7f3;border-radius:16px}
+.cw-access .cw-assistance small,.cert-field small,.cert-attachment small,.cert-evidence>p,.cert-resubmit small {display:block;font-weight:400;color:#506960;line-height:1.5}
+.cw-access .cw-assistance input {margin-top:2px}
+.cw-project-panel .cw-access .cw-person {border:0;padding:8px 0;gap:10px}
+.cw-project-panel .cw-access .cw-directory {padding:0 4px;max-height:min(32dvh,280px)}
+.cw-access .cw-directory:empty {display:none}
+.cw-project-panel .cw-access .cw-directory .cw-person {padding:12px;border-radius:12px;cursor:pointer;flex-wrap:nowrap}
+.cw-access .cw-directory .cw-person:has(input:checked),.cw-access .cw-directory .cw-person:hover {background:#eef7f3}
+.cw-access .cw-directory .cw-avatar {flex:none}
+.cw-access .cw-directory .cw-person>span:last-child {flex:1}
+.cw-project-panel .cw-access .cw-search-control {width:100%;min-width:0}
+.cw-project-panel .cw-access .cw-search-control input[type=search] {margin:0;width:100%;padding-inline-start:42px!important}
+.cw-access .cert-select-all {font-weight:600;padding-inline:6px}
+.cw-access .cert-no-team {display:grid;justify-items:center;text-align:center;padding:20px 12px;gap:8px;border-radius:14px;background:#f5f8f7;color:#425d55}
+.cw-access .cw-editor {border:0;border-radius:16px;padding:14px;background:#f4f8f6;min-width:0}
+.cw-access .cw-options select {min-width:0;max-width:100%}
+.cw-project-panel .cw-access .cw-checks label {align-items:flex-start;padding:6px 0}
+.cw-project-panel .cw-access .cw-checks input {margin-top:2px}
+.cw-project-panel .cw-access .cert-save {justify-content:flex-end;margin:0}
+.cw-project-panel .cw-access .cw-assigned-heading {border-top:1px solid #e0e9e6;padding-top:16px;margin:0}
+.cw-project-panel .cw-room .cert-claim {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:18px}
+.cert-assessment .cw-field-title,.cert-field,.cert-compliance,.cert-points,.cert-evidence h4 {font-size:14px;color:#193e34;font-weight:600}
+.cert-assessment .cw-field-title {display:block;margin-bottom:6px}
+.cert-assessment select {width:100%;text-overflow:ellipsis;min-width:0}
+.cert-criterion,.cert-evidence h4,.cert-points,.cert-compliance,.cert-picker,.cert-file-actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.cert-criterion,.cert-points,.cert-evidence h4 {justify-content:space-between}
+.cert-criterion>div {flex:1 1 210px;min-width:0}
+.cert-criterion small {font-size:12px;color:#526b61;font-weight:600}
+.cert-criterion h3 {font-size:19px;line-height:1.35;margin-top:4px;letter-spacing:-.3px}
+.cert-criterion>strong {background:#e6f6ef;padding:6px 12px;border-radius:25px}
+.cert-feedback {background:#eef7f4;border-radius:14px;padding:16px;white-space:pre-wrap}
+.cert-feedback[data-state="Changes requested"] {background:#fff6e4;color:#784408}
+.cert-feedback p {margin:10px 0 0}
+.cert-feedback b {display:block;font-size:12px;margin-bottom:3px}
+.cert-claim details.cw-evidence {margin:0;border:0;background:#f5f8f7;padding:14px;border-radius:14px}
+.cert-claim details summary {cursor:pointer}
+.cw-project-panel .cert-claim .cert-points input[type=number] {width:104px;margin:0}
+.cert-field,.cert-attachment,.cert-evidence,.cert-upload,.cert-resubmit {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.cert-field :is(textarea,select) {font-weight:400}
+.cert-field textarea {resize:vertical;min-height:84px;line-height:1.55}
+.cert-field small {text-align:right}
+.cert-evidence {gap:12px;padding-block:16px;border-block:1px solid #e3ebe7}
+.cert-attachment {grid-template-columns:20px minmax(0,1fr) auto;align-items:center;background:#f2f7f5;padding:12px;border-radius:14px}
+.cert-attachment strong {display:block;overflow-wrap:anywhere;font-weight:550}
+.cert-attachment small {text-transform:capitalize}
+.cw-project-panel .cert-claim .cert-file-actions button {background:white;color:#145843}
+.cert-file-actions a {color:#125847;font-weight:600;padding:6px}
+.cert-upload {gap:12px}
+.cert-upload>button {justify-self:end}
+.cert-picker {background:#f5f8f7;padding:10px;border-radius:14px}
+.cert-picker span {flex:1 1 140px;min-width:0}
+.cert-picker label {position:relative;cursor:pointer;background:white;border:1px solid #d4e2dd;border-radius:10px;padding:10px 13px;font-weight:600}
+.cert-picker label:focus-within {outline:2px solid #187354;outline-offset:2px}
+.cw-project-panel .cert-claim .cert-picker input[type=file] {position:absolute;inset:0;opacity:0;cursor:pointer;height:100%;width:100%;margin:0;padding:0}
+.cert-claim [role=alert] {color:#9a2323;background:#fff0f0;padding:12px;border-radius:12px}
+.cert-resubmit {justify-items:end}
+.cert-claim button:disabled {cursor:not-allowed}
+.cw-project-panel header h2 {min-width:0;flex:1;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .cert-actions button,.cert-upload>button,.cert-resubmit button {width:100%}
+  .cert-overview .studio-tiles button {padding:15px;min-height:150px}
+  .cert-attachment {grid-template-columns:20px minmax(0,1fr)}
+  .cert-file-actions {grid-column:1/-1;justify-content:flex-end}
+  .cw-project-panel .cw-access .cw-options label.cw-person {display:grid;grid-template-columns:minmax(0,1fr)}
+  .cw-access .cw-options select {width:100%}
+  .cert-stage {gap:4px}
+}

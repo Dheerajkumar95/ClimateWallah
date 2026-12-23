@@ -11,6 +11,7 @@ import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
 import {MessagesSquare,Paperclip,Send} from "lucide-react";
 import "./room.css";
+import "./certification-workspace.css";
 
 const channels={Message:"Discussion",Meeting:"Meetings",Action:"Actions",Inspection:"Inspections"};
 const capability={Message:"send_chat",Meeting:"meetings",Action:"actions",Inspection:"inspections"};
@@ -33,66 +34,125 @@ export function Shared(){
 
 function Contribution({data,base,refresh,credit,onUpdate}){
   const [selected,pick]=useState(credit);
+  const [pending,setPending]=useState(false);
+  const modified=useRef(false);
   const rows=data.sections.flatMap(s=>s.criteria);
   const row=rows.find(r=>r.id===selected)||rows.find(r=>data.decisions[r.id]?.status==="Changes requested")||rows[0];
   if(!row)return <p>No available sections.</p>;
-  return <section>
+  return <section className="cert-assessment">
     <label className="cw-field-title" htmlFor="cw-current-requirement">Requirement</label>
-    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} onChange={e=>pick(e.target.value)}>
+    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} disabled={pending} onChange={e=>{
+      if(modified.current&&!window.confirm("Discard unsaved changes and switch requirements?"))return;
+      modified.current=false;
+      pick(e.target.value);
+    }}>
       {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
         <option key={c.id} value={c.id}>{c.code} · {c.name}{data.decisions[c.id]?.status && " — "+data.decisions[c.id].status}</option>)}</optgroup>)}
     </select>
-    <Claim key={row.id} {...{row,base,data,refresh,onUpdate}}/>
+    <Claim key={row.id} {...{row,base,data,refresh,onUpdate,pending,setPending,modified}}/>
   </section>;
 }
-function Claim({row,base,data,refresh,onUpdate}){
+function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}){
   const key=row.id,decision=data.decisions[key];
   const [value,change]=useState(data.responses[key]||{});
   const [reply,write]=useState("");
-  const [pending,setPending]=useState(false);
+  const [file,setFile]=useState(null);
+  const [replacement,replace]=useState("");
+  const [issue,setIssue]=useState("");
+  const [uploading,setUploading]=useState(false);
+  const [changed,mark]=useState(false);
+  const dirty=()=>{modified.current=true;mark(true);};
   const scope=data.sections.find(s=>s.criteria.some(i=>i.id===key))?.can_edit!==false;
   const requested=decision?.status==="Changes requested"&&data.status==="under_review";
   const correction=scope&&requested&&can(data,"edit");
   const editable=scope&&(correction||data.editable);
   const upload=scope&&can(data,"upload")&&(requested||["draft","changes_requested"].includes(data.status));
   const own=(data.evidence[key]||[]).filter(f=>f.uploaded_by===data.me&&f.stage===data.stage);
+  const invalidPoints=!row.mandatory&&can(data,"claim")&&
+    (value.claimed_points<0||value.claimed_points>row.max_points);
   async function save(){
-    setPending(true);
+    if(pending||file||invalidPoints)return;
+    setPending(true);setIssue("");
     try{
       if(correction)await api.post(base+"/correction/"+key,{response:value,reply,version:data.version});
       else await api.put(base+"/contribute",{key,response:value});
+      modified.current=false;mark(false);write("");
       toast.success(correction?"Correction sent to reviewer":"Contribution saved");
       await refresh();onUpdate?.();
-    }catch(e){failed(e);}finally{setPending(false);}
+    }catch(e){setIssue(apiError(e)||"Could not save your changes. Please retry.");}finally{setPending(false);}
   }
-  return <div className="cw-claim grid gap-3 py-3">
-      <h3>{row.code} · {row.name}</h3>
-      {decision&&<div className="cw-review-message" data-state={decision.status}><b>{decision.status} {decision.recommended_points!=null&&"· "+decision.recommended_points+" pts"}</b><p>{decision.feedback}</p><p>{decision.reply}</p></div>}
-      {can(data,"assessment")&&<>
-      <Worksheet item={row} response={value} patch={v=>change(old=>({...old,...v}))} tenant={data.tenant} disabled={!editable||pending||(!row.mandatory&&!can(data,"claim"))}/>
-      {row.mandatory?<label><Checkbox disabled={!editable||pending} checked={!!value.met} onChange={e=>change({...value,met:e.target.checked})}/> Compliance confirmed</label>:
-        <label>Claimed points (max {row.max_points}) <input type="number" min={0} max={row.max_points} disabled={!editable||pending||!can(data,"claim")} value={value.claimed_points??0} onChange={e=>change({...value,claimed_points:Number(e.target.value)})}/></label>}
-      <textarea placeholder="Evidence and notes" disabled={!editable||pending} value={value.notes||""} onChange={e=>change({...value,notes:e.target.value})}/>
-      </>}
-      {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")}/>)}
-      {upload&&<form key={key} className="cw-evidence-inputs" onSubmit={async e=>{
-        e.preventDefault();const form=e.currentTarget;
-        setPending(true);
-        try{await api.post(base+"/contribute/file",new FormData(form));form.reset();await refresh();onUpdate?.();toast.success("Evidence attached");}
-        catch(err){failed(err);}finally{setPending(false);}
+  return <div className="cw-claim cert-claim" aria-busy={pending}>
+    <div className="cert-criterion">
+      <div><small>{row.mandatory?"Mandatory requirement":"Credit"} · {row.code}</small>
+        <h3>{row.name}</h3></div>
+      {!row.mandatory&&<strong>{value.claimed_points??0} / {row.max_points} pts</strong>}
+    </div>
+    {decision&&<div className="cert-feedback" data-state={decision.status}>
+      <strong>{decision.status}{decision.recommended_points!=null&&" · "+decision.recommended_points+" pts"}</strong>
+      {decision.feedback&&<p><b>Reviewer feedback</b>{decision.feedback}</p>}
+      {decision.reply&&<p><b>Previous reply</b>{decision.reply}</p>}
+    </div>}
+    {can(data,"assessment")&&<>
+      <Worksheet item={row} response={value} patch={v=>{dirty();change(old=>({...old,...v}));}} tenant={data.tenant}
+        disabled={!editable||pending||(!row.mandatory&&!can(data,"claim"))}/>
+      {row.mandatory?<label className="cert-compliance"><Checkbox disabled={!editable||pending} checked={!!value.met}
+        onChange={e=>{dirty();change({...value,met:e.target.checked});}}/> Compliance confirmed</label>:
+        <label className="cert-points">Claimed points (max {row.max_points})
+          <input type="number" min={0} max={row.max_points} aria-invalid={invalidPoints} disabled={!editable||pending||!can(data,"claim")}
+            value={value.claimed_points??0} onChange={e=>{dirty();change({...value,claimed_points:Number(e.target.value)});}}/></label>}
+      {invalidPoints&&<p role="alert">Enter a value between 0 and {row.max_points}.</p>}
+      <label className="cert-field">Evidence and notes
+        <textarea rows={3} placeholder="Describe how this requirement is met" disabled={!editable||pending}
+          value={value.notes||""} onChange={e=>{dirty();change({...value,notes:e.target.value});}}/></label>
+    </>}
+    {can(data,"documents")&&<section className="cert-evidence">
+      <h4>Supporting evidence <small>{(data.evidence[key]||[]).length} files</small></h4>
+      {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")} assessment/>)}
+      {!data.evidence[key]?.length&&<p>No files attached yet.</p>}
+      {upload&&<form key={key} className="cert-upload" onSubmit={async e=>{
+        e.preventDefault();
+        if(!file||pending)return;
+        const form=e.currentTarget, payload=new FormData(form);
+        setPending(true);setUploading(true);setIssue("");
+        try{
+          await api.post(base+"/contribute/file",payload);
+          form.reset();setFile(null);replace("");modified.current=changed;
+          await refresh();onUpdate?.();toast.success("Evidence attached");
+        }catch(err){setIssue(apiError(err)||"Upload failed. Please try again.");}
+        finally{setUploading(false);setPending(false);}
       }}>
-        <strong>Supporting evidence</strong>
         <input type="hidden" name="key" value={key}/>
-        {can(data,"replace")&&own.length>0&&<select name="replace_id" aria-label="Replace own attachment"><option value="">Add new attachment</option>{own.map(f=><option key={f.id} value={f.id}>Replace · {f.original_name}</option>)}</select>}
-        <select name="document" aria-label="Document type"><option value="">Supporting evidence</option>
-          {(row.documents?.[data.stage]||[]).map(d=><option key={d} value={d}>{d}</option>)}
-        </select>
-        <input type="file" name="file" required aria-label="Evidence" className="max-w-full"/>
-        <button disabled={pending}>Upload evidence</button>
+        {can(data,"replace")&&own.length>0&&<label className="cert-field">Attachment
+          <select name="replace_id" disabled={pending} value={replacement} onChange={e=>replace(e.target.value)} aria-label="Replace own attachment">
+            <option value="">Add new attachment</option>{own.map(f=><option key={f.id} value={f.id}>Replace · {f.original_name||f.filename}</option>)}
+          </select></label>}
+        {!replacement&&<label className="cert-field">Document type
+          <select name="document" disabled={pending} aria-label="Document type"><option value="">Supporting evidence</option>
+            {(row.documents?.[data.stage]||[]).map(d=><option key={d} value={d}>{d}</option>)}
+          </select></label>}
+        <div className="cert-picker"><label>Choose file
+          <input type="file" name="file" required disabled={pending} aria-label="Evidence"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.dwg,.zip"
+            onChange={e=>{const picked=e.target.files[0]||null;setFile(picked);modified.current=changed||!!picked;setIssue("");}}/>
+        </label>
+        <span>{file?file.name:"No file selected"}</span>
+        {file&&<button type="button" disabled={pending} onClick={e=>{
+          e.currentTarget.form.elements.namedItem("file").value="";setFile(null);modified.current=changed;
+        }}>Clear</button>}</div>
+        <button type="submit" disabled={pending||!file}>{uploading?"Uploading…":replacement?"Replace evidence":"Upload evidence"}</button>
       </form>}
-      {correction&&<textarea aria-label="Reply" placeholder="What did you change?" maxLength={1500} value={reply} onChange={e=>write(e.target.value)}/>}
-      {editable&&<button className="cw-primary" disabled={pending||(correction&&!reply.trim())} onClick={save}>{correction?"Resubmit correction":"Save contribution"}</button>}
-    </div>;
+    </section>}
+    {correction&&<label className="cert-field">Reply to reviewer
+      <textarea aria-label="Reply" rows={3} disabled={pending} placeholder="What did you change?" maxLength={1500} value={reply}
+        onChange={e=>{dirty();write(e.target.value);}}/><small>{reply.length} / 1,500 characters</small></label>}
+    {issue&&<p role="alert">{issue}</p>}
+    {editable&&<div className="cert-resubmit">
+      {file?<small>Upload or clear the selected file before saving.</small>:
+        correction&&!reply.trim()?<small>Enter a reply to resubmit this correction.</small>:null}
+      <button type="button" className="cw-primary" disabled={pending||!!file||invalidPoints||(correction&&!reply.trim())}
+        onClick={save}>{pending&&!uploading?"Saving…":correction?"Resubmit correction":"Save contribution"}</button>
+    </div>}
+  </div>;
 }
 
 export default function Room({pid,energy=false,expanded=false,chatRequest=0,overview,onUpdate,status}){

@@ -45,6 +45,16 @@ function Options({model,value:v,change}){
 }
 export default function Access({base,initial}){
   const [model,set]=useState(null),[filter,search]=useState(""),[busy,lock]=useState(false);
+  const [editing,focusEditor]=useState(null);
+  const activeEditor=React.useRef(null);
+  useEffect(()=>{
+    if(editing && activeEditor.current){
+      activeEditor.current.open=true;
+      activeEditor.current.querySelector("summary")?.focus();
+      activeEditor.current.scrollIntoView({block:"nearest"});
+      focusEditor(null);
+    }
+  },[editing]);
   const [drafts,edit]=useState({}),[error,report]=useState("");
   const load=useCallback(async first=>{
     report("");
@@ -59,7 +69,10 @@ export default function Access({base,initial}){
   if(error)return <button onClick={()=>load(false)}>{error} Retry</button>;
   if(!model)return <Skeleton label="Loading team…"/>;
   const {owner,members,team,locked}=model;
-  const available=team.filter(p=>!members.some(m=>m.id===p.uid)&&[p.name,p.email,p.designation].join(" ").toLowerCase().includes(filter.toLowerCase()));
+  const assigned=new Set(members.map(m=>m.id));
+  const remaining=team.filter(p=>!assigned.has(p.uid));
+  const query=filter.trim().toLowerCase();
+  const available=remaining.filter(p=>[p.name,p.email,p.designation].join(" ").toLowerCase().includes(query));
   const selected=Object.values(drafts);
   function pick(people,checked){
     const next={...drafts};
@@ -81,29 +94,34 @@ export default function Access({base,initial}){
     finally{lock(false);}
   }
   const save=assignments=>run(()=>api.put(base+"/access",{assignments,version:model.version}));
-  return <fieldset disabled={busy||locked} className="cw-access">
+  return <fieldset disabled={busy||locked} aria-busy={busy} className="cw-access">
     {locked&&<p>Project locked · read only</p>}
     {owner&&<label className="cw-assistance"><Checkbox checked={model.assisted} onChange={e=>{const on=e.target.checked;run(()=>api.put(base+"/assistance?enabled="+on));}} disabled={!!selected.length}/><span><strong>Reviewer editing access</strong><small>Allow the reviewer to edit responses, claim credits and attach evidence.</small></span></label>}
     <div className="cw-person"><div><strong>Assign team members</strong><small>Invitations expire in 7 days.</small></div>{owner&&<Link to="/portal/team">My Team ↗</Link>}</div>
-    <SearchField aria-label="Search team" placeholder="Name, email or designation" onChange={e=>search(e.target.value)}/>
-    {available.length>0&&<label><Checkbox mixed={available.some(p=>drafts[p.uid]) && !available.every(p=>drafts[p.uid])} checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}
+    <SearchField value={filter} aria-label="Search team" placeholder="Name, email or designation" onChange={e=>search(e.target.value)}/>
+    {available.length>0&&<label className="cert-select-all"><Checkbox mixed={available.some(p=>drafts[p.uid]) && !available.every(p=>drafts[p.uid])} checked={available.every(p=>drafts[p.uid])} onChange={e=>pick(available,e.target.checked)}/> Select all results ({available.length})</label>}
     <div className="cw-directory" aria-label="Available team members">{available.map(p=><label key={p.uid} className="cw-person">
       <Checkbox checked={!!drafts[p.uid]} onChange={e=>pick([p],e.target.checked)}/>
-      <span className="cw-avatar">{p.name[0]}</span><span>{p.name} · {p.designation}<small>{p.email}</small></span></label>)}</div>
-    {!available.length&&<p className="cw-team-hint">{filter.trim()?"No matches. Try another name or email.":"No more team members available to assign."}</p>}
-    {selected.map(v=><details className="cw-editor" open={selected.length===1} key={v.uid}>
+      <span className="cw-avatar" aria-hidden="true">{p.name[0]}</span><span><strong>{p.name}</strong><small>{[p.designation,p.email].filter(Boolean).join(" · ")}</small></span></label>)}</div>
+    {!available.length&&<div role="status" className="cert-no-team">
+      {query?<><strong>No matching members</strong><button type="button" aria-pressed="false" onClick={()=>search("")}>Clear search</button></>:
+        !team.length?<><strong>No active team members yet</strong><p>{owner?"Invite someone from My Team. Once they accept, you can assign them here.":"Ask the project owner to invite members first."}</p></>:
+        <strong>All available members are assigned.</strong>}
+    </div>}
+    {selected.map(v=><details ref={editing===v.uid?activeEditor:null} className="cw-editor" open={selected.length===1} key={v.uid}>
       <summary>{team.find(p=>p.uid===v.uid)?.name||members.find(m=>m.id===v.uid)?.name} · {labels[v.level]}</summary>
       <Options model={model} value={v} change={next=>edit({...drafts,[v.uid]:next})}/>
     </details>)}
-    {!!selected.length&&<div className="cr-line"><button aria-pressed="false" onClick={()=>edit({})}>Cancel</button>
-      <button disabled={selected.length>50} onClick={()=>save(selected)}>Save access · {selected.length}</button>{selected.length>50&&"Choose up to 50 at a time."}</div>}
+    {!!selected.length&&<div className="cr-line cert-save"><button aria-pressed="false" onClick={()=>edit({})}>Cancel</button>
+      <button disabled={selected.length>50} onClick={()=>save(selected)}>{busy?"Saving…":"Save access · "+selected.length}</button>{selected.length>50&&"Choose up to 50 at a time."}</div>}
     <h3 className="cw-assigned-heading">Assigned members <span>{members.length}</span></h3>
+    {!members.length&&team.length>0&&<small>No one has project access yet. Select members above to assign roles.</small>}
     {members.map(m=>{
       const status=m.blocked?"Blocked":m.accepted?"Active":Date.parse(m.expires)<=Date.now()?"Expired":"Pending";
       return <div key={m.id} className="cw-person"><div><b>{m.name}</b><small>{labels[m.level]} · {m.sections?"Restricted":"All sections"}</small></div>
         <span className="cw-pill" data-state={status.toLowerCase()}>{status}</span>
         {!m.blocked&&(owner||m.level!=="manager")&&<>
-          <button aria-pressed="false" onClick={()=>pick([m],!drafts[m.id])}>{drafts[m.id]?"Cancel edit":"Permissions"}</button>
+          <button aria-pressed="false" onClick={()=>{if(!drafts[m.id])focusEditor(m.id);pick([m],!drafts[m.id]);}}>{drafts[m.id]?"Cancel edit":"Permissions"}</button>
           {!m.accepted&&<button disabled={!!selected.length} onClick={()=>save([{...config(m,model),resend:true}])}>Resend</button>}
           <ConfirmAction disabled={!!selected.length} className="cw-quiet" message={"Remove "+m.name+" from this project?"} onConfirm={()=>run(()=>api.delete(base+"/members/"+m.id))}>Revoke</ConfirmAction></>}
       </div>;

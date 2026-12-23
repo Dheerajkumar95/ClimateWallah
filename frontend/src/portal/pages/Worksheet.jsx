@@ -1,4 +1,5 @@
 import React from "react";
+import {Checkbox} from "@/theme/Controls";
 import {method,pathways} from "./calculations.mjs";
 export default function Worksheet({item,tenant,response,patch,disabled,expanded=false}){
   const choices=pathways(item.id,tenant);
@@ -20,7 +21,7 @@ export default function Worksheet({item,tenant,response,patch,disabled,expanded=
       const change=v=>{const copy=rule.labels.map((_,j)=>values[j]??null);copy[i]=v;patch({inputs:copy});};
       return label.startsWith("#")?<label key={label}>{label.slice(1)}
         <input className="mt-1 block w-full rounded-lg border p-2" type="number" step="any" min="0" disabled={disabled} value={values[i]??""} onChange={e=>change(e.target.value)}/></label>:
-        <label key={label}><input type="checkbox" disabled={disabled} checked={!!values[i]} onChange={e=>change(e.target.checked)}/> {label}</label>;
+        <label key={label}><Checkbox disabled={disabled} checked={!!values[i]} onChange={e=>change(e.target.checked)}/> {label}</label>;
     })}</div>
     {item.id==="gnb4-wc-credit-6" && result!==null && <div className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm">
       <p>Alternate water · {values[1] || 0} / {values[0] || 0} L · {Number(values[0])>0?(100*Number(values[1]||0)/Number(values[0])).toFixed(1)+"%":"—"}</p>
