@@ -65,7 +65,8 @@ export default function PortalProjects() {
             <td className="px-4 py-3 capitalize text-[#667085]">{(project.status || "").replace(/_/g, " ")}</td>
             <td className="px-4 py-3">
               {project.reviewer && <div className="mb-1 text-[#172033]">{project.reviewer.name}</div>}
-              {["submitted", "changes_requested", "assigned", "under_review"].includes(project.status) ? (
+              {project.status==="draft" && <small className="block">{project.draft_stage || "Client authorization required"}</small>}
+              {(project.status==="draft" && project.draft_authorized && !project.reviewer_id && !project.under_configuration) || ["submitted", "changes_requested", "assigned", "under_review"].includes(project.status) ? (
                 <button
                   type="button"
                   onClick={() => setAssignId(project.id)}
@@ -205,6 +206,7 @@ function ProjectDetailModal({ projectId, onClose }) {
 
 function AssignModal({ projectId, reviewers, onClose, onDone }) {
   const [detail, setDetail] = useState(null);
+  const [search,setSearch] = useState("");
   const [selectedReviewer, setSelectedReviewer] = useState(null);
   const [meta, setMeta] = useState({ due_date: "", priority: "normal", instructions: "" });
   const [busy, setBusy] = useState(false);
@@ -271,9 +273,11 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
           <div className="p-10 text-center text-[#667085]">Project not found.</div>
         ) : (
           <div className="space-y-5 overflow-y-auto p-6">
+            {detail.status==="draft" && <p>Client authorized draft editing. Submission requires separate permission.</p>}
+            <input type="search" className="w-full rounded-xl border p-3" placeholder="Search by name or specialisation" aria-label="Find reviewer" value={search} onChange={e=>setSearch(e.target.value)}/>
             <div className="max-h-[38vh] space-y-2 overflow-y-auto pr-1">
               {reviewers.length === 0 && <p className="text-sm text-[#667085]">No reviewers yet — create one first.</p>}
-              {reviewers.map((reviewer) => {
+              {reviewers.filter(r=>[r.name,r.specialisation].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((reviewer) => {
                 const typeMatches = !reviewer.project_types?.length || reviewer.project_types.includes(detail.project_type);
                 return (
                   <button
@@ -316,7 +320,8 @@ function AssignModal({ projectId, reviewers, onClose, onDone }) {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Btn onClick={assign} disabled={busy} data-testid="assign-confirm-btn">
+              {selectedReviewer && <p>Selected · {reviewers.find(r=>r.id===selectedReviewer)?.name}</p>}
+              <Btn onClick={assign} disabled={busy || !selectedReviewer} data-testid="assign-confirm-btn">
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />} {detail.reviewer_id ? "Reassign" : "Assign"}
               </Btn>
               {detail.reviewer_id && (

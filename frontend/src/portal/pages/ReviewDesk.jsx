@@ -156,6 +156,7 @@ export default function ReviewDesk({
           <button
             key={g.id}
             aria-pressed={i === category}
+            disabled={p.status==="draft" && i > (p.current_category_index || 0)}
             onClick={() => {
               setCategory(i);
               select(0);
@@ -218,7 +219,7 @@ export default function ReviewDesk({
             <ReviewerClaim
               project={p}
               item={item}
-              editable={editable&&!decision}
+              editable={!decision && (editable || (p.status==="draft" && p.draft_authorized && category <= (p.current_category_index || 0)))}
               busy={busy}
               onSaved={(id) => {
                 mark((old) => ({ ...old, [id]: false }));

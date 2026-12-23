@@ -1,3 +1,4 @@
+import DraftWork from "@/workspace/DraftWork";
 import {toast} from 'sonner';
 import {Panel, SearchField, Skeleton} from "@/theme/Controls";
 import {canEdit, billsSection} from './auditRights';
@@ -83,7 +84,7 @@ export default function EnergyWorkspace({role}) {
   const [notice, setNotice] = useState('');
   const [year, setYear] = useState('all');
   const [search, setSearch] = useState('');
-  const [assigned, setAssigned] = useState('');
+
   const [tools, setTools] = useState(false);
   const [adminTools, setAdminTools] = useState('');
   const dirtyRef = useRef(false);
@@ -126,7 +127,7 @@ export default function EnergyWorkspace({role}) {
   }, [view.audit, role]);
 
   useEffect(() => {
-    let live = true; setLoading(true); setError(''); setAudit(null); setAssigned('');
+    let live = true; setLoading(true); setError(''); setAudit(null);
     refresh().catch(e => {if (live) setError(errorMessage(e));}).finally(() => {if (live) setLoading(false);});
     return () => {live = false; requestSequence.current += 1;};
   }, [refresh]);
@@ -250,7 +251,9 @@ export default function EnergyWorkspace({role}) {
             : <>
               {(!rights || audit.chat_access) && <Room key={audit.id} pid={audit.id} energy/>}
               <div className="ea-project-status"><div><span className="ea-status">{pretty(audit.status)}</span><span>{audit.form_progress?.completed || 0}/{audit.form_progress?.total || 12} sections complete</span>{(!rights || rights[billsSection]) && <span>{audit.analysis?.confirmed_bills || 0}/12 bills confirmed</span>}</div>{rights ? <p>Shared audit</p> : <p>Auditor: <strong>{audit.assignee?.name || 'Awaiting assignment'}</strong></p>}</div>
-              {role === 'admin' && <section className="ea-assignment"><div><h2>{audit.auditor_id ? 'Assigned auditor' : 'Assign an auditor'}</h2><p>Choose an approved professional for this project.</p></div><label>Auditor<select value={assigned} onChange={event => setAssigned(event.target.value)}><option value="">Select approved auditor</option>{auditors.filter(person => person.auditor_status === 'approved' && !!person.is_demo === !!audit.is_demo && (!audit.is_demo || person.demo_batch_id === audit.demo_batch_id)).map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label><button disabled={!assigned || busy} onClick={() => run(() => api.post(`${base}/assign`, {auditor_id: assigned}), true, 'Auditor assignment updated.')}>{audit.auditor_id ? 'Reassign auditor' : 'Assign auditor'}</button></section>}
+              {!rights && <DraftWork key={'draft'+audit.id} project={audit} role={role} energy reload={refresh}/>}
+              {role === 'admin' && (audit.status==='draft' ? audit.draft_authorized && !audit.auditor_id : ['assigned','submitted','under_review','changes_requested'].includes(audit.status)) &&
+                <AuditorPicker key={audit.id} audit={audit} auditors={auditors} run={run} busy={busy} base={base}/>}
               {role === 'auditor' && audit.status === 'assigned' && <div className="ea-inline-info"><div><strong>This audit is assigned to you</strong><p>Begin the review when you are ready to check its data and documents.</p></div><button className="cw-primary" disabled={busy} onClick={() => run(() => api.post(`${base}/review/start`), true, 'Review started. The client can see this update in the timeline.')}><CheckCircle2 size={16}/> Start review</button></div>}
               <nav className="ea-primary-tabs" aria-label="Audit sections">{tabs.map(([id, label]) => <button type="button" disabled={busy} key={id} className={activeTab === id ? 'is-active' : ''} aria-pressed={activeTab === id} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}{!rights && <button type="button" disabled={busy} aria-expanded={tools} onClick={() => setTools(!tools)}><Settings2 size={16}/> More tools</button>}</nav>
               {!rights && (tools || secondaryTabs.some(([id]) => id === activeTab)) && <nav className="cw-section-nav ea-secondary-tabs" aria-label="Additional project tools">{secondaryTabs.map(([id, label]) => <button key={id} disabled={busy} className={activeTab === id ? 'cw-section-active' : ''} onClick={() => navigate({audit: audit.id, tab: id})}>{label}</button>)}</nav>}
@@ -264,5 +267,45 @@ export default function EnergyWorkspace({role}) {
               {activeTab === 'actions' && <ActionPlans base={base}/>}
               {activeTab === 'professional' && <ProfessionalReview role={role} base={base} run={run} selected={audit.id}/>}
             </>}
+  </section>;
+}
+
+function AuditorPicker({audit, auditors, run, busy, base}) {
+  const [open,setOpen] = useState(false);
+  const [query,setQuery] = useState("");
+  const [selected,choose] = useState("");
+  const [instructions,setInstructions] = useState("");
+  const options = auditors.filter(a=>a.auditor_status==="approved" && a.active && a.id!==audit.auditor_id &&
+    !!a.is_demo===!!audit.is_demo && (!audit.is_demo || a.demo_batch_id===audit.demo_batch_id) &&
+    a.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const person = options.find(a=>a.id===selected);
+  async function confirm() {
+    const result = await run(()=>api.post(base+"/assign",{auditor_id:selected,instructions}),true,"Auditor assignment updated.");
+    if (result.ok) setOpen(false);
+    else {setOpen(false); toast.error("Could not assign. Check the audit message.");}
+  }
+  const title = audit.auditor_id ? "Reassign auditor" : "Assign auditor";
+  return <section className="ea-assignment">
+    <strong>{audit.assignee?.name || "Select an approved auditor"}</strong>
+    <button type="button" disabled={busy} onClick={()=>setOpen(true)}>{title}</button>
+    {open && <Panel title={title} compact close={()=>!busy && setOpen(false)}>
+      <div className="space-y-3 p-4">
+        <p>{audit.name} · {audit.status==="draft" ? "Draft editing authorized" : "Professional review"}</p>
+        <input className="w-full rounded-xl border p-3" type="search" aria-label="Find auditor" placeholder="Search by name" value={query} onChange={e=>{setQuery(e.target.value);choose("");}}/>
+        <div className="max-h-60 space-y-2 overflow-y-auto">
+          {!options.length && <p>No matching auditors</p>}
+          {options.map(a=>{
+            const load = a.active_assignments || 0;
+            const limit = a.max_workload || 5;
+            const full = load>=limit || a.available===false;
+            return <button type="button" className="flex w-full flex-wrap justify-between gap-2 rounded-xl border p-3 aria-pressed:bg-emerald-100 disabled:opacity-50" key={a.id} aria-pressed={selected===a.id} disabled={full || busy} onClick={()=>choose(a.id)}>
+              <strong>{a.name}</strong><span>{load}/{limit} active · {full ? "Unavailable" : "Available"}</span>
+            </button>;
+          })}
+        </div>
+        <textarea className="w-full rounded-xl border p-3" aria-label="Instructions" placeholder="Instructions for the auditor" maxLength={1000} value={instructions} onChange={e=>setInstructions(e.target.value)}/>
+        <button type="button" disabled={!person || busy} className="cw-primary" onClick={confirm}>Confirm assignment {person && "· "+person.name}</button>
+      </div>
+    </Panel>}
   </section>;
 }

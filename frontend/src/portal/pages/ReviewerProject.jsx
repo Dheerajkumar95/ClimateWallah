@@ -1,3 +1,4 @@
+import DraftWork from "@/workspace/DraftWork";
 import ReviewDesk from "./ReviewDesk";
 import Room from "@/portal/pages/Room";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -105,6 +106,7 @@ export default function ReviewerProject() {
         </div>
       } />
       <Room key={id} pid={id} status={p.status}/>
+      <DraftWork key={"draft"+id} project={p} role="reviewer" reload={load}/>
       {editable && !p.assisted && <p className="my-3 rounded-xl bg-slate-50 p-3 text-sm">
         To edit claims, ask the client to enable reviewer assistance in Team &amp; access. Refresh after permission is granted.
       </p>}
@@ -114,7 +116,7 @@ export default function ReviewerProject() {
         <ShieldCheck className="h-4 w-4 text-natural-green" /> Your recommendation goes to the administrator for internal review. The rating authority issues official certification.
       </div>
 
-      {!editable && (
+      {!editable && p.status!=="draft" && (
         <div className="mb-5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 text-sm">This project is {p.status.replace(/_/g, " ")} and is read-only for review.</div>
       )}
 

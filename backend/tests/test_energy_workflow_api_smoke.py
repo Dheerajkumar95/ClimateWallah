@@ -89,10 +89,27 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.put(base+'/form/1_Project_Site', json={'revision': 1, 'cells': project})).status_code == 403
             assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 409
             await login('client')
+            work = base+'/draft-work'
+            assert (await c.put(work,json={'action':'authorize'})).status_code == 200
+            await login('admin')
+            assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 200
+            await login('auditor')
+            assert (await c.get(base)).json()['status'] == 'draft'
+            assert (await c.post(base+'/review/start')).status_code == 409
+            assert (await c.post(base+'/submit')).status_code == 403
+            assert (await c.put(work,json={'action':'allow_submit'})).status_code == 403
+            assert (await c.put(work,json={'action':'awaiting_information','note':'Please confirm the address'})).status_code == 200
+            await login('client')
+            assert (await c.get(base)).json()['draft_note']=='Please confirm the address'
+            assert (await c.put(work,json={'action':'allow_submit'})).status_code == 200
+            await login('auditor')
+            assert (await c.post(base+'/submit')).status_code == 400
+            assert (await c.put(work,json={'action':'in_progress'})).status_code == 200
             competing = await asyncio.gather(*[
                 c.put(base+'/form/1_Project_Site', json={'revision': 1, 'cells': project, 'complete': True, 'notes': note})
                 for note in ('Saved from first window', 'Saved from second window')])
             assert sorted(r.status_code for r in competing) == [200, 409]
+            await login('client')
             revision = 2
             for section in schema['sections'][1:-1]:
                 body = {'revision': revision, 'cells': {}, 'complete': True}
@@ -196,9 +213,9 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.post(base+'/analysis/generate', json={})).status_code == 409
             assert (await c.get(base+'/analysis')).json()['status'] == 'generating'
             await db.energy_audits.update_one({'id': audit['id']}, {'$unset': {'analysis_generation': ''}})
+            await login('auditor')
             assert (await c.post(base+'/submit')).status_code == 200
-            await login('admin')
-            assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 200
+            assert (await c.put(work,json={'action':'in_progress'})).status_code == 409
             await login('unassigned')
             assert (await c.get(base)).status_code == 404
             await login('auditor')

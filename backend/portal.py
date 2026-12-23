@@ -577,9 +577,11 @@ async def portal_me(request: Request, response: Response, user: dict = Depends(g
 
 # ---------------- Client: projects + wizard ----------------
 # List views only need score inputs. Avoid fetching evidence, chats and history.
+from app.services import draft_assignment as drafts
+
 SUMMARY_FIELDS = {"_id":0, **{key:1 for key in (
     "id","name","project_type","certification_type","occupancy_type","status","location.city",
-    "reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
+    "draft_authorized","draft_stage","reporting_year","building_info","responses","client_id","reviewer_id","created_at","updated_at",
     "submitted_at","review_payment","template_snapshot.under_configuration","template_snapshot.thresholds",
     "template_snapshot.total_max","template_snapshot.categories.id","template_snapshot.categories.max_points",
     "template_snapshot.categories.criteria.id","template_snapshot.categories.criteria.mandatory",
@@ -599,6 +601,7 @@ async def _project_rows(docs, include_reviewers=False):
     rows=[]
     for project in docs:
         row=_project_summary(project)
+        row.update(draft_authorized=project.get("draft_authorized"),draft_stage=project.get("draft_stage"))
         row["client"]=people.get(project.get("client_id"),{})
         if include_reviewers and project.get("reviewer_id"):
             person=people.get(project["reviewer_id"],{})
@@ -802,7 +805,8 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
     tpl = project_view_template(p)
     score = score_project(p)
     return {
-        "project": {"id": p["id"], "name": p["name"], "project_type": p["project_type"],
+        "project": {**{k:p.get(k) for k in ("reviewer_id","draft_professional","draft_stage","draft_authorized","draft_submit","draft_note","assisted")},
+                    "id": p["id"], "name": p["name"], "project_type": p["project_type"],
                     "occupancy_type": p.get("occupancy_type", "owner"), "status": p.get("status", "draft"),
                     "certification_type": p.get("certification_type", "IGBC"),
                     "rating_system": tpl.get("name"), "version": tpl.get("version")},
@@ -1101,8 +1105,22 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
             raise
         p,role=await room(project_id,user)
         require(p,user,role,"submit")
-    if p.get("under_configuration"):
-        raise HTTPException(status_code=409, detail="Checklist under configuration — this project type cannot be submitted yet.")
+    return await _submit_checked(p, user)
+
+
+@portal.post("/reviewer/projects/{project_id}/submit-draft")
+async def submit_prepared(project_id:str, user:dict=Depends(current_reviewer_write)):
+    p = await db.certification_projects.find_one({"id":project_id,"reviewer_id":user["id"]},{"_id":0})
+    if not p:
+        raise HTTPException(404,"Assignment not found.")
+    drafts.require_submission(p,user,"reviewer_id","assisted")
+    return await _submit_checked(p,user)
+
+
+async def _submit_checked(p,user):
+    project_id = p["id"]
+    if p.get("under_configuration") or project_view_template(p).get("under_configuration"):
+        raise HTTPException(409, "Checklist under configuration.")
     if p.get("status") not in ("draft", "changes_requested"):
         raise HTTPException(status_code=409, detail="Project is already under review.")
     score = score_project(p)
@@ -1130,7 +1148,7 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     result = await db.certification_projects.update_one(
         {"id": project_id, "status": p["status"], "updated_at": p.get("updated_at"),"members":p.get("members")},
         {"$set": {
-            "status": new_status,
+            "status": new_status, "submitted_by":user["id"], "draft_submit":False, "draft_stage":"",
             "version": snapshot["version"],
             "complimentary_submission": not fee_required,
             "submitted_at": snapshot["submitted_at"],
@@ -1140,6 +1158,8 @@ async def submit_client_project(project_id: str, user: dict = Depends(current_cl
     if not result.matched_count:
         raise HTTPException(409, "Draft changed. Refresh and review before submitting.")
     await _add_timeline(project_id, "Submitted", p.get("status"), new_status, user.get("name") or "Client")
+    if p.get("draft_authorized"):
+        await drafts.alert(p,p["client_id"] if user["role"]=="reviewer" else p.get("reviewer_id"),"Project submitted for review")
     return {"submitted": True, "version": snapshot["version"], "score": score, "status": new_status}
 
 
@@ -1397,7 +1417,7 @@ async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
         {"_id": 0, "password_hash": 0, "payout_profile.encrypted": 0},
     ).sort("created_at", -1).to_list(1000)
     settings=await billing_settings()
-    active=["assigned","under_review","changes_requested"]
+    active=["draft","assigned","under_review","changes_requested"]
     complete=["forwarded","certified","rejected"]
     groups=db.certification_projects.aggregate([
         {"$match":{"reviewer_id":{"$in":[r["id"] for r in rows]},"status":{"$in":active+complete}}},
@@ -1617,11 +1637,19 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         raise HTTPException(status_code=409, detail=reason)
     active_workload = await db.certification_projects.count_documents({
         "reviewer_id": reviewer["id"],
-        "status": {"$in": ["assigned", "under_review", "changes_requested"]},
+        "status": {"$in": ["draft", "assigned", "under_review", "changes_requested"]},
     })
     if active_workload >= int(reviewer.get("max_workload") or 5):
         raise HTTPException(status_code=409, detail="Reviewer has reached the maximum active workload.")
-    if project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
+    draft = project["status"] == "draft"
+    target = "draft" if draft else "assigned"
+    extra = {}
+    if draft:
+        drafts.require_assignment(project,"reviewer_id")
+        if project_view_template(project).get("under_configuration"):
+            raise HTTPException(409,"Checklist under configuration.")
+        extra = dict(draft_professional=reviewer["name"],assisted=True,draft_stage="In progress",draft_submit=False)
+    elif project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
         raise HTTPException(status_code=409, detail="Only submitted/under-review projects can be assigned.")
     await reserve(reviewer,data.project_id,await billing_settings())
     is_reassign = bool(project.get("reviewer_id")) and project.get("reviewer_id") != data.reviewer_id
@@ -1634,8 +1662,9 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         "by": user.get("name") or "Admin", "at": now_iso(),
     }
     result = await db.certification_projects.update_one(
-        {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id")},
-        {"$set": {"reviewer_id": data.reviewer_id, "status": "assigned",
+        {"id": data.project_id, "status": project["status"], "reviewer_id": project.get("reviewer_id"),
+         "draft_authorized":project.get("draft_authorized")},
+        {"$set": {**extra,"reviewer_id": data.reviewer_id, "status": target,
                   "assignment": {"due_date": data.due_date, "priority": data.priority, "instructions": data.instructions, "assigned_at": now_iso()},
                   "updated_at": now_iso()},
          "$push": {"assignment_history": hist}},
@@ -1651,7 +1680,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
     data.project_id,
     "Reviewer Reassigned" if is_reassign else "Reviewer Assigned",
     project.get("status"),
-    "assigned",
+    target,
     user.get("name") or "Admin",
     note=reviewer.get("name"),
 )
@@ -1673,30 +1702,31 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         "success",
     )
 
-    # Reviewer email - send in background
-    background_tasks.add_task(
-        _portal_email,
-        data.reviewer_id,
-        "New ClimateWallah review assignment",
-        (
-            f"You have been assigned to review "
-            f"<b>{project.get('name') or 'a certification project'}</b>. "
-            f"Due date: <b>{data.due_date or 'not specified'}</b>. "
-            "Please sign in to begin the assessment."
-        ),
-    )
+    if not draft:
+        # Reviewer email - send in background
+        background_tasks.add_task(
+            _portal_email,
+            data.reviewer_id,
+            "New ClimateWallah review assignment",
+            (
+                f"You have been assigned to review "
+                f"<b>{project.get('name') or 'a certification project'}</b>. "
+                f"Due date: <b>{data.due_date or 'not specified'}</b>. "
+                "Please sign in to begin the assessment."
+            ),
+        )
 
-    # Client email - send in background
-    background_tasks.add_task(
-        _portal_email,
-        project.get("client_id"),
-        "Reviewer assigned to your ClimateWallah project",
-        (
-            f"A reviewer has been assigned to "
-            f"<b>{project.get('name') or 'your project'}</b>. "
-            "You can track progress from your portal dashboard."
-        ),
-    )
+        # Client email - send in background
+        background_tasks.add_task(
+            _portal_email,
+            project.get("client_id"),
+            "Reviewer assigned to your ClimateWallah project",
+            (
+                f"A reviewer has been assigned to "
+                f"<b>{project.get('name') or 'your project'}</b>. "
+                "You can track progress from your portal dashboard."
+            ),
+        )
 
     await record_audit(
         user,

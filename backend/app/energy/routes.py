@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, EmailStr
 from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from database import db
+from app.services import draft_assignment as drafts
 from app.services.plans import paid, reserve, policy
 from portal_auth import require_role, require_role_write
 from auth import hash_password
@@ -43,7 +44,9 @@ async def notify(a,u,title):
 class Create(BaseModel):
     building_id:str|None=None
     name:str=Field(min_length=2,max_length=150); city:str=Field(min_length=2,max_length=100); address:str=Field(default='',max_length=500); start:str; area:float|None=Field(default=None,gt=0)
-class Assignment(BaseModel): auditor_id:str
+class Assignment(BaseModel):
+    auditor_id:str
+    instructions:str = Field(default="", max_length=1000)
 class BillEdit(BaseModel):
     data:dict
     sha256:str|None=None
@@ -230,20 +233,42 @@ async def confirm(id:str,bid:str,p:BillEdit,u=Depends(write)):
     if not b.get('confirmed') or b.get('data')!=data:
         await mark_inputs_changed(id,u)
     await log(id,u,'Electricity bill confirmed',month=b['month'],bill_id=bid,before=b.get('data',{}),after=data); return {'ok':True}
+@router.put('/audits/{id}/draft-work')
+async def draft_work(id:str, data:drafts.DraftAction, u=Depends(write)):
+    audit = await access(id,u)
+    patch = await drafts.update_draft(audit,u,data,energy=True)
+    await log(id,u,"Draft " + data.action.replace("_"," "))
+    return patch
+
+
 @router.post('/audits/{id}/submit')
-async def submit(id:str,u=Depends(client_write)):
+async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
     a=await access(id,u)
     if a['status']!='draft': fail('Audit already submitted',409)
+    if u['role']=='auditor':
+        drafts.require_submission(a,u,'auditor_id','auditor_edit')
     if a.get('workflow_version',1)>=2:
         from .workflow import assert_ready
         bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
         await assert_ready(a,bills)
-    changed=await db.energy_audits.update_one({'id':id,'status':'draft'},{'$set':{'status':'submitted','submitted_at':now(),'updated_at':now()}})
+    guard = {k:a.get(k) for k in ('id','status','auditor_id','access_version','updated_at','draft_submit')}
+    changed=await db.energy_audits.update_one(guard,{'$set':{
+        'status':'assigned' if a.get('auditor_id') else 'submitted',
+        'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
     if not changed.modified_count: fail('Audit already submitted',409)
+    if a.get('auditor_id'):
+        await drafts.alert(a,a['client_id'] if u['role']=='auditor' else a['auditor_id'],'Audit submitted for review')
     await log(id,u,'Audit submitted'); return {'ok':True}
 @router.get('/auditors')
 async def auditors(u=Depends(require_role('admin'))):
-    return await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0,'payout_profile':0}).to_list(200)
+    rows = await db.users.find({'role':'auditor'},{'_id':0,'password_hash':0,'payout_profile':0}).to_list(200)
+    groups = db.energy_audits.aggregate([
+        {'$match':{'status':{'$in':ACTIVE_AUDITS},'auditor_id':{'$in':[r['id'] for r in rows]}}},
+        {'$group':{'_id':'$auditor_id','count':{'$sum':1}}}])
+    counts = {g['_id']:g['count'] async for g in groups}
+    for row in rows:
+        row['active_assignments'] = counts.get(row['id'],0)
+    return rows
 @router.post('/auditors')
 async def add_auditor(p:Auditor,u=Depends(admin_write)):
     email=str(p.email).lower()
@@ -260,10 +285,16 @@ async def approve(id:str,u=Depends(admin_write)):
     if a.get('registration_source')=='self' and (not a.get('email_verified') or not await db.energy_credentials.find_one({'auditor_id':id,'kind':{'$in':['qualification','accreditation']}})): fail('Verified email and qualification/accreditation document required')
     await db.users.update_one({'id':id},{'$set':{'auditor_status':'approved','requires_subscription':True,'approved_by':u['id'],'approved_at':now()}})
     sent=await send_email(a['email'],'ClimateWallah auditor account approved','Use the portal Forgot password option to set your password. Auditor ID: '+a['public_id'],'<p>Use the portal Forgot password option to set your password.</p>'); return {'email_sent':sent}
+ACTIVE_AUDITS = ['draft','assigned','under_review','changes_requested']
+
 @router.post('/audits/{id}/assign')
 async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     a=await access(id,u)
-    if a.get('workflow_version',1)>=2 and a['status']=='draft': fail('The client must submit the completed audit before assignment',409)
+    draft = a['status']=='draft'
+    if draft:
+        drafts.require_assignment(a,'auditor_id')
+    elif a['status'] not in ('submitted','assigned','under_review','changes_requested'):
+        fail('Audit is locked.',409)
     auditor=await db.users.find_one({'id':p.auditor_id,'role':'auditor','auditor_status':'approved','active':True})
     if not auditor: fail('Approved auditor required')
     require_same_demo_scope(a, auditor)
@@ -273,10 +304,21 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
         from marketplace import _subscription_state
         if not _subscription_state(auditor)["active"]:
             fail("Auditor subscription inactive",409)
+    active = await db.energy_audits.count_documents({'auditor_id':p.auditor_id,'status':{'$in':ACTIVE_AUDITS}})
+    if active >= int(auditor.get('max_workload') or 5) or auditor.get('available') is False:
+        fail('Auditor is unavailable or at capacity.',409)
     await reserve(auditor,id,settings)
-    assigned = await db.energy_audits.update_one({'id':id, 'status':a['status']},{'$set':{'auditor_id':p.auditor_id,'auditor_edit':False,'status':'assigned','assigned_at':now(),'updated_at':now()},'$inc':{'access_version':1}})
+    guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','updated_at')}
+    fields = {'auditor_id':p.auditor_id,'auditor_edit':draft,'status':'draft' if draft else 'assigned',
+              'draft_stage':'In progress' if draft else '', 'draft_submit':False,
+              'assignment':{'instructions':p.instructions.strip()},'assigned_at':now(),'updated_at':now()}
+    assigned = await db.energy_audits.update_one(guard,{'$set':fields,'$inc':{'access_version':1}})
     if not assigned.matched_count: fail('Audit changed. Refresh before assigning.',409)
     await log(id,u,'Auditor reassigned' if a.get('auditor_id') else 'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
+    if draft:
+        await drafts.alert(a,p.auditor_id,'New audit draft assigned')
+        await drafts.alert(a,a['client_id'],'Auditor assigned to draft')
+        return {'ok':True}
     await notify({**a,'auditor_id':p.auditor_id},{'role':'client'},'New audit assigned'); await notify(a,u,'Energy auditor assigned'); return {'ok':True}
 @router.post('/audits/{id}/messages')
 async def message(id:str,p:Message,u=Depends(write)):
