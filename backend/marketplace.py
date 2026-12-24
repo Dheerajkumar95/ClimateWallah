@@ -1121,8 +1121,7 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
         {"$set": {"status": "applying", "payment_id": payment_id, "razorpay_payment_id": payment_id if provider == "razorpay" else None, "updated_at": now_iso()}},
         return_document=ReturnDocument.AFTER,
     )
-    if len(claimed) != len(selected_ids):
-        await ledger.release(payout_id)
+    if not claimed:
         current = await db.payment_orders.find_one({"id": order["id"]}, {"_id": 0}) or {}
         if current.get("status") == "paid":
             return
@@ -1629,8 +1628,10 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
             if not fund_id:
                 fund = await create_fund_account(contact_id, sensitive, credentials)
                 fund_id = fund["id"]
-            await db.users.update_one({"id": reviewer["id"], "payout_profile.encrypted": profile["encrypted"]},
+            saved = await db.users.update_one({"id": reviewer["id"], "payout_profile.encrypted": profile["encrypted"]},
                 {"$set": {"payout_profile.razorpay_contact_id": contact_id, "payout_profile.razorpay_fund_account_id": fund_id}})
+            if not saved.matched_count or not paid(await billing_settings()):
+                raise ValueError("Payout details or payment mode changed.")
             attempted = True
             response = await create_payout(fund_id, amount, payout_id, "ClimateWallah review", credentials)
             await ledger.settle(payout, response)
@@ -1644,6 +1645,8 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
             await db.reviewer_earnings.update_many({"payout_id": payout_id, "status": "processing"},
                 {"$set": {"status": "approved", "updated_at": now_iso()}, "$unset": {"payout_id": "", "payout_reserved_at": ""}})
             raise HTTPException(502, "Payout provider failed. Earnings were released for a safe retry.")
+    if payout["status"] in {"failed", "cancelled", "rejected", "reversed"}:
+        raise HTTPException(502, "Transfer failed. Refresh payout history before retrying.")
     await _notify(reviewer["id"], f"payout-created-{payout_id}", "Payout initiated", f"A payout of ₹{amount/100:,.2f} has been initiated.", "info")
     return payout
 

@@ -58,7 +58,11 @@ export default function BillingPayouts() {
 
   const createPayout = async () => {
     setBusy(true); try { const { data } = await api.post("/admin/portal/payouts", { reviewer_id: payoutReviewer.reviewer_id, earning_ids: payoutReviewer.items.map((x) => x.id), notes: "Month-end professional payout" }); toast.success(data.status === "awaiting_manual_transfer" ? "Manual payout batch created" : "Payout initiated"); setPayoutReviewer(null); await load(); }
-    catch (error) { toast.error(apiError(error.response?.data?.detail)); } finally { setBusy(false); }
+    catch (error) {
+      toast.error(apiError(error.response?.data?.detail));
+      setPayoutReviewer(null);
+      await load();
+    } finally { setBusy(false); }
   };
 
   const completeManual = async () => {
@@ -125,7 +129,7 @@ export default function BillingPayouts() {
     <PayoutGroups enabled={enabled} groups={groups} onSelect={setPayoutReviewer} />
     <section className="cw-billing-section cw-raised" aria-labelledby="payout-history-title"><h2 id="payout-history-title">Payout history</h2>
       <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
-        {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || "—"}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{enabled && p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
+        {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || p.id}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{enabled && p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
         {!payouts.length && <tr><td colSpan="7" className="cw-billing-empty">No payout history yet.</td></tr>}
       </tbody></table></div>
     </section>
@@ -148,7 +152,7 @@ function PendingEarnings({rows, enabled, reload}) {
     if (!enabled || saving) return;
     setSaving(true);
     try {
-      await api.post("/admin/portal/payouts/earnings/" + selected.id + "/approve", {base_paise: base, reason});
+      await api.post("/admin/portal/payouts/earnings/" + selected.id + "/approve", {base_paise: base, reason: changed ? reason : ""});
       select(null);
       toast.success("Earning approved");
       await reload();

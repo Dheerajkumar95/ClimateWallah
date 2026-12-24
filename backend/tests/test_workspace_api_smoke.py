@@ -224,10 +224,28 @@ def test_private_workspace_flow(monkeypatch):
         with pytest.raises(HTTPException):
             await market.mark_payout_paid(payout["id"], market.ManualPaidInput(utr="other"), admin)
         event = {"id":"pout_"+batch,"amount":10000,"currency":"INR","reference_id":batch,"status":"processed"}
-        remote = {"id":batch, "amount_paise":10000, "provider":"razorpayx", "status":"needs_reconciliation", "reviewer_id":owner}
+        remote = {"id":batch, "amount_paise":10000, "provider":"razorpayx", "status":"needs_reconciliation", "reviewer_id":user_ids["auditor"]}
         await db.payouts.insert_one(remote.copy())
         assert await ledger.settle(remote,event)
         assert not await ledger.settle(remote,{**event,"status":"failed"})
         assert (await db.payouts.find_one({"id":batch}))["status"] == "processed"
+
+        # An auditor needs an issued report on this exact assignment.
+        audit_id = uuid.uuid4().hex
+        audit = {"id":audit_id, "name":"Issued audit", "auditor_id":user_ids["auditor"],
+                 "status":"completed", "latest_review_id":batch, "assignment_version":1}
+        await db.energy_audits.insert_one(audit.copy())
+        await ledger.accrue(audit, {**settings, "auditor_project_earning_paise":10000}, energy=True)
+        claim = await db.reviewer_earnings.find_one({"project_id":audit_id})
+        auditor = await db.users.find_one({"id":user_ids["auditor"]})
+        with pytest.raises(HTTPException):
+            await ledger.validate_final([claim], auditor)
+        await db.energy_reviews.insert_one({"audit_id":audit_id, "id":batch, "status":"issued", "auditor_id":auditor["id"]})
+        await ledger.validate_final([claim], auditor)
+        await db.reviewer_earnings.update_one({"id":claim["id"]},{"$set":{"status":"processing","payout_id":batch}})
+        assert not await ledger.settle(remote, event)
+        assert (await db.reviewer_earnings.find_one({"id":claim["id"]}))["status"] == "paid"
+        assert await ledger.settle(remote, {**event,"status":"reversed"})
+        assert (await db.reviewer_earnings.find_one({"id":claim["id"]}))["status"] == "approved"
 
     asyncio.run(check())

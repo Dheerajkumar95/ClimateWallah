@@ -57,7 +57,7 @@ async def validate_final(rows, person):
         if (not p or is_demo_principal(p) or is_demo_principal(person)
                 or row["reviewer_id"] != person["id"] or row.get("payment_mode", "live") != "live"
                 or row.get("kind") != ("energy_audit" if energy else "project_review")
-                or row.get("assignment_version", 0) != p.get("assignment_version", 0)
+                or ("assignment_version" in row and row["assignment_version"] != p.get("assignment_version", 0))
                 or (energy and (p["id"], p.get("latest_review_id")) not in issued)
                 or (not energy and p.get("forwarded_by", person["id"]) != person["id"])):
             raise HTTPException(409, "Earning does not match the final professional assignment.")
@@ -76,7 +76,7 @@ async def settle(payout, entity):
             or entity.get("currency") != "INR" or entity.get("reference_id") != payout["id"]):
         raise HTTPException(409, "Payout reference or amount mismatch.")
     if status not in failed | {"processed", "queued", "pending", "processing", "scheduled"}:
-        return False
+        raise HTTPException(409, "Unrecognized transfer state.")
     guard = {"id": payout["id"], "provider": "razorpayx", "razorpay_payout_id": {"$in": [None, entity["id"]]},
              "status": {"$nin": list(failed) + ([] if status == "reversed" else ["processed"])}}
     changes = {"status": status, "razorpay_payout_id": entity["id"], "updated_at": stamp()}
@@ -93,4 +93,4 @@ async def settle(payout, entity):
 
 async def mark_earnings_paid(payout):
     await db.reviewer_earnings.update_many({"payout_id": payout["id"], "status": "processing"},
-        {"$set": {"status": "paid", "paid_at": payout["paid_at"], "utr": payout.get("utr")}})
+        {"$set": {"status": "paid", "paid_at": payout.get("paid_at") or payout["updated_at"], "utr": payout.get("utr")}})

@@ -262,7 +262,7 @@ async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
     changed=await db.energy_audits.update_one(guard,{'$set':{
         'status':'assigned' if a.get('auditor_id') else 'submitted',
         'auditor_edit':False,'draft_authorized':False,
-        'complimentary_submission':not paid(settings),'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
+        'complimentary_submission':not paid(settings) or bool((a.get('expert_request') or {}).get('complimentary') and (a.get('review_payment') or {}).get('status') != 'paid'),'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
     if not changed.modified_count: fail('Audit already submitted',409)
     if a.get('auditor_id'):
         await drafts.alert(a,a['client_id'] if u['role']=='auditor' else a['auditor_id'],'Audit submitted for review')
