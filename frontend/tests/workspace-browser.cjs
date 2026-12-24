@@ -60,6 +60,11 @@ async function run(){
           }
           const data={
             '/api/workspace/dashboard':overview,
+            '/api/admin/portal/payment-settings':{mode:'test',revision:0,can_manage:true},
+            '/api/admin/portal/billing-settings':{paid_mode:false,gst_rate:18,reviewer_plan_days:30},
+            '/api/admin/portal/earnings':[],
+            '/api/admin/portal/payouts':[],
+            '/api/admin/portal/transactions':[],
             '/api/admin/portal/certification-projects':[{...project,reviewer_id:'old',reviewer:{name:'Original'},claimed_total:3,total_max:100}],
             '/api/admin/portal/certification-projects/p':{...project,reviewer_id:'old',reviewer:{name:'Original'},assignment_version:1},
             '/api/admin/portal/certification-projects/assignment/options':[{id:'new',name:'New reviewer',available:true,max_workload:5,active_assignments:1}],
@@ -362,6 +367,19 @@ async function run(){
       await page.getByLabel('Manage certification').check();
       assert.ok(await page.getByLabel('View certification').isChecked());
       await check('admin permissions');
+      await open('/admin/certification/billing');
+      const live=page.getByRole('radio',{name:/Live Mode/});
+      await live.waitFor();
+      assert.ok(await page.getByRole('radio',{name:/Test Mode/}).isChecked());
+      assert.equal(await page.getByText(/QR \/ UPI/).count(),0);
+      await live.check();
+      const save=page.getByRole('button',{name:'Save payment settings'});
+      assert.ok(await save.isDisabled());
+      await page.getByLabel(/I confirm that Live Mode/).check();
+      assert.ok(await save.isEnabled());
+      await page.getByLabel('Key secret',{exact:true}).fill('synthetic');
+      assert.ok(await save.isDisabled());
+      await check('Razorpay settings');
       role='auditor';
       await open('/auditor/energy');
       await page.getByText('Your audits will appear here').waitFor();

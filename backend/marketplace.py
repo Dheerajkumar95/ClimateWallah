@@ -9,11 +9,12 @@ import os
 import random
 import re
 import uuid
+from typing import Literal
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import Response as FileResponse
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, StrictBool, StrictInt, field_validator
 from pymongo import ReturnDocument
 
 from app.services import storage
@@ -38,6 +39,7 @@ from app.services.razorpay_service import (
     test_connection as razorpay_test_connection,
     verify_checkout_signature,
     verify_webhook,
+    confirm_capture,
 )
 from app.services.payment_settings import payment_settings, save_payment_settings
 from app.services.secure_data import decrypt_json, encrypt_json
@@ -290,37 +292,21 @@ class PaymentOrderInput(BaseModel):
     @classmethod
     def valid_method(cls, value):
         value = (value or "").strip().lower()
-        if value not in {"razorpay", "qr"}:
-            raise ValueError("Choose Razorpay or QR/UPI.")
+        if value != "razorpay":
+            raise ValueError("Only Razorpay is supported.")
         return value
 
 
-class QrPaymentSubmitInput(BaseModel):
-    internal_id: str
-    utr: str
-
-    @field_validator("utr")
-    @classmethod
-    def valid_qr_utr(cls, value):
-        value = (value or "").strip()
-        if len(value) < 4 or len(value) > 100:
-            raise ValueError("Enter a valid UTR / transaction reference.")
-        return value
 
 
 class PaymentGatewaySettingsInput(BaseModel):
-    razorpay_enabled: bool = False
-    qr_enabled: bool = False
+    model_config = {"extra": "forbid"}
+    mode: Literal["test", "live"]
+    revision: StrictInt
+    confirm_live: StrictBool = False
     key_id: str | None = None
     key_secret: str | None = None
     payment_webhook_secret: str | None = None
-    upi_id: str | None = None
-    payee_name: str | None = None
-    qr_image_url: str | None = None
-
-
-class PaymentDecisionInput(BaseModel):
-    notes: str | None = None
 
 
 class ReviewerDecisionInput(BaseModel):
@@ -792,7 +778,7 @@ async def _reviewer_account(user: dict) -> dict:
     full = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0}) or user
     if full.get("role") == "auditor":
         full["reviewer_status"] = full.get("auditor_status")
-        full["requires_subscription"] = full.get("requires_subscription",False)
+        full["requires_subscription"] = True
     policy=await billing_settings()
     if not paid(policy):
         full["requires_subscription"] = False
@@ -932,17 +918,11 @@ async def update_payout_profile(data: BankDetailsInput, user: dict = Depends(req
     return {key: value for key, value in public.items() if key != "encrypted"}
 
 
-# ---------- Production payments: Razorpay + admin-verified QR/UPI ----------
+# ---------- Production payments: Razorpay ----------
 @marketplace.get("/payments/methods")
 async def public_payment_methods():
     settings = await payment_settings()
-    return {
-        "razorpay_enabled": bool(settings.get("razorpay_enabled") and settings.get("razorpay_configured")),
-        "qr_enabled": bool(settings.get("qr_enabled") and settings.get("upi_id")),
-        "upi_id": settings.get("upi_id") if settings.get("qr_enabled") else "",
-        "payee_name": settings.get("payee_name") if settings.get("qr_enabled") else "",
-        "qr_image_url": settings.get("qr_image_url") if settings.get("qr_enabled") else "",
-    }
+    return {"mode": settings["mode"], "razorpay_enabled": settings["razorpay_enabled"]}
 
 
 def _payment_order_response(row: dict) -> dict:
@@ -956,15 +936,11 @@ def _payment_order_response(row: dict) -> dict:
         "internal_id": row.get("id"),
         "quote": row.get("quote") or {},
     }
-    if row.get("provider") == "qr_upi":
-        response["upi_id"] = row.get("upi_id")
-        response["payee_name"] = row.get("payee_name")
-        response["qr_image_url"] = row.get("qr_image_url")
     return response
 
 
 async def _assert_live_payment(owner_id: str, project_id: str | None = None, order: dict | None = None) -> None:
-    """Cover creation, verification, admin QR approval and webhook application."""
+    """Cover creation, verification, webhook application."""
     owner = await db.users.find_one({"id": owner_id}, {"is_demo": 1, "email": 1})
     block_demo_external(owner, "Payment collection")
     block_demo_external(order, "Payment collection for demonstration records")
@@ -982,24 +958,19 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
     if quote.get("custom_quote"):
         raise HTTPException(409, quote.get("message"))
     settings = await payment_settings(include_secrets=True)
-    method = (method or "razorpay").strip().lower()
-    if method == "razorpay":
-        if not settings.get("razorpay_enabled"):
-            raise HTTPException(503, "Razorpay is currently disabled by Admin.")
-        credentials = settings.get("credentials") or {}
-        if not razorpay_configured(credentials):
-            raise HTTPException(503, "Razorpay credentials are not configured. Please contact Admin.")
-    elif method == "qr":
-        if not settings.get("qr_enabled") or not settings.get("upi_id"):
-            raise HTTPException(503, "QR / UPI payment is currently unavailable.")
-    else:
+    if method != "razorpay":
         raise HTTPException(400, "Unsupported payment method.")
+    credentials = settings.get("credentials") or {}
+    if not settings.get("razorpay_enabled") or not razorpay_configured(credentials):
+        raise HTTPException(503, "Razorpay is unavailable. Contact the administrator.")
 
-    request_key = f"{kind}:{owner_id}:{project_id or 'plan'}:{method}"
+    request_key = f"{kind}:{owner_id}:{project_id or 'plan'}:{method}:{settings.get('revision', 0)}:{quote['total_paise']}"
     existing = await db.payment_orders.find_one({
-        "request_key": request_key, "status": {"$in": ["created", "awaiting_payment", "verification_pending", "applying"]}
+        "request_key": request_key, "status": {"$in": ["created", "failed", "applying", "apply_failed"]}
     }, {"_id": 0})
     if existing:
+        if existing.get("status") in {"applying", "apply_failed"}:
+            raise HTTPException(409, "Payment processing. Check status before retrying.")
         if existing.get("provider") == "razorpay":
             existing["key_id"] = public_key(settings.get("credentials") or {})
         return _payment_order_response(existing)
@@ -1010,15 +981,6 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
         "amount_paise": quote["total_paise"], "quote": quote, "currency": "INR",
         "created_at": now_iso(), "updated_at": now_iso(),
     }
-    if method == "qr":
-        reference = f"QR-{uuid.uuid4().hex[:10].upper()}"
-        row = {**base, "provider": "qr_upi", "status": "awaiting_payment", "provider_order_id": reference,
-               "upi_id": settings.get("upi_id"), "payee_name": settings.get("payee_name"),
-               "qr_image_url": settings.get("qr_image_url")}
-        await db.payment_orders.insert_one(copy.deepcopy(row))
-        return _payment_order_response(row)
-
-    credentials = settings.get("credentials") or {}
     provider = await create_order(quote["total_paise"], internal_id, {"kind": kind, "owner_id": owner_id, "project_id": project_id or ""}, credentials)
     row = {**base, "provider_order_id": provider["id"], "razorpay_order_id": provider["id"],
            "provider": "razorpay", "status": "created"}
@@ -1044,6 +1006,8 @@ async def client_payment_order(project_id: str, data: PaymentOrderInput, user: d
         raise HTTPException(404, "Project not found")
     if project.get("status") not in {"draft", "changes_requested"}:
         raise HTTPException(409, "This project is not ready for a new payment.")
+    if (project.get("review_payment") or {}).get("status") == "paid":
+        raise HTTPException(409, "Already paid. Refresh the project and submit without paying again.")
     if missing_evidence(project,project_view_template(project)):
         raise HTTPException(409, "Complete evidence requirements before paying.")
     return await _make_payment_order("client_review_fee", user["id"], await project_review_quote(project), project_id, data.method)
@@ -1146,6 +1110,7 @@ async def verify_payment(data: CheckoutVerifyInput, user: dict = Depends(current
     settings = await payment_settings(include_secrets=True)
     if not verify_checkout_signature(data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature, settings.get("credentials") or {}):
         raise HTTPException(400, "Payment signature verification failed.")
+    await confirm_capture(order, data.razorpay_payment_id, settings["credentials"])
     await _apply_paid_order(order, data.razorpay_payment_id)
     return {"verified": True, "kind": order["kind"], "project_id": order.get("project_id")}
 
@@ -1159,38 +1124,9 @@ async def verify_reviewer_payment(data: CheckoutVerifyInput, user: dict = Depend
     settings = await payment_settings(include_secrets=True)
     if not verify_checkout_signature(data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature, settings.get("credentials") or {}):
         raise HTTPException(400, "Payment signature verification failed.")
+    await confirm_capture(order, data.razorpay_payment_id, settings["credentials"])
     await _apply_paid_order(order, data.razorpay_payment_id)
     return {"verified": True, "subscription": _subscription_state(await db.users.find_one({"id": user["id"]}) or user)}
-
-
-async def _submit_qr_payment(internal_id: str, utr: str, owner_id: str, kind: str) -> dict:
-    duplicate = await db.payment_orders.find_one({"transaction_id": utr, "provider": "qr_upi", "id": {"$ne": internal_id}}, {"_id": 0, "id": 1})
-    if duplicate:
-        raise HTTPException(409, "This UTR / transaction reference has already been submitted.")
-    order = await db.payment_orders.find_one({"id": internal_id, "owner_id": owner_id, "kind": kind, "provider": "qr_upi"}, {"_id": 0})
-    if not order:
-        raise HTTPException(404, "QR payment order not found.")
-    await _assert_live_payment(owner_id, order.get("project_id"), order)
-    if order.get("status") == "paid":
-        return order
-    if order.get("status") not in {"awaiting_payment", "rejected"}:
-        raise HTTPException(409, "This payment is already awaiting verification.")
-    await db.payment_orders.update_one({"id": internal_id}, {"$set": {
-        "transaction_id": utr.strip(), "status": "verification_pending", "submitted_at": now_iso(), "updated_at": now_iso()
-    }})
-    await _notify_admins(f"qr-payment-{internal_id}", "QR / UPI payment awaiting verification",
-                         f"A {kind.replace('_', ' ')} payment of ₹{order['amount_paise']/100:,.2f} was submitted with UTR {utr.strip()}.", "info")
-    return {"verified": False, "status": "verification_pending", "transaction_id": utr.strip()}
-
-
-@marketplace.post("/payments/qr-submit")
-async def submit_client_qr_payment(data: QrPaymentSubmitInput, user: dict = Depends(current_client_write)):
-    return await _submit_qr_payment(data.internal_id, data.utr, user["id"], "client_review_fee")
-
-
-@marketplace.post("/reviewer/payments/qr-submit")
-async def submit_reviewer_qr_payment(data: QrPaymentSubmitInput, user: dict = Depends(require_role_write("reviewer","auditor"))):
-    return await _submit_qr_payment(data.internal_id, data.utr, user["id"], user["role"]+"_monthly_plan")
 
 
 @marketplace.get("/payments/orders/{internal_id}/status")
@@ -1253,6 +1189,8 @@ async def razorpay_webhook(request: Request):
     payload = json.loads(body)
     event = payload.get("event", "")
     payment = (((payload.get("payload") or {}).get("payment") or {}).get("entity") or {})
+    if not payment.get("order_id"):
+        return {"received": True}
     order = await db.payment_orders.find_one({"razorpay_order_id": payment.get("order_id"), "provider": "razorpay"}, {"_id": 0})
     if order and event in {"payment.captured", "order.paid"}:
         if (not payment.get("id") or payment.get("currency")!=order.get("currency","INR")
@@ -1389,14 +1327,14 @@ async def get_billing_settings(user: dict = Depends(current_admin_portal)):
 
 @marketplace.put("/admin/portal/billing-settings")
 async def put_billing_settings(payload: dict, user: dict = Depends(current_admin_portal_write)):
-    allowed = {"paid_mode","auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
+    if "paid_mode" in payload or "gateway" in payload:
+        raise HTTPException(400, "Use payment settings to change the payment mode.")
+    allowed = {"auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
     clean = {key: value for key, value in payload.items() if key in allowed}
     if not clean:
         raise HTTPException(400, "No supported billing settings supplied.")
 
     try:
-        if "paid_mode" in clean and type(clean["paid_mode"]) is not bool:
-            raise ValueError
         for key in ("reviewer_monthly_limit","auditor_monthly_limit","auditor_project_earning_paise"):
             if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000):
                 raise ValueError
@@ -1461,31 +1399,31 @@ async def admin_payouts(user: dict = Depends(current_admin_portal)):
 @marketplace.get("/admin/portal/transactions")
 async def admin_transactions(user: dict = Depends(current_admin_portal)):
     rows = await db.payment_orders.find({}, {"_id": 0}).sort("created_at", -1).to_list(3000)
+    owners = {owner["id"]: owner async for owner in db.users.find(
+        {"id": {"$in": list({row.get("owner_id") for row in rows})}},
+        {"_id": 0, "id": 1, "name": 1, "email": 1, "public_id": 1, "role": 1},
+    )}
     for row in rows:
-        owner = await db.users.find_one({"id": row.get("owner_id")}, {"_id": 0, "name": 1, "email": 1, "public_id": 1, "role": 1}) or {}
-        row["owner"] = owner
+        row["owner"] = owners.get(row.get("owner_id"), {})
     return rows
 
 
 @marketplace.get("/admin/portal/payment-settings")
 async def admin_payment_settings(user: dict = Depends(current_admin_portal)):
-    return await payment_settings()
+    can_manage = not user.get("delegated") or (
+        (user.get("permissions") or {}).get("billing") == "manage" and "gateway" not in user.get("blocked_actions", [])
+    )
+    settings = await payment_settings()
+    return {**settings, "can_manage": can_manage}
 
 
 @marketplace.put("/admin/portal/payment-settings")
 async def admin_save_payment_settings(data: PaymentGatewaySettingsInput, user: dict = Depends(current_admin_portal_write)):
     payload = data.model_dump()
-    upi = (payload.get("upi_id") or "").strip()
-    if payload.get("qr_enabled") and not re.fullmatch(r"[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9._-]{2,}", upi):
-        raise HTTPException(400, "Enter a valid UPI ID before enabling QR / UPI payments.")
-    current = await payment_settings(include_secrets=True)
-    has_key_id = bool((payload.get("key_id") or "").strip() or (current.get("credentials") or {}).get("key_id"))
-    has_key_secret = bool((payload.get("key_secret") or "").strip() or (current.get("credentials") or {}).get("key_secret"))
-    if payload.get("razorpay_enabled") and not (has_key_id and has_key_secret):
-        raise HTTPException(400, "Razorpay Key ID and Key Secret are required before enabling Razorpay.")
     payload["updated_at"] = now_iso()
     saved = await save_payment_settings(payload)
-    await record_audit(user, "payment_settings_updated", "payment_settings", "payment_gateways", "Payment gateway settings updated", {"razorpay_enabled": payload.get("razorpay_enabled"), "qr_enabled": payload.get("qr_enabled"), "upi_id": payload.get("upi_id"), "payee_name": payload.get("payee_name")})
+    await record_audit(user, "payment_settings_updated", "payment_settings", "billing",
+                       "Payment settings updated", {"mode": saved["mode"], "revision": saved["revision"]})
     return saved
 
 
@@ -1498,58 +1436,8 @@ async def admin_test_razorpay(user: dict = Depends(current_admin_portal_write)):
     try:
         await razorpay_test_connection(credentials)
     except Exception as exc:
-        raise HTTPException(502, f"Razorpay connection failed: {str(exc)[:250]}")
+        raise HTTPException(502, "Razorpay connection failed. Check the saved credentials.") from exc
     return {"connected": True}
-
-
-@marketplace.post("/admin/portal/payment-settings/qr-image")
-async def admin_upload_payment_qr(file: UploadFile = File(...), user: dict = Depends(current_admin_portal_write)):
-    extension = os.path.splitext(file.filename or "")[1].lower()
-    if extension not in {".png", ".jpg", ".jpeg", ".webp"}:
-        raise HTTPException(400, "Upload a PNG, JPG, JPEG or WEBP QR image.")
-    content = await file.read()
-    if not content or len(content) > 5 * 1024 * 1024:
-        raise HTTPException(400, "QR image is empty or larger than 5 MB.")
-    key = f"payment/qr{extension}"
-    await storage.save_bytes(key, content, file.content_type or "image/png", file.filename, {"uploaded_by": user["id"]})
-    url = f"/api/uploads/{key}"
-    await db.marketplace_settings.update_one({"id": "payment_gateways"}, {"$set": {"qr_image_url": url, "updated_at": now_iso()}}, upsert=True)
-    return {"qr_image_url": url}
-
-
-@marketplace.post("/admin/portal/transactions/{transaction_id}/approve")
-async def admin_approve_qr_payment(transaction_id: str, data: PaymentDecisionInput, user: dict = Depends(current_admin_portal_write)):
-    order = await db.payment_orders.find_one({"id": transaction_id, "provider": "qr_upi"}, {"_id": 0})
-    if not order:
-        raise HTTPException(404, "QR / UPI transaction not found.")
-    if order.get("status") == "paid":
-        return {"status": "paid"}
-    if order.get("status") != "verification_pending":
-        raise HTTPException(409, "Only a payment awaiting verification can be approved.")
-    utr = order.get("transaction_id")
-    if not utr:
-        raise HTTPException(409, "Transaction reference is missing.")
-    await _apply_paid_order(order, utr)
-    await db.payment_orders.update_one({"id": transaction_id}, {"$set": {"verified_by": user["id"], "verification_notes": data.notes, "verified_at": now_iso()}})
-    await _notify(order["owner_id"], f"payment-approved-{transaction_id}", "Payment verified", "Your QR / UPI payment has been verified successfully.", "success")
-    await record_audit(user, "qr_payment_approved", "payment_order", transaction_id, "QR / UPI payment approved", {"owner_id": order.get("owner_id"), "amount_paise": order.get("amount_paise"), "utr": utr})
-    return {"status": "paid"}
-
-
-@marketplace.post("/admin/portal/transactions/{transaction_id}/reject")
-async def admin_reject_qr_payment(transaction_id: str, data: PaymentDecisionInput, user: dict = Depends(current_admin_portal_write)):
-    order = await db.payment_orders.find_one({"id": transaction_id, "provider": "qr_upi"}, {"_id": 0})
-    if not order:
-        raise HTTPException(404, "QR / UPI transaction not found.")
-    if order.get("status") != "verification_pending":
-        raise HTTPException(409, "Only a payment awaiting verification can be rejected.")
-    await db.payment_orders.update_one({"id": transaction_id}, {"$set": {
-        "status": "rejected", "rejected_by": user["id"], "verification_notes": data.notes, "rejected_at": now_iso(), "updated_at": now_iso()
-    }})
-    await _notify(order["owner_id"], f"payment-rejected-{transaction_id}", "Payment verification required",
-                  data.notes or "Your QR / UPI payment could not be verified. Please check the transaction and submit again.", "warning")
-    await record_audit(user, "qr_payment_rejected", "payment_order", transaction_id, "QR / UPI payment rejected", {"owner_id": order.get("owner_id"), "notes": data.notes})
-    return {"status": "rejected"}
 
 
 @marketplace.post("/admin/portal/payouts")

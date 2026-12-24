@@ -46,6 +46,9 @@ def test_private_workspace_flow():
                 client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
 
             await login("client")
+            assert (await client.get("/api/payments/methods")).json() == {"mode": "test", "razorpay_enabled": False}
+            assert (await client.get("/api/admin/portal/payment-settings")).status_code == 403
+            assert (await client.post("/api/payments/qr-submit", json={})).status_code == 404
             profile = await client.get("/api/workspace/profile")
             assert "payout_profile" not in profile.json() and "password_hash" not in profile.json()
             csrf = client.headers.pop("X-CSRF-Token")
@@ -73,8 +76,14 @@ def test_private_workspace_flow():
             assert (await client.post(f"/api/workspace/notifications/{notice_id}/read")).status_code == 404
             assert (await client.post("/api/workspace/notifications/read-all")).json()["updated"] == 0
             await login("auditor")
+            order = await client.post("/api/professional/auditor-order", json={"method": "razorpay"})
+            assert order.status_code == 409 and "Complimentary" in order.text, order.text
+            assert (await client.post("/api/professional/auditor-order", json={"method": "qr"})).status_code == 422
             assert [a["id"] for a in (await client.get("/api/workspace/dashboard?year=2022")).json()["audits"]] == [aid]
             await login("reviewer")
+            order = await client.post("/api/reviewer/plan-order", json={"method": "razorpay"})
+            assert order.status_code == 409 and "Complimentary" in order.text, order.text
+            assert (await client.post("/api/reviewer/plan-order", json={"method": "qr"})).status_code == 422
             assert (await client.get("/api/workspace/dashboard?year=2022")).json()["audits"] == []
             await login("client")
             assert (await client.post("/api/workspace/notifications/read-all")).json()["updated"] == 1

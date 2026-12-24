@@ -31,7 +31,7 @@ def public_key(credentials: dict | None = None) -> str:
     return _credentials(credentials).get("key_id", "")
 
 
-async def _request(method: str, path: str, *, json: dict, headers: dict | None = None, credentials: dict | None = None) -> dict:
+async def _request(method: str, path: str, *, json: dict | None, headers: dict | None = None, credentials: dict | None = None) -> dict:
     creds = _credentials(credentials)
     if not configured(creds):
         raise RuntimeError("Razorpay is not configured on the server.")
@@ -121,3 +121,20 @@ async def create_payout(fund_account_id: str, amount_paise: int, reference_id: s
         "reference_id": reference_id[:40],
         "narration": narration[:30],
     }, headers={"X-Payout-Idempotency": reference_id}, credentials=credentials)
+
+
+async def confirm_capture(order: dict, payment_id: str, credentials: dict) -> None:
+    """A signed Checkout response alone does not establish capture."""
+    from fastapi import HTTPException
+    import re
+
+    if not re.fullmatch(r"pay_[a-zA-Z0-9]+", payment_id):
+        raise HTTPException(400, "Invalid payment reference.")
+    try:
+        payment = await _request("GET", f"/payments/{payment_id}", json=None, credentials=credentials)
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        raise HTTPException(502, "Cannot confirm payment yet. Check status before retrying.") from exc
+    if (payment.get("id") != payment_id or payment.get("order_id") != order["razorpay_order_id"]
+            or payment.get("currency") != order["currency"] or payment.get("amount") != order["amount_paise"]
+            or payment.get("status") != "captured"):
+        raise HTTPException(409, "Payment not confirmed. Check status before retrying.")
