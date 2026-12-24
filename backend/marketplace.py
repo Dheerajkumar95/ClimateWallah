@@ -17,7 +17,9 @@ from fastapi.responses import Response as FileResponse
 from pydantic import BaseModel, EmailStr, Field, StrictBool, StrictInt, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
-from app.services import earnings as ledger
+from app.services import earnings as ledger, finance
+from fastapi import Query
+from fastapi.responses import StreamingResponse
 
 from app.services import storage
 from app.services.gnb_v4 import missing_evidence
@@ -1258,6 +1260,9 @@ async def razorpay_webhook(request: Request):
     payload = json.loads(body)
     event = payload.get("event", "")
     payment = (((payload.get("payload") or {}).get("payment") or {}).get("entity") or {})
+    if event == "refund.processed":
+        await finance.processed_refund(((payload.get("payload") or {}).get("refund") or {}).get("entity") or {})
+        return {"received": True}
     if not payment.get("order_id"):
         return {"received": True}
     order = await db.payment_orders.find_one({"razorpay_order_id": payment.get("order_id"), "provider": "razorpay"}, {"_id": 0})
@@ -1520,6 +1525,30 @@ async def admin_earnings(user: dict = Depends(current_admin_portal)):
 async def admin_payouts(user: dict = Depends(current_admin_portal)):
     rows = await db.payouts.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return await attach_professionals(rows)
+
+
+@marketplace.get("/admin/portal/billing-report")
+async def billing_report(response: Response, page: int = Query(1, ge=1, le=1000000),
+                         filters=Depends(finance.filters), user=Depends(current_admin_portal)):
+    response.headers["Cache-Control"] = "private, no-store"
+    allowed = finance.permission(user)
+    return {**await finance.report(filters, page), "can_export": allowed}
+
+
+@marketplace.get("/admin/portal/billing-report/balances")
+async def billing_balances(response: Response, user=Depends(current_admin_portal)):
+    finance.permission(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await finance.balances()
+
+
+@marketplace.get("/admin/portal/billing-report/export")
+async def export_billing_report(filters=Depends(finance.filters), user=Depends(current_admin_portal)):
+    finance.permission(user, export=True)
+    await record_audit(user, "billing_export", "billing", "transactions", "CSV transaction report requested")
+    return StreamingResponse(finance.export_rows(filters), media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=climatewallah-transactions.csv",
+                 "Cache-Control": "private, no-store"})
 
 
 @marketplace.get("/admin/portal/transactions")

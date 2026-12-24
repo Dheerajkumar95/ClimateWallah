@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Banknote, Save, Info, CreditCard, IndianRupee, Loader2, Send, WalletCards, X } from "lucide-react";
+import { Save, Info, IndianRupee, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import PaymentSettings from "./PaymentSettings";
 import { money } from "@/lib/razorpay";
 import "./billing.css";
+import FinanceDashboard from "./FinanceDashboard";
 
 const inputClass = "cw-input w-full";
 
@@ -22,7 +23,7 @@ export default function BillingPayouts() {
   const [gateway, setGateway] = useState(null);
   const [earnings, setEarnings] = useState([]);
   const [payouts, setPayouts] = useState([]);
-  const [transactions, setTransactions] = useState([]);
+  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [payoutReviewer, setPayoutReviewer] = useState(null);
   const [markPaid, setMarkPaid] = useState(null);
@@ -30,11 +31,11 @@ export default function BillingPayouts() {
 
   const load = async () => {
     try {
-      const [a,b,c,d,e] = await Promise.all([
+      const [a,b,c,d] = await Promise.all([
         api.get("/admin/portal/billing-settings"), api.get("/admin/portal/payment-settings"),
-        api.get("/admin/portal/earnings"), api.get("/admin/portal/payouts"), api.get("/admin/portal/transactions"),
+        api.get("/admin/portal/earnings"), api.get("/admin/portal/payouts"),
       ]);
-      setSettings(withPlanDefaults(a.data)); setGateway(b.data); setEarnings(c.data || []); setPayouts(d.data || []); setTransactions(e.data || []);
+      setSettings(withPlanDefaults(a.data)); setGateway(b.data); setEarnings(c.data || []); setPayouts(d.data || []); setRevision(n => n+1);
     } catch (error) { toast.error(apiError(error.response?.data?.detail)); }
   };
   useEffect(() => { load(); }, []);
@@ -77,10 +78,11 @@ export default function BillingPayouts() {
   const enabled = settings.can_payout && gateway.mode === "live";
   return <div className="cw-billing" aria-busy={busy}>
     <header className="cw-billing-heading">
-      <div><p className="cw-billing-eyebrow">Finance control</p><h1>Billing &amp; Payments</h1><p>Manage payment methods, pricing, transactions and reviewer payouts.</p></div>
+      <div><p className="cw-billing-eyebrow">Finance control</p><h1>Billing &amp; Payments</h1><p>Manage payment methods, pricing, transactions and professional payouts.</p></div>
       <span className="cw-billing-status is-active">{gateway.mode === "live" ? "Live Mode" : "Test Mode · Free"}</span>
     </header>
 
+    <FinanceDashboard revision={revision}/>
     <PaymentSettings key={gateway.revision} saved={gateway} onSave={setGateway} />
 
     {settings.can_price && <section className="cw-billing-section cw-raised" aria-labelledby="billing-pricing-title">
@@ -114,16 +116,6 @@ export default function BillingPayouts() {
       </>}
       <div className="cw-billing-save-row"><p><Info size={17} /> Rates are stored in your billing settings.</p><button type="button" onClick={saveBilling} disabled={busy} className="cw-control cw-control-primary"><Save size={18} /> Save pricing</button></div>
     </section>}
-
-    <div className="cw-billing-metrics"><Metric Icon={IndianRupee} label="Approved unpaid" value={money(groups.reduce((s,g)=>s+g.amount,0))} /><Metric Icon={WalletCards} label="Transactions" value={transactions.length} /><Metric Icon={CreditCard} label="Successful payments" value={transactions.filter(t => t.status === "paid").length} /><Metric Icon={Banknote} label="Payout batches" value={payouts.length} /></div>
-
-    <section className="cw-billing-section cw-raised" aria-labelledby="payment-transactions-title">
-      <h2 id="payment-transactions-title">Payment transactions</h2><p>Razorpay confirms captured payments automatically.</p>
-      <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-transactions"><thead><tr><th>Reference</th><th>Owner</th><th>Purpose</th><th>Method</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
-        {transactions.map((row)=><tr key={row.id}><td className="cw-billing-reference">{row.transaction_id || row.provider_order_id || row.razorpay_order_id || "—"}</td><td><div>{row.owner?.name || row.owner_id}</div><small>{row.owner?.public_id || row.owner?.email}</small></td><td className="capitalize">{row.quote?.label || String(row.kind||"").replace(/_/g," ")}</td><td><MethodBadge provider={row.provider} /></td><td className="cw-billing-amount">{money(row.amount_paise)}</td><td><PaymentStatus status={row.status} /></td><td>{(row.created_at||"").slice(0,10)}</td></tr>)}
-        {!transactions.length && <tr><td colSpan="7" className="cw-billing-empty">No payment transactions yet.</td></tr>}
-      </tbody></table></div>
-    </section>
 
     <PendingEarnings rows={earnings.filter(row => row.status === "pending")} enabled={enabled} reload={load}/>
     <PayoutGroups enabled={enabled} groups={groups} onSelect={setPayoutReviewer} />
@@ -193,14 +185,12 @@ function PayoutGroups({ enabled, groups, onSelect }) {
     </tbody></table></div>
   </section>;
 }
-function MethodBadge({provider}) { return <span className="cw-billing-method">{provider === "qr_upi" ? "Legacy" : provider === "razorpay" ? "Razorpay" : provider || "—"}</span>; }
 function PaymentStatus({status}) {
   const tone = ["paid", "captured", "completed", "approved", "processed"].includes(status) ? "success" : ["failed", "rejected", "cancelled", "canceled"].includes(status) ? "danger" : ["verification_pending", "awaiting_manual_transfer", "pending", "processing", "created"].includes(status) ? "pending" : "neutral";
   return <span className={`cw-billing-payment-status is-${tone}`}>{String(status || "—").replace(/_/g, " ")}</span>;
 }
 function Field({label,children}) { return <label className="cw-billing-field"><span>{label}</span>{children}</label>; }
 function RupeeInput({paise,onChange}) { return <input className={inputClass} type="number" min="0" step="0.01" value={Number(paise||0)/100} onChange={(e)=>onChange(Math.round(Number(e.target.value||0)*100))}/>; }
-function Metric({Icon,label,value}) { return <div className="cw-billing-metric cw-raised"><span className="cw-billing-section-icon"><Icon size={20}/></span><strong>{value}</strong><span>{label}</span></div>; }
 function Modal({title,close,children}) {
   return <div className="cw-billing-modal-backdrop" onClick={close}><div className="cw-dialog cw-billing-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e)=>e.stopPropagation()}><div className="cw-billing-modal-heading"><h2>{title}</h2><button type="button" onClick={close} aria-label="Close dialog" className="cw-control cw-control-ghost cw-control-icon"><X size={20}/></button></div>{children}</div></div>;
 }
