@@ -19,7 +19,7 @@ from pymongo import ReturnDocument
 
 from app.services import storage
 from app.services.gnb_v4 import missing_evidence
-from app.services.plans import paid, period
+from app.services.plans import paid, period, requires_plan
 from portal_auth import require_role, require_role_write
 from rating_template import project_view_template
 from app.services.certification_service import (
@@ -28,7 +28,7 @@ from app.services.certification_service import (
     published_template,
     raw_template,
 )
-from app.services.pricing_service import billing_settings, service_quote, reviewer_plan_quote, covered
+from app.services.pricing_service import billing_settings, service_quote, professional_quote, PLAN_FIELDS, validate_plan_changes, covered
 from app.services.razorpay_service import (
     configured as razorpay_configured,
     create_contact,
@@ -132,7 +132,7 @@ def _subscription_state(user: dict) -> dict:
     try:
         end = datetime.fromisoformat(ends_at)
         delta = end - _now()
-        days = max(0, delta.days + (1 if delta.seconds else 0))
+        days = max(0, delta.days + int(bool(delta.seconds or delta.microseconds)))
         active = delta.total_seconds() > 0 and sub.get("status") == "active"
         return {**sub, "status": "active" if active else "expired", "active": active, "days_remaining": days}
     except (TypeError, ValueError):
@@ -142,25 +142,28 @@ def _subscription_state(user: dict) -> dict:
 async def reviewer_is_eligible(user: dict, settings=None) -> tuple[bool, str | None]:
     if user.get("reviewer_status", "approved") != "approved":
         return False, "Reviewer KYC is not approved."
-    if not paid(settings if settings is not None else await billing_settings()):
+    if not requires_plan({**user, "role":"reviewer"}, settings if settings is not None else await billing_settings()):
         return True, None
     subscription = _subscription_state(user)
     if not subscription["active"]:
-        return False, "Reviewer monthly plan is inactive or expired."
+        return False, "Reviewer plan is inactive or expired."
     return True, None
 
 
 async def process_subscription_notifications() -> None:
     """Create idempotent plan-expiry alerts for reviewers and administrators."""
-    if not paid(await billing_settings()):
+    settings = await billing_settings()
+    if not paid(settings):
         return
     reviewers = db.users.find({
         "$or":[{"role":"reviewer","reviewer_status":"approved","requires_subscription":True},
                {"role":"auditor","auditor_status":"approved"}],
         "active": True, "is_demo":{"$ne":True},
         "subscription.ends_at": {"$exists": True},
-    })
+    }, {"id": 1, "role": 1, "name": 1, "subscription": 1, "requires_subscription": 1})
     async for reviewer in reviewers:
+        if not requires_plan(reviewer, settings):
+            continue
         state = _subscription_state({**reviewer, "requires_subscription": True})
         ends_at = state.get("ends_at")
         if not ends_at:
@@ -178,22 +181,14 @@ async def process_subscription_notifications() -> None:
         else:
             key = f"plan-expired-{ends_at}"
             title = "Professional plan expired"
-            message = "Renew your monthly professional plan to receive new assignments. Your existing earnings remain available."
+            message = "Renew your professional plan to receive new assignments. Your existing earnings remain available."
             level = "error"
 
         inserted = await _notify(reviewer["id"], key, title, message, level)
-        await _notify_admins(
-            f"admin-{key}-{reviewer['id']}",
-            title,
-            f"{reviewer.get('name') or reviewer.get('email')} — {message}",
-            level,
-        )
-        if inserted and reviewer.get("email"):
-            await send_email(
-                reviewer["email"],
-                f"ClimateWallah: {title}",
-                message,
-                f"<p>Hello {reviewer.get('name') or 'Reviewer'},</p><p>{message}</p>",
+        if inserted:
+            await _notify_admins(
+                f"admin-{key}-{reviewer['id']}", title,
+                f"{reviewer.get('name') or reviewer['role'].title()} · {message}", level,
             )
 
 
@@ -289,6 +284,9 @@ class PaymentOrderInput(BaseModel):
     method: str = "razorpay"
     service: Literal["standard", "expert"] = "standard"
     expected_paise: StrictInt | None = None
+    expected_days: StrictInt | None = None
+    expected_limit: StrictInt | None = None
+    previous_order: str | None = None
 
     @field_validator("method")
     @classmethod
@@ -782,30 +780,10 @@ async def _reviewer_account(user: dict) -> dict:
         full["reviewer_status"] = full.get("auditor_status")
         full["requires_subscription"] = True
     policy=await billing_settings()
-    if not paid(policy):
-        full["requires_subscription"] = False
-        full["complimentary"] = True
+    full["requires_subscription"] = requires_plan(full, policy)
+    full["complimentary"] = not full["requires_subscription"]
     subscription = _subscription_state(full)
-    if full.get("requires_subscription") and subscription.get("ends_at"):
-        days = subscription.get("days_remaining")
-        if days in {7, 3, 1}:
-            await _notify(full["id"], f"plan-expiry-{subscription['ends_at']}-{days}", "Plan expiring soon",
-                          f"Your professional plan expires in {days} day(s).", "warning")
-            await _notify_admins(
-                f"reviewer-plan-expiry-{full['id']}-{subscription['ends_at']}-{days}",
-                "Reviewer plan expiring",
-                f"{full.get('name') or full.get('email')} plan expires in {days} day(s).",
-                "warning",
-            )
-        if not subscription["active"]:
-            await _notify(full["id"], f"plan-expired-{subscription['ends_at']}", "Plan expired",
-                          "Renew your monthly professional plan to receive new assignments.", "error")
-            await _notify_admins(
-                f"reviewer-plan-expired-{full['id']}-{subscription['ends_at']}",
-                "Professional plan expired",
-                f"{full.get('name') or full.get('email')} cannot receive new assignments until renewal.",
-                "error",
-            )
+    full.pop("applied_plan_orders", None)
     docs = await db.reviewer_documents.find({"reviewer_id": full["id"]}, {"_id": 0, "key": 0}).to_list(50)
     earnings = await db.reviewer_earnings.find({"reviewer_id": full["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
     totals = {
@@ -827,6 +805,9 @@ async def _reviewer_account(user: dict) -> dict:
     return {
         "portfolio":portfolio,
         "usage":len(usage.get("projects",[])),
+        "period": period(),
+        "plan_quote": professional_quote(policy, full["role"]) if full["requires_subscription"] else None,
+        "limits_enabled": paid(policy) and not full.get("is_demo"),
         "limit":policy.get(full["role"]+"_monthly_limit",0),
         "profile": full,
         "documents": docs,
@@ -971,6 +952,8 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
         raise HTTPException(503, "Razorpay is unavailable. Contact the administrator.")
 
     request_key = f"{kind}:{owner_id}:{project_id or 'plan'}:{method}:{settings.get('revision', 0)}:{quote['total_paise']}"
+    if kind.endswith("_monthly_plan") and "plan_days" in quote:
+        request_key += f":{quote['plan_days']}:{quote['limit']}:{quote.get('previous_order') or 'first'}"
     if project_id:
         request_key = f"client:{owner_id}:{quote.get('product', 'certification')}:{project_id}"
     lookup = {"request_key": request_key}
@@ -1060,15 +1043,31 @@ async def _client_checkout(project_id, data, user, *, energy):
 
 @marketplace.get("/reviewer/plan-quote")
 async def plan_quote(user: dict = Depends(require_role("reviewer","auditor"))):
-    return await reviewer_plan_quote()
+    settings = await billing_settings()
+    if not requires_plan(user, settings):
+        return {"complimentary": True, "total_paise": 0, "currency": "INR"}
+    return professional_quote(settings, user["role"])
+
+
+async def _plan_order(data, user):
+    role = user["role"]
+    settings = await billing_settings()
+    if not requires_plan(user, settings):
+        raise HTTPException(409, "Complimentary access is active.")
+    if user.get(role + "_status") != "approved" or not user.get("active", True):
+        raise HTTPException(409, "Admin approval is required before plan purchase.")
+    quote = professional_quote(settings, role)
+    previous = (user.get("subscription") or {}).get("order_id")
+    if (data.expected_paise, data.expected_days, data.expected_limit, data.previous_order) != (
+            quote["total_paise"], quote["plan_days"], quote["limit"], previous):
+        raise HTTPException(409, "Your plan has changed. Refresh your account before paying.")
+    quote["previous_order"] = previous
+    return await _make_payment_order(role + "_monthly_plan", user["id"], quote, method=data.method)
 
 
 @marketplace.post("/reviewer/plan-order")
 async def reviewer_plan_order(data: PaymentOrderInput, user: dict = Depends(current_reviewer_write)):
-    full = await db.users.find_one({"id": user["id"]}) or user
-    if full.get("reviewer_status", "approved") != "approved":
-        raise HTTPException(409, "Admin approval is required before purchasing a reviewer plan.")
-    return await _make_payment_order("reviewer_monthly_plan", user["id"], await reviewer_plan_quote(), method=data.method)
+    return await _plan_order(data, user)
 
 
 async def _extend_professional_plan(order, payment_id, paid_at):
@@ -1078,7 +1077,7 @@ async def _extend_professional_plan(order, payment_id, paid_at):
         raise HTTPException(409,"Invalid subscription type.")
     owner={"id":order["owner_id"],"role":role}
     days=int(order["quote"]["plan_days"]) if "plan_days" in order.get("quote",{}) else 30
-    if days<=0:
+    if not 1 <= days <= 366:
         raise HTTPException(409,"Invalid plan duration.")
     for _ in range(5):
         user=await db.users.find_one(owner,{"subscription":1,"applied_plan_orders":1,"requires_subscription":1})
@@ -1087,7 +1086,7 @@ async def _extend_professional_plan(order, payment_id, paid_at):
         previous=user.get("subscription") or {}
         if order["id"] in user.get("applied_plan_orders",[]):
             return previous
-        current=_subscription_state(user)
+        current=_subscription_state({**user,"requires_subscription":True})
         extend=current.get("active") and current.get("ends_at")
         start=datetime.fromisoformat(current["ends_at"]) if extend else datetime.fromisoformat(paid_at)
         subscription={
@@ -1391,32 +1390,31 @@ async def put_billing_settings(payload: dict, user: dict = Depends(current_admin
     if "paid_mode" in payload or "gateway" in payload:
         raise HTTPException(400, "Use payment settings to change the payment mode.")
     client_fields = {"energy_standard_paise", "energy_expert_paise", "area_tiers", "gst_rate"}
-    if user.get("delegated") and client_fields.intersection(payload):
-        raise HTTPException(403, "Only the Super Admin can set client prices.")
-    allowed = client_fields | {"auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
+    if user.get("delegated") and (client_fields | PLAN_FIELDS).intersection(payload):
+        raise HTTPException(403, "Only the Super Admin can set prices and plans.")
+    allowed = client_fields | PLAN_FIELDS | {"auditor_project_earning_paise", "reviewer_project_earning_paise"}
     clean = {key: value for key, value in payload.items() if key in allowed}
+    # Snapshot shared legacy rates before modifying only the reviewer plan.
+    if any("reviewer_"+suffix in clean and "auditor_"+suffix not in clean
+           for suffix in ("monthly_plan_paise", "plan_days")):
+        current = await billing_settings()
+        for suffix, fallback in (("monthly_plan_paise", 29900), ("plan_days", 30)):
+            if "auditor_"+suffix not in current:
+                clean.setdefault("auditor_"+suffix, current.get("reviewer_"+suffix, fallback))
     if not clean:
         raise HTTPException(400, "No supported billing settings supplied.")
 
     try:
+        validate_plan_changes(clean)
         for key in ("energy_standard_paise", "energy_expert_paise"):
             if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000 or 0 < clean[key] < 100):
                 raise ValueError
-        for key in ("reviewer_monthly_limit","auditor_monthly_limit","auditor_project_earning_paise"):
+        for key in ("reviewer_project_earning_paise", "auditor_project_earning_paise"):
             if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000):
                 raise ValueError
         if "gst_rate" in clean:
             clean["gst_rate"] = float(clean["gst_rate"])
             if not 0 <= clean["gst_rate"] <= 100:
-                raise ValueError
-        for field in ("reviewer_monthly_plan_paise", "reviewer_project_earning_paise"):
-            if field in clean:
-                clean[field] = int(clean[field])
-                if clean[field] < 0:
-                    raise ValueError
-        if "reviewer_plan_days" in clean:
-            clean["reviewer_plan_days"] = int(clean["reviewer_plan_days"])
-            if clean["reviewer_plan_days"] < 1 or clean["reviewer_plan_days"] > 366:
                 raise ValueError
         if "area_tiers" in clean:
             tiers = clean["area_tiers"]
@@ -1636,17 +1634,20 @@ async def professional_plan(user=Depends(require_role("auditor","reviewer"))):
     settings=await billing_settings()
     role=user["role"]
     usage=await db.plan_usage.find_one({"_id":user["id"]+"-"+period()}) or {}
-    state=_subscription_state({**user,"requires_subscription":True if role=="auditor" else user.get("requires_subscription",False)})
-    return {"paid":paid(settings), "approved":user.get(role+"_status")=="approved",
-            "active":not paid(settings) or state["active"], "ends_at":state.get("ends_at"),
-            "quote":await reviewer_plan_quote(),"used":len(usage.get("projects",[])),
-            "limit":settings.get(role+"_monthly_limit",0),
+    required = requires_plan(user, settings)
+    state = _subscription_state({**user, "requires_subscription": required})
+    used = len(usage.get("projects", []))
+    limit = settings.get(role + "_monthly_limit", 0) if paid(settings) and not user.get("is_demo") else 0
+    approved = user.get(role + "_status") == "approved"
+    return {"paid": paid(settings), "approved": approved, "complimentary": not required,
+            "active": state["active"], "ends_at": state.get("ends_at"), "days_remaining": state["days_remaining"],
+            "quote": professional_quote(settings, role) if required else None,
+            "used": used, "limit": limit, "period": period(),
+            "can_receive": approved and state["active"] and (not limit or used < limit),
             "earnings":await db.reviewer_earnings.find({"reviewer_id":user["id"]},
                 {"_id":0,"project_name":1,"base_paise":1,"status":1}).to_list(500)}
 
 
 @marketplace.post("/professional/auditor-order")
 async def auditor_order(data:PaymentOrderInput,user=Depends(require_role_write("auditor"))):
-    if user.get("auditor_status")!="approved":
-        raise HTTPException(409,"Approval required.")
-    return await _make_payment_order("auditor_monthly_plan",user["id"],await reviewer_plan_quote(),method=data.method)
+    return await _plan_order(data, user)

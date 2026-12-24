@@ -8,7 +8,7 @@ from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from database import db
 from app.services import draft_assignment as drafts, reassignment
-from app.services.plans import paid, reserve, policy
+from app.services.plans import paid, reserve, policy, release_failed, requires_plan
 from portal_auth import require_role, require_role_write
 from auth import hash_password
 from email_service import send_email
@@ -307,22 +307,24 @@ async def assign(id:str,p:Assignment,u=Depends(admin_write)):
     require_same_demo_scope(a, auditor)
     if a.get('auditor_id')==p.auditor_id: fail('This auditor is already assigned',409)
     settings=await policy()
-    if paid(settings) and auditor.get("requires_subscription") and not auditor.get("is_demo"):
+    if requires_plan(auditor, settings):
         from marketplace import _subscription_state
-        if not _subscription_state(auditor)["active"]:
+        if not _subscription_state({**auditor, "requires_subscription": True})["active"]:
             fail("Auditor subscription inactive",409)
     active = await db.energy_audits.count_documents({'auditor_id':p.auditor_id,'status':{'$in':ACTIVE_AUDITS}})
     if active >= int(auditor.get('max_workload') or 5) or auditor.get('available') is False:
         fail('Auditor is unavailable or at capacity.',409)
     if replacing:
         return await reassignment.transfer(a,auditor,p,u,settings,energy=True)
-    await reserve(auditor,id,settings)
+    reservation = await reserve(auditor,id,settings)
     guard = {k:a.get(k) for k in ('id','status','auditor_id','draft_authorized','expert_request','updated_at','assignment_version')}
     fields = {'auditor_id':p.auditor_id,'auditor_edit':draft,'status':'draft' if draft else 'assigned',
               'draft_stage':'In progress' if draft else '', 'draft_submit':False,
               'assignment':{'instructions':p.instructions.strip()},'assigned_at':now(),'updated_at':now()}
     assigned = await db.energy_audits.update_one(guard,{'$set':fields,'$inc':{'access_version':1,'assignment_version':1}})
-    if not assigned.matched_count: fail('Audit changed. Refresh before assigning.',409)
+    if not assigned.matched_count:
+        await release_failed(reservation, id, auditor, db.energy_audits)
+        fail('Audit changed. Refresh before assigning.',409)
     await log(id,u,'Auditor assigned',auditor_id=p.auditor_id,auditor_name=auditor.get('name'),previous_auditor_id=a.get('auditor_id'))
     if draft:
         await drafts.alert(a,p.auditor_id,'New audit draft assigned')

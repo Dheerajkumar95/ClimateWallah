@@ -63,6 +63,12 @@ async function run(){
           }
           const data={
             '/api/workspace/dashboard':overview,
+            '/api/reviewer/account':{profile:{role,name:'Ananya',reviewer_status:'approved',requires_subscription:true},
+              subscription:{status:'active',active:true,days_remaining:3,ends_at:'2027-02-12T00:00:00Z'},
+              limits_enabled:true,usage:2,limit:2,period:'2026-12',earning_totals:{},
+              plan_quote:{plan_days:30,total_paise:11800,subtotal_paise:10000,gst_rate:18,gst_paise:1800}},
+            '/api/reviewer/notifications':[],
+            '/api/payments/methods':{mode:'live',razorpay_enabled:true},
             '/api/admin/portal/payment-settings':{mode:'test',revision:0,can_manage:true},
             '/api/admin/portal/billing-settings':{paid_mode:false,can_price:true,gst_rate:18,reviewer_plan_days:30,area_tiers:[{id:'one',label:'Small',max_sqft:2000,base_paise:10000}]},
             '/api/admin/portal/earnings':[],
@@ -355,6 +361,11 @@ async function run(){
       await page.keyboard.press('Escape');
       await panel.waitFor({state:'hidden'});
       role='reviewer';
+      await open('/reviewer/account');
+      await page.getByText('3 days remaining',{exact:true}).waitFor();
+      await page.getByText(/Monthly limit reached/).waitFor();
+      await page.getByRole('button',{name:'Extend plan'}).waitFor();
+      await check('professional plan');
       await open('/reviewer/assignments');
       await page.getByTestId('assignment-p').waitFor();
       await check('review queue');
@@ -397,6 +408,8 @@ async function run(){
       assert.equal(await prices.last().inputValue(),'100');
       await prices.first().fill('75');
       assert.equal(await prices.last().inputValue(),'100');
+      await page.getByLabel('Auditor fee (₹)',{exact:true}).fill('399');
+      assert.equal(await page.getByLabel('Reviewer fee (₹)',{exact:true}).inputValue(),'299');
       await check('Razorpay settings');
       role='auditor';
       await open('/auditor/energy');

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StrictBool
 from database import db
 from demo_guard import demo_tags
 from seed import now_iso
-from app.services.plans import reserve
+from app.services.plans import reserve, release_failed
 
 logger = logging.getLogger(__name__)
 
@@ -76,9 +76,10 @@ async def transfer(project, professional, data, admin, settings, *, energy=False
                               "actor":event["by"], "at":at, "note":old_name+" → "+new_name}
     guard = {field:project.get(field) for field in
              ("id",key,"status","assignment_version","updated_at","access_version")}
-    await reserve(professional,pid,settings)
+    reservation = await reserve(professional,pid,settings)
     result = await collection.update_one(guard,{"$set":patch,"$inc":increments,"$push":pushes})
     if not result.matched_count:
+        await release_failed(reservation, pid, professional, collection)
         raise HTTPException(409,"Project changed during reassignment. Refresh before retrying.")
 
     # The history on the project remains authoritative even if a secondary write fails.
