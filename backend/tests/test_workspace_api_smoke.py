@@ -55,7 +55,7 @@ def test_private_workspace_flow(monkeypatch):
             assert (await client.post("/api/payments/qr-submit", json={})).status_code == 404
             profile = await client.get("/api/workspace/profile")
             assert "payout_profile" not in profile.json() and "password_hash" not in profile.json()
-            assert (await client.get("/api/admin/overview")).status_code == 403
+            assert (await client.get("/api/admin/overview")).status_code == 401
             assert (await client.put(pref_url,json={**prefs,"id":user_ids["other"]})).status_code == 422
             assert (await client.put(pref_url,json={"hidden":["leads"]})).status_code == 422
             assert (await client.put(pref_url,json=prefs)).json() == prefs

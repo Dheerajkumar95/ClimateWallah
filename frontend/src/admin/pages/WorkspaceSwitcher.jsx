@@ -112,7 +112,16 @@ function Overview({user}){
           {detail?<><p>{info[modal][2]}</p><Count value={detail.value} cash={modal==="revenue"}/>
             <p>Previous period</p><Count value={detail.prior} cash={modal==="revenue"}/>
             {modal==="revenue"&&<Link to="/admin/certification/billing">Open financial dashboard ↗</Link>}
-            {series.total&&["total","pending","active","completed"].includes(modal)&&<StatusRing series={series} open={open}/>}</>
+            {series.total&&["total","pending","active","completed"].includes(modal)&&
+              <table className="ov-compare">
+                <caption>Project status by creation period</caption>
+                <thead><tr><th scope="col">Status</th><th scope="col">Selected</th><th scope="col">Previous</th></tr></thead>
+                <tbody>{["active","pending","completed"].map(key=>{
+                  const {value,prior}=summary(series[key]);
+                  return <tr key={key}><th scope="row">{info[key][0]}</th>
+                    <td>{value.toLocaleString("en-IN")}</td><td>{prior.toLocaleString("en-IN")}</td></tr>;
+                })}</tbody>
+              </table>}</>
           :record?<><p>{record.module==="energy"?"AI Energy Audit":"Building Certification"} · {String(record.status).replaceAll("_"," ")}</p>
             <p>Updated {stamp(record.updated_at||record.created_at)} IST</p>
             <Link to={record.module==="energy"?"/admin/energy":"/admin/certification/projects"}>Open project list ↗</Link></>

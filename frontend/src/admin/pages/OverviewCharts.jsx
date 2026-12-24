@@ -91,7 +91,7 @@ export function StatusRing({series,open}) {
     const value=summary(series[key]).value,percent=total?100*value/total:0;
     const part={key,label,color,value,percent,offset};offset+=percent;return part;
   });
-  return <section className="ov-box"><div className="ov-row"><h2>Project status</h2><button className="ov-link" onClick={()=>open("total")}>View all ↗</button></div>
+  return <section className="ov-box"><div className="ov-row"><h2>Project status</h2><button className="ov-link" onClick={()=>open("total")}>Compare status ↗</button></div>
     <div className="ov-ring"><svg viewBox="0 0 180 180" aria-hidden="true">
       <circle cx="90" cy="90" r="73" fill="none" stroke="#edf3f0" strokeWidth="18"/>
       {parts.map(p=><circle key={p.key} cx="90" cy="90" r="73" fill="none" stroke={p.color} strokeWidth="18" pathLength="100"

@@ -418,6 +418,9 @@ async function run(){
       await operations.getByRole('button',{name:'Projects',exact:true}).click();
       await operations.getByText('Project volume').waitFor();
       await check('enterprise overview');
+      await operations.getByRole('button',{name:/Compare status/}).click();
+      await page.getByRole('table',{name:'Project status by creation period'}).waitFor();
+      await page.keyboard.press('Escape');
       await operations.getByRole('button',{name:'Customize'}).click();
       const editCards=page.getByRole('dialog',{name:'Customize overview'});
       await editCards.getByRole('checkbox',{name:'Completed'}).uncheck();

@@ -77,3 +77,8 @@
 @media(max-width:1024px){.ov-split{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){.ov-box{padding:14px}.ov-cards,.ov-split{gap:10px;margin-bottom:10px}.ov-card small{display:block;margin-top:4px}.ov-name{font-size:12px;gap:6px}.ov-icon{padding:5px}.ov-spark{display:none}.ov-minor{display:none}.ov-tools{gap:5px}.ov-tools button,.ov-tools select{padding:8px;font-size:12px}.ov-record>small{display:none}.ov-plot{height:162px}.ov-label:last-of-type{transform:translateX(-70%)}}
 @media(prefers-reduced-motion:reduce){.ov *{animation:none!important;transition:none!important}}
+.ov-compare{width:100%;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.ov-compare caption,.ov-compare th:first-child{text-align:left}
+.ov-compare caption{margin:16px 0 6px;font-weight:600}
+.ov-compare th,.ov-compare td{border-bottom:1px solid #e3ece8;padding:10px 2px;overflow-wrap:anywhere}
+.ov-compare th{font-weight:500;color:#49615a}
