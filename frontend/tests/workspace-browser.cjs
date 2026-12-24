@@ -76,6 +76,11 @@ async function run(){
             '/api/payments/methods':{mode:'live',razorpay_enabled:true},
             '/api/admin/portal/payment-settings':{mode:'test',revision:0,can_manage:true},
             '/api/admin/portal/billing-settings':{paid_mode:false,can_price:true,gst_rate:18,reviewer_plan_days:30,area_tiers:[{id:'one',label:'Small',max_sqft:2000,base_paise:10000}]},
+            '/api/admin/overview':{cards:['total','active','pending','completed'],updated:'2026-12-24T09:30:00Z',
+              days:Array.from({length:14},(_,i)=>'2026-12-'+(10+i)),
+              series:Object.fromEntries(['total','active','pending','completed','revenue'].map((k,j)=>[k,Array.from({length:14},(_,i)=>(i+1)*[6,1,2,3,120000][j])])),
+              queue:[{module:'energy',id:'a',name:'East tower',status:'submitted'}],recent:[]},
+            '/api/admin/overview/cards':p==='/api/admin/overview/cards'?r.request().postDataJSON():{},
             '/api/admin/portal/earnings':[{id:'e16',status:'pending',project_name:'Final audit',kind:'energy_audit',reviewer:{name:'Assigned professional'},gross_paise:12500,base_paise:12500,gst_rate:0}],
             '/api/admin/portal/payouts':[],
             '/api/admin/portal/billing-report':{total:1,page_size:10,can_export:true,
@@ -407,6 +412,21 @@ async function run(){
       await page.getByText('Confirm approval').waitFor();
       await check('review');
       role='admin';
+      await open('/admin');
+      const operations=page.getByTestId('admin-enterprise-dashboard');
+      await operations.getByText('Revenue overview').waitFor();
+      await operations.getByRole('button',{name:'Projects',exact:true}).click();
+      await operations.getByText('Project volume').waitFor();
+      await check('enterprise overview');
+      await operations.getByRole('button',{name:'Customize'}).click();
+      const editCards=page.getByRole('dialog',{name:'Customize overview'});
+      await editCards.getByRole('checkbox',{name:'Completed'}).uncheck();
+      await editCards.getByRole('checkbox',{name:'Revenue'}).check();
+      await editCards.getByText('Save changes').click();
+      await editCards.waitFor({state:'hidden'});
+      await operations.getByRole('button',{name:/East tower/}).click();
+      await page.getByText('Open project list ↗').waitFor();
+      await check('overview project details');
       await open('/admin/certification/projects');
       await checkSearch('Filter projects');
       await page.getByLabel('Filter projects').fill('Green');

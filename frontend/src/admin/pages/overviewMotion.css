@@ -1,0 +1,79 @@
+.ov,.ov-panel{color:#172e28;font-size:14px;min-width:0;overflow-wrap:anywhere;--stroke:#dfe7e3;--ink:#147858;--tint:#e2f5e9}
+.ov-focus{position:fixed;inset:0;z-index:200;background:#f5f7f6;padding:clamp(16px,4vw,60px);overflow:auto}
+.ov h1{font-size:clamp(24px,2.1vw,35px);letter-spacing:-1px;font-weight:650;margin:0}
+.ov h2,.ov-panel h2{font-size:17px;font-weight:650;letter-spacing:-.45px;margin:0}
+.ov p,.ov-panel p,.ov small,.ov-panel small{color:#60726d;line-height:1.6}
+.ov p{font-size:13px;margin:5px 0 10px}
+.ov small{font-size:12px}
+.ov-row,.ov-tools,.ov-name,.ov-key,.ov-record{display:flex;align-items:center;gap:10px}
+.ov-row{justify-content:space-between;flex-wrap:wrap}
+.ov-tools{flex-wrap:wrap;gap:8px}
+.ov-head{margin-bottom:21px}
+.ov-tools button,.ov-tools select,.ov-panel .ov-row button{background:white;border:1px solid var(--stroke);border-radius:10px;padding:10px 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:550;min-height:41px;cursor:pointer}
+.ov button,.ov-panel button{transition:transform .18s,background .18s,box-shadow .18s}
+.ov button:disabled{opacity:.6}
+.ov-tools .ov-primary,.ov-panel .ov-row .ov-primary{background:#126849;color:white;border-color:transparent}
+.ov button:enabled:hover,.ov-panel button:enabled:hover{background:#edf6f1;color:#0a5239}
+.ov button:active{transform:scale(.97)}
+.ov .ov-link,.ov a,.ov-panel a,.ov-panel .ov-row .ov-link{color:#107252;font-size:13px;font-weight:600;border:0;padding:3px;min-height:0}
+.ov-cards,.ov-split{display:grid;gap:17px;margin-bottom:18px}
+.ov-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr))}
+.ov-split{grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr)}
+.ov-split>:only-child{grid-column:1/-1}
+.ov-box{display:block;background:white;border:1px solid var(--stroke);border-radius:18px;padding:20px;min-width:0;box-shadow:0 2px 4px #12322604;animation:ovIn .45s backwards}
+.ov .ov-card{position:relative;text-align:left;overflow:hidden;font-weight:500}
+.ov .ov-card:enabled:hover{transform:translateY(-3px);background:white;box-shadow:0 10px 24px #214f4012}
+.ov-card:nth-child(2){--ink:#397ad4;--tint:#e7f1ff}
+.ov-card:nth-child(3){--ink:#b36c0a;--tint:#fff2d9}
+.ov-card:nth-child(4){--ink:#805cc9;--tint:#f0eafe}
+.ov-name{font-size:13px;color:#41574f}
+.ov-icon{display:inline-grid;place-items:center;flex:none;padding:8px;border-radius:10px;color:var(--ink);background:var(--tint)}
+.ov-big{display:inline-block;font-size:clamp(23px,2vw,30px);letter-spacing:-1px;font-weight:650;font-variant-numeric:tabular-nums;margin:12px 0;line-height:1.25}
+.ov-card .ov-big{display:block}
+.ov-spark{position:absolute;top:44%;right:7%;width:31%;max-width:108px;color:var(--ink)}
+.ov-trend{color:#08744b;background:#e7f7ee;font-size:12px;padding:3px 6px;border-radius:7px;white-space:nowrap;display:inline-block;margin-right:4px}
+.ov-trend.down{background:#fff1db;color:#92540a}
+.ov-trend.neutral{background:#eff3f1;color:#50685f}
+.ov-card small{font-size:11px}
+.ov-tabs{display:flex;background:#f1f4f2;border-radius:9px;padding:3px}
+.ov-tabs button{padding:6px 10px;color:#536862;font-size:12px;border-radius:7px}
+.ov-tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #102c2420;color:#174c3b}
+.ov-legend:before,.ov-legend span:before{content:"";width:15px;border-top:3px solid #138760;display:inline-block;vertical-align:middle;margin-right:5px}
+.ov-legend span:before{border-top:2px dashed #9bafa9}
+.ov-plot{position:relative;margin:20px 18px 38px 50px;height:195px;cursor:crosshair}
+.ov-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ov-rule{position:absolute;left:0;right:0;border-top:1px dashed #e2eae5}
+.ov-rule span,.ov-label{position:absolute;font-size:11px;color:#61776e;white-space:nowrap}
+.ov-rule span{right:calc(100% + 7px);transform:translateY(-50%)}
+.ov-label{bottom:-26px;transform:translateX(-50%)}
+.ov-line{position:absolute;top:0;bottom:0;border-left:1px dashed #60947d;pointer-events:none}
+.ov-tip{position:absolute;top:4px;background:#103b30;color:white;padding:10px;border-radius:11px;min-width:118px;font-size:12px;line-height:1.7;box-shadow:0 6px 19px #0c3b3024}
+.ov-ring{margin:10px auto;max-width:168px;position:relative}
+.ov-ring>div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ov-ring .ov-big{margin:0}
+.ov-ring svg{width:100%;animation:ovIn .7s}
+.ov-key,.ov-record{width:100%;padding:7px 4px;border-radius:8px;font-size:13px}
+.ov-key i{width:9px;height:9px;border-radius:3px}
+.ov-key b{margin-left:auto}
+.ov-key small{width:45px;text-align:right}
+.ov-record{text-align:left;padding:14px 0;border-top:1px solid #eff2f0}
+.ov-record span:nth-child(2){flex:1;min-width:0}
+.ov-record small{display:block}
+.ov-record svg{flex:none}
+.ov-panel label{display:flex;gap:10px;padding:12px 0;align-items:center;border-bottom:1px solid #e5eee9}
+.ov-panel input[type=checkbox]{appearance:none;border-radius:50%;width:20px;height:20px;border:1px solid #9eb6aa;display:grid;place-items:center}
+.ov-panel input:checked{background:#126849;color:white}
+.ov-panel input:checked:after{content:"✓"}
+.ov-panel input:disabled{opacity:.4}
+.ov-panel p,.ov-panel>.ov-row{margin:14px 0}
+.ov-draw{stroke-dasharray:1;animation:ovDraw 1.1s ease-out}
+.ov-spin{animation:ovSpin .9s linear infinite}
+.ov-skeleton{height:360px;background:linear-gradient(110deg,#ebf2ee 20%,#fff 45%,#ebf2ee 70%);background-size:220%;border-radius:18px;animation:ovLoad 1.4s infinite}
+@keyframes ovDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes ovIn{from{opacity:0;translate:0 8px}to{opacity:1;translate:0 0}}
+@keyframes ovSpin{to{rotate:360deg}}
+@keyframes ovLoad{to{background-position:-220%}}
+@media(max-width:1260px){.ov-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1024px){.ov-split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.ov-box{padding:14px}.ov-cards,.ov-split{gap:10px;margin-bottom:10px}.ov-card small{display:block;margin-top:4px}.ov-name{font-size:12px;gap:6px}.ov-icon{padding:5px}.ov-spark{display:none}.ov-minor{display:none}.ov-tools{gap:5px}.ov-tools button,.ov-tools select{padding:8px;font-size:12px}.ov-record>small{display:none}.ov-plot{height:162px}.ov-label:last-of-type{transform:translateX(-70%)}}
+@media(prefers-reduced-motion:reduce){.ov *{animation:none!important;transition:none!important}}

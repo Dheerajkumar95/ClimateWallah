@@ -21,6 +21,12 @@ async def workspace_indexes(database):
 
 
 async def create_indexes():
+    for source in (db.energy_audits, db.certification_projects):
+        await source.create_index("updated_at")
+        await source.create_index([("status", 1), ("updated_at", -1)])
+    await db.energy_audits.create_index("created_at")
+    await db.users.create_index([("role", 1), ("created_at", 1)])
+    await db.payment_orders.create_index([("status", 1), ("paid_at", 1)])
     await db.auth_sessions.create_index("expires", expireAfterSeconds=0)
     await db.auth_sessions.create_index([("uid",1), ("role",1)])
     await db.room_messages.create_index([("project",1),("created_at",-1)])

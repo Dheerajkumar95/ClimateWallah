@@ -146,3 +146,14 @@ def test_dashboard_card_preferences(workspace):
     with pytest.raises(ValidationError):
         model(density="invalid")
     assert workspace.dashboard_preferences({"dashboard_preferences":{"hidden":["reports"]}}, "client") == model().model_dump()
+
+
+def test_operations_periods_and_scope():
+    from datetime import date
+    from app.services.admin_overview import allowed, periods
+    user = {"delegated":True,"permissions":{"energy":"view","people":"manage"}}
+    assert allowed(user,"energy") and allowed(user,"people")
+    assert not allowed(user,"billing") and not allowed(user,"certification")
+    days = periods(date(2026,1,1),"12m")
+    assert len(days)==24 and days[0]==date(2024,2,1) and days[-1]==date(2026,1,1)
+    assert len(periods(date(2024,3,1),"7"))==14
