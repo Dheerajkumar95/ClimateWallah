@@ -50,6 +50,7 @@ async def create_indexes():
     await db.blog_posts.create_index("slug", unique=True)
     await db.login_attempts.create_index("identifier")
     await db.users.create_index("email", unique=True)
+    await db.users.create_index("id")
     await db.users.create_index("public_id", unique=True, sparse=True)
     await db.users.create_index("role")
     await db.pending_registrations.create_index("email", unique=True)
@@ -72,6 +73,7 @@ async def create_indexes():
 )
     await db.payment_orders.create_index([("project_id", 1), ("status", 1)])
     await db.payment_orders.create_index("transaction_id", unique=True, sparse=True)
+    await db.payment_orders.create_index([("created_at", -1), ("id", -1)])
     await db.payment_orders.create_index("request_key", unique=True, sparse=True)
     await db.payment_orders.create_index([("owner_id", 1), ("created_at", -1)])
     await db.reviewer_earnings.create_index(

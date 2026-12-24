@@ -248,4 +248,34 @@ def test_private_workspace_flow(monkeypatch):
         assert await ledger.settle(remote, {**event,"status":"reversed"})
         assert (await db.reviewer_earnings.find_one({"id":claim["id"]}))["status"] == "approved"
 
+        from app.services import finance
+        from datetime import date
+        payment = "pay_" + batch
+        base = {"kind":"client_review_fee","owner_id":user_ids["client"],"currency":"INR",
+                "provider":"razorpay","amount_paise":5000,"quote":{"product":"energy","service":"expert"},
+                "created_at":"2025-01-31T18:30:00+00:00","internal_token":"never-export"}
+        orders = [{**base, "id":batch+str(i), "status":"created"} for i in range(13)]
+        orders[0].update(status="paid", transaction_id=payment)
+        orders[1].update(status="failed")
+        orders[11].update(is_demo=True)
+        orders[12].update(created_at="2025-02-01T18:30:00+00:00")
+        await db.payment_orders.insert_many(orders)
+        event = {"id":"rfnd_"+batch,"payment_id":payment,"status":"processed","currency":"INR","amount":1500}
+        await finance.processed_refund(event)
+        await finance.processed_refund(event)
+        with pytest.raises(HTTPException):
+            await finance.processed_refund({**event,"id":"second","amount":4000})
+        f = finance.filters(start=date(2025,2,1), end=date(2025,2,1), role="client", service="energy",q=batch)
+        first = await finance.report(f,1)
+        assert first["total"] == 11 and len(first["rows"]) == 10
+        assert len((await finance.report(f,2))["rows"]) == 1
+        assert sum(r["gross"] for r in first["groups"]) == 5000
+        assert sum(r["refund"] for r in first["groups"]) == 1500
+        assert (await finance.report({**f,"state":"refunded","q":payment},1))["total"] == 1
+        assert (await finance.report({**f,"state":"failed","q":""},1))["total"] == 1
+        assert (await finance.report({**f,"q":".*"},1))["total"] == 0
+        csv = "".join([line async for line in finance.export_rows(f)])
+        assert len(csv.splitlines()) == 12 and "never-export" not in csv and "35.00" in csv
+        assert await finance.balances()
+
     asyncio.run(check())

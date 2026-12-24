@@ -472,3 +472,21 @@ def test_earning_rounding_and_approval_permissions():
     for value in (True, 0, -1, 1.5, 100000001):
         with pytest.raises(ValueError):
             EarningApproval(base_paise=value)
+
+
+def test_financial_report_boundaries():
+    from datetime import date
+    from app.services import finance
+    from app.services.access import module_for
+    assert module_for("/api/admin/portal/billing-report/export") == "billing"
+    view = {"delegated": True, "permissions": {"billing": "view"}}
+    assert not finance.permission(view)
+    with pytest.raises(HTTPException):
+        finance.permission(view, export=True)
+    with pytest.raises(HTTPException):
+        finance.permission({"delegated": True})
+    assert finance.permission({"delegated": True, "permissions":{"billing":"manage"}}, export=True)
+    assert finance.midnight(date(2026, 1, 1)) == "2025-12-31T18:30:00+00:00"
+    assert finance.safe("  =1+2").startswith("'")
+    with pytest.raises(HTTPException):
+        finance.filters(start=date(2026, 2, 1), end=date(2026, 1, 1), q="")

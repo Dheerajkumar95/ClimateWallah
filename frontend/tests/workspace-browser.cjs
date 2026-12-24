@@ -73,7 +73,11 @@ async function run(){
             '/api/admin/portal/billing-settings':{paid_mode:false,can_price:true,gst_rate:18,reviewer_plan_days:30,area_tiers:[{id:'one',label:'Small',max_sqft:2000,base_paise:10000}]},
             '/api/admin/portal/earnings':[{id:'e16',status:'pending',project_name:'Final audit',kind:'energy_audit',reviewer:{name:'Assigned professional'},gross_paise:12500,base_paise:12500,gst_rate:0}],
             '/api/admin/portal/payouts':[],
-            '/api/admin/portal/transactions':[],
+            '/api/admin/portal/billing-report':{total:1,page_size:10,can_export:true,
+              groups:[{_id:{service:'energy',state:'successful'},gross:50000,refund:10000,count:1}],
+              rows:[{id:'order',name:'Demo customer',reference:'pay_long_transaction_identifier_001',service:'energy',
+                state:'successful',amount_paise:50000,refunded_paise:10000,created_at:'2026-12-23T00:00:00Z'}]},
+            '/api/admin/portal/billing-report/balances':[{_id:{kind:'energy_audit',status:'pending'},amount:12500}],
             '/api/admin/portal/certification-projects':[{...project,reviewer_id:'old',reviewer:{name:'Original'},claimed_total:3,total_max:100}],
             '/api/admin/portal/certification-projects/p':{...project,reviewer_id:'old',reviewer:{name:'Original'},assignment_version:1},
             '/api/admin/portal/certification-projects/assignment/options':[{id:'new',name:'New reviewer',available:true,max_workload:5,active_assignments:1}],
@@ -394,6 +398,15 @@ async function run(){
       await open('/admin/certification/billing');
       const live=page.getByRole('radio',{name:/Live Mode/});
       await live.waitFor();
+      await page.getByText('Part refunded',{exact:true}).waitFor();
+      const csvButton=page.getByRole('button',{name:'Export CSV'});
+      await page.getByLabel('Search transactions').fill('pay_long');
+      assert.ok(await csvButton.isDisabled());
+      const filterRequest=page.waitForRequest(req=>req.url().includes('billing-report?') && req.url().includes('q=pay_long'));
+      await page.getByRole('button',{name:'Apply filters'}).click();
+      await filterRequest;
+      await csvButton.waitFor();
+      assert.ok(await csvButton.isEnabled());
       assert.ok(await page.getByRole('button',{name:'Review earning'}).isDisabled());
       assert.ok(await page.getByRole('radio',{name:/Test Mode/}).isChecked());
       assert.equal(await page.getByText(/QR \/ UPI/).count(),0);

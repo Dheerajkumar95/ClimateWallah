@@ -1,0 +1,25 @@
+.cw-fin{color:#18382f;min-width:0;overflow-wrap:anywhere}
+.cw-fin h3{font-size:1rem;font-weight:650;margin:0}
+.fin-head,.fin-actions,.fin-counts{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.fin-head{justify-content:space-between}
+.fin-actions{justify-content:center;margin-top:12px}
+.fin-filter,.fin-totals,.fin-split{display:grid;gap:16px;margin:22px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.fin-filter label{display:grid;gap:6px;font-size:13px;font-weight:550;min-width:0}
+.fin-filter input,.fin-filter select{border:1px solid #d5e3de;border-radius:10px;padding:9px;width:100%;min-width:0;box-sizing:border-box;background:white;font-size:14px;min-height:42px}
+.fin-totals>div{background:#f0f6f3;padding:20px;border-radius:16px;font-size:14px}
+.fin-totals>div:first-child{background:#123f34;color:white}
+.fin-totals strong{display:block;font-size:clamp(20px,2vw,28px);margin-top:6px;letter-spacing:-.04em}
+.fin-counts,.fin-line,.fin-row{font-size:14px;font-variant-numeric:tabular-nums}
+.fin-counts span,.fin-pill{border-radius:20px;padding:5px 11px;background:#f3f5f5;width:fit-content}
+.fin-counts b{margin-left:6px}
+.fin-split{grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:28px}
+.fin-line{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:14px}
+.fin-line>div{grid-column:1/-1;height:5px;background:#edf2f0;border-radius:6px}
+.fin-line i{display:block;background:#23806a;height:100%;border-radius:6px}
+.fin-row{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #e6eeeb}
+.fin-row small{display:block;color:#576d66;margin-top:4px}
+.fin-row>div:last-child{text-align:right}
+.fin-pill.successful{background:#ddf6ea;color:#116344}
+.fin-pill.failed,.fin-pill.attention{background:#fff0ed;color:#9b3022}
+.fin-pill.pending{background:#fff4d7;color:#845311}
+@media(max-width:900px){.fin-row{grid-template-columns:1fr 1fr}.fin-row>div:nth-child(2){text-align:right}}
