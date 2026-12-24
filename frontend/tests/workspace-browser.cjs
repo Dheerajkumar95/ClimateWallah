@@ -39,7 +39,7 @@ async function run(){
           ...(i===0?{voltage_min:230,voltage_max:415,voltage_records:2}:{})
         }))
       });
-      let preparing=false, authorized=false, expert=null;
+      let preparing=false, authorized=false, expert=null, feeDue=width===360 || width===1366;
       let drafts=[{...audit,can_delete:true}];
       let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
@@ -54,6 +54,9 @@ async function run(){
           if (p==='/api/collaboration/p/draft-work') {
             if (r.request().method()==='GET') return r.fulfill({json:{status:'draft'}});
             const input=r.request().postDataJSON();
+            if (input.action==='request_expert' && feeDue) return r.fulfill({status:402,json:{detail:{
+              product:'certification',service:'expert',label:'Building certification - Expert assistance',
+              subtotal_paise:10000,gst_paise:1800,gst_rate:18,total_paise:11800}}});
             if (input.action==='request_expert' && input.confirmed) expert={note:input.note};
             authorized=!!expert || input.action==='authorize';
             return r.fulfill({json:{draft_authorized:authorized}});
@@ -263,6 +266,16 @@ async function run(){
       await request.getByLabel('Project brief').fill('Prepare all credits');
       await check('expert assistance confirmation');
       await request.getByRole('button',{name:'Confirm request'}).click();
+      if(feeDue){
+        const payment=page.getByRole('dialog',{name:'Confirm payment'});
+        await payment.getByText('Pay via Razorpay').waitFor();
+        await check('assistance fee breakdown');
+        await payment.getByText('Cancel').click();
+        assert.equal(expert,null);
+        assert.equal(await request.getByLabel('Project brief').inputValue(),'Prepare all credits');
+        feeDue=false;
+        await request.getByRole('button',{name:'Confirm request'}).click();
+      }
       await page.getByText('Client brief · Prepare all credits').waitFor();
       assert.equal(await page.getByRole('button',{name:/Cancel authorization|Request Expert Assistance/}).count(),0);
       await check('expert request pending');

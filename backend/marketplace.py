@@ -948,10 +948,13 @@ async def _assert_live_payment(owner_id: str, project_id: str | None = None, ord
     block_demo_external(order, "Payment collection for demonstration records")
     if project_id:
         collection = db.energy_audits if ((order or {}).get("quote") or {}).get("product") == "energy" else db.certification_projects
-        project = await collection.find_one({"id": project_id, "client_id": owner_id}, {"is_demo": 1})
+        project = await collection.find_one({"id": project_id, "client_id": owner_id, "status": {"$ne": "deleted"}},
+                                            {"is_demo": 1, "review_payment.status": 1})
         if not project:
             raise HTTPException(404, "Payment project not found.")
         block_demo_external(project, "Payment collection for demonstration projects")
+        if not (order or {}).get("id") and (project.get("review_payment") or {}).get("status") == "paid":
+            raise HTTPException(409, "Already paid. Refresh the project.")
 
 
 async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id: str | None = None, method: str = "razorpay") -> dict:
@@ -970,10 +973,16 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
     request_key = f"{kind}:{owner_id}:{project_id or 'plan'}:{method}:{settings.get('revision', 0)}:{quote['total_paise']}"
     if project_id:
         request_key = f"client:{owner_id}:{quote.get('product', 'certification')}:{project_id}"
+    lookup = {"request_key": request_key}
+    if project_id:
+        # Include pending orders issued before the project-level key was introduced.
+        lookup = {"project_id": project_id, "owner_id": owner_id, "provider": "razorpay", "kind": kind}
     existing = await db.payment_orders.find_one({
-        "request_key": request_key, "status": {"$in": ["created", "failed", "applying", "apply_failed"]}
+        **lookup, "status": {"$in": ["created", "failed", "applying", "apply_failed", "paid"]}
     }, {"_id": 0})
     if existing:
+        if existing.get("status") == "paid":
+            raise HTTPException(409, "Already paid. Refresh the project.")
         if project_id and (existing.get("quote") != quote or existing.get("gateway_revision") != settings.get("revision", 0)):
             raise HTTPException(409, "An earlier checkout is pending with different terms. Contact support before paying.")
         if existing.get("status") in {"applying", "apply_failed"}:
@@ -1029,8 +1038,10 @@ async def _client_checkout(project_id, data, user, *, energy):
     assigned = project.get("auditor_id" if energy else "reviewer_id")
     if project["status"] != "draft" and (energy or expert or project["status"] != "changes_requested"):
         raise HTTPException(409, "This project is not open for checkout.")
-    if covered(project) or project.get("expert_request") or (project.get("review_payment") or {}).get("status") == "demo_waived":
+    if covered(project) or (expert and project.get("expert_request")) or (project.get("review_payment") or {}).get("status") == "demo_waived":
         raise HTTPException(409, "Refresh the project to check existing payment or assistance.")
+    if not expert and project.get("expert_request") and not assigned:
+        raise HTTPException(409, "Awaiting expert assignment.")
     if expert:
         if assigned or project.get("under_configuration") or (project.get("template_snapshot") or {}).get("under_configuration"):
             raise HTTPException(409, "Expert assistance is unavailable.")

@@ -211,6 +211,33 @@ def test_guided_energy_workflow(monkeypatch):
                 await login('other')
                 assert (await c.post(order_url,json={'service':'expert','expected_paise':11800})).status_code == 404
                 await login('client')
+                import marketplace
+                from unittest.mock import AsyncMock
+                with monkeypatch.context() as mock:
+                    keys = {'key_id':'rzp_live_fixture','key_secret':'synthetic'}
+                    mock.setattr(marketplace,'payment_settings',AsyncMock(return_value={
+                        'credentials':keys,'razorpay_enabled':True,'revision':1}))
+                    gateway=AsyncMock(return_value={'id':'order_'+suffix})
+                    mock.setattr(marketplace,'create_order',gateway)
+                    mock.setattr(marketplace,'verify_checkout_signature',lambda *args: True)
+                    mock.setattr(marketplace,'confirm_capture',AsyncMock())
+                    body={'service':'expert','expected_paise':11800}
+                    for _ in range(2):
+                        order=await c.post(order_url,json=body)
+                        assert order.status_code==200, order.text
+                        assert order.json()['amount']==11800
+                    gateway.assert_awaited_once()
+                    verification={'razorpay_order_id':'order_'+suffix, 'razorpay_payment_id':'pay_'+suffix,
+                                  'razorpay_signature':'fixture'}
+                    for _ in range(2):
+                        result=await c.post('/api/payments/verify',json=verification)
+                        assert result.status_code==200, result.text
+                    assert (await c.post(order_url,json=body)).status_code==409
+                    receipts=(await c.get('/api/client/invoices')).json()
+                    receipt=[r for r in receipts if r['project_id']==audit['id']]
+                    assert len(receipt)==1 and receipt[0]['service_label']=='Energy audit - Expert assistance'
+                    pdf=await c.get('/api/client/invoices/'+receipt[0]['id']+'/pdf')
+                    assert pdf.content.startswith(b'%PDF')
             finally:
                 if original:
                     await db.marketplace_settings.replace_one({'id':'billing'},original)

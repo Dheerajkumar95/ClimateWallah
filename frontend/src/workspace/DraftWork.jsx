@@ -110,7 +110,7 @@ export default function DraftWork({project:p, energy=false, role, reload, reques
     </div>
     {!dialog && warning}
     {checkout.panel}
-    {dialog && !checkout.panel && <Panel compact title={prompts[dialog][0]} close={() => {if (!busy) {setDialog(""); setError("");}}}>
+    {dialog && !checkout.panel && !checkout.processing && <Panel compact title={prompts[dialog][0]} close={() => {if (!busy) {setDialog(""); setError("");}}}>
       <div className="space-y-4 p-4">
         <p>{prompts[dialog][1]}</p>
         {["request_expert","reply","awaiting_information"].includes(dialog) && <textarea className="w-full rounded-xl border p-3" aria-label={dialog==="reply"?"Reply":dialog==="request_expert"?"Project brief":"Information needed"} placeholder={dialog==="request_expert"?"What would you like help with? (optional)":"Enter your message"} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>}

@@ -8,8 +8,10 @@ import {toast} from "sonner";
 // are resolved before any checkout is presented.
 export function useServiceCheckout(id) {
   const [quote, setQuote] = useState(null);
+  const [processing, setProcessing] = useState(false);
   const answer = useRef(null);
   function close(accept) {
+    setProcessing(accept);
     answer.current?.(accept);
     answer.current = null;
     setQuote(null);
@@ -25,14 +27,18 @@ export function useServiceCheckout(id) {
         setQuote(fee);
       });
       if (!accepted) throw new Error("Payment cancelled.");
-      const collection = fee.product === "energy" ? "audits" : "projects";
-      const {data: order} = await api.post(`/client/${collection}/${id}/payment-order`, {
-        service: fee.service, expected_paise: fee.total_paise,
-      });
-      const response = await openRazorpayCheckout(order, {description: fee.label, prefill: {}});
-      await api.post("/payments/verify", response);
-      toast.success("Payment verified. Your receipt is in Invoices & receipts.");
-      return action();
+      try {
+        const collection = fee.product === "energy" ? "audits" : "projects";
+        const {data: order} = await api.post(`/client/${collection}/${id}/payment-order`, {
+          service: fee.service, expected_paise: fee.total_paise,
+        });
+        const response = await openRazorpayCheckout(order, {description: fee.label, prefill: {}});
+        await api.post("/payments/verify", response);
+        toast.success("Payment verified. Your receipt is in Invoices & receipts.");
+        return await action();
+      } finally {
+        setProcessing(false);
+      }
     }
   }
   const panel = quote && <Panel compact title="Confirm payment" close={() => close(false)}>
@@ -52,5 +58,5 @@ export function useServiceCheckout(id) {
       </div>
     </div>
   </Panel>;
-  return {execute, panel};
+  return {execute, panel, processing};
 }
