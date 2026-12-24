@@ -9,7 +9,7 @@ import pytest
 
 
 @pytest.mark.skipif(os.environ.get("RUN_ENERGY_API_SMOKE") != "1", reason="Requires isolated MongoDB")
-def test_private_workspace_flow():
+def test_private_workspace_flow(monkeypatch):
     assert os.environ.get("DB_NAME", "").startswith("cw_ci_"), "Refusing to test a non-CI database"
 
     async def check():
@@ -122,5 +122,63 @@ def test_private_workspace_flow():
             await db.users.update_one({"id":user_ids["client"]},{"$set":{"password_hash":hash_password(password+"x")}})
             assert (await client.post("/api/auth/refresh")).status_code == 401
             assert (await client.get("/api/auth/me")).status_code == 401
+
+            # Exercise both live paths against disposable MongoDB with no external charges.
+            from unittest.mock import AsyncMock
+            import marketplace
+            from app.services.plans import reserve, release_failed
+            from fastapi import HTTPException
+            previous = await db.marketplace_settings.find_one({"id":"billing"})
+            policy = dict(paid_mode=True, reviewer_plan_days=30, auditor_plan_days=60,
+                          reviewer_monthly_plan_paise=10000, auditor_monthly_plan_paise=20000,
+                          reviewer_monthly_limit=1, auditor_monthly_limit=1, gst_rate=18)
+            try:
+                await db.marketplace_settings.update_one({"id":"billing"},{"$set":policy},upsert=True)
+                monkeypatch.setattr(marketplace,"payment_settings",AsyncMock(return_value={
+                    "credentials":{"key_id":"rzp_live_fixture","key_secret":"fixture"},
+                    "razorpay_enabled":True, "revision":1}))
+                monkeypatch.setattr(marketplace,"verify_checkout_signature",lambda *args:True)
+                monkeypatch.setattr(marketplace,"confirm_capture",AsyncMock())
+                gateway = AsyncMock(side_effect=lambda *a: {"id":"order_"+uuid.uuid4().hex})
+                monkeypatch.setattr(marketplace,"create_order",gateway)
+                for role, endpoint, amount, days in [
+                    ("auditor","professional/auditor-order",23600,60),
+                    ("reviewer","reviewer/plan-order",11800,30)
+                ]:
+                    uid = user_ids[role]
+                    await db.users.update_one({"id":uid},{"$set":{role+"_status":"approved","requires_subscription":True}})
+                    await login(role)
+                    plan = (await client.get("/api/professional/plan")).json()
+                    assert not plan["active"] and plan["quote"]["total_paise"]==amount
+                    path = "/api/"+endpoint
+                    terms = dict(expected_paise=amount,expected_days=days,expected_limit=1)
+                    assert (await client.post(path,json={**terms,"expected_days":1})).status_code==409
+                    for renewal in range(2):
+                        order = await client.post(path,json=terms)
+                        assert order.status_code==200, order.text
+                        ref = order.json()["order_id"]
+                        assert (await client.post(path,json=terms)).json()["order_id"] == ref
+                        signature = dict(razorpay_order_id=ref,razorpay_payment_id="pay_"+uuid.uuid4().hex,razorpay_signature="mock")
+                        for _ in range(2):
+                            response = await client.post("/api/reviewer/payments/verify",json=signature)
+                            assert response.status_code == 200, response.text
+                        assert (await client.post(path,json=terms)).status_code==409
+                        terms["previous_order"]=ref
+                        active = (await client.get("/api/professional/plan")).json()
+                        assert active["active"] and active["days_remaining"]==days*(renewal+1)
+                    actor = {"role":role, "id":uid}
+                    key = await reserve(actor, "one", policy)
+                    await reserve(actor,"one",policy)
+                    with pytest.raises(HTTPException):
+                        await reserve(actor,"two",policy)
+                    assert not (await client.get("/api/professional/plan")).json()["can_receive"]
+                    await release_failed(key, "one", actor, db.energy_audits)
+                    assert (await client.get("/api/professional/plan")).json()["can_receive"]
+                assert gateway.await_count==4
+            finally:
+                if previous:
+                    await db.marketplace_settings.replace_one({"id":"billing"},previous)
+                else:
+                    await db.marketplace_settings.delete_one({"id":"billing"})
 
     asyncio.run(check())

@@ -14,7 +14,7 @@ from app.services import reassignment
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.services.access import admin_view
-from app.services.plans import paid, reserve
+from app.services.plans import paid, reserve, release_failed, requires_plan
 from database import db
 from app.services import storage
 from auth import (
@@ -1449,7 +1449,7 @@ async def admin_portal_reviewers(user: dict = Depends(current_admin_portal)):
         r.setdefault("project_types", [])
         r.setdefault("rating_systems", [])
         r.setdefault("specialisation", None)
-        r["subscription_state"] = _subscription_state(r)
+        r["subscription_state"] = _subscription_state({**r, "requires_subscription": requires_plan(r, settings)})
         eligible, reason = await reviewer_is_eligible(r,settings)
         r["eligible"] = eligible
         r["eligibility_reason"] = reason
@@ -1679,7 +1679,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
         extra = dict(draft_professional=reviewer["name"],assisted=True,draft_stage="In progress",draft_submit=False)
     elif project.get("status") not in ("submitted", "changes_requested", "assigned", "under_review"):
         raise HTTPException(status_code=409, detail="Only submitted/under-review projects can be assigned.")
-    await reserve(reviewer,data.project_id,settings)
+    reservation = await reserve(reviewer,data.project_id,settings)
     hist = {
         "id": str(uuid.uuid4()),
         "action": "assigned",
@@ -1698,6 +1698,7 @@ async def admin_assign_reviewer(data: AssignInput,background_tasks: BackgroundTa
          "$inc":{"assignment_version":1}, "$push": {"assignment_history": hist}},
     )
     if not result.matched_count:
+        await release_failed(reservation, data.project_id, reviewer, db.certification_projects)
         raise HTTPException(409, "Assignment changed or locked. Refresh before assigning.")
     await db.review_assignments.insert_one({
         **demo_tags(project),

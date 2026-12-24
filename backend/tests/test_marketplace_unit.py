@@ -397,3 +397,64 @@ def test_invalid_energy_rates(value):
     with pytest.raises(HTTPException) as err:
         asyncio.run(marketplace.put_billing_settings({"energy_expert_paise": value}, {}))
     assert err.value.status_code == 400
+
+
+def test_independent_professional_terms_and_legacy_fallback():
+    from app.services.pricing_service import professional_quote
+    from app.services.plans import requires_plan
+    policy = dict(paid_mode=True, reviewer_monthly_plan_paise=29900, reviewer_plan_days=30, gst_rate=18)
+    assert professional_quote(policy, "auditor")["total_paise"] == 35282
+    policy.update(auditor_plan_days=90, auditor_monthly_plan_paise=50000, auditor_monthly_limit=8)
+    audit = professional_quote(policy, "auditor")
+    assert (audit["plan_days"], audit["total_paise"], audit["limit"]) == (90, 59000, 8)
+    review = professional_quote(policy, "reviewer")
+    assert (review["plan_days"], review["total_paise"], review["limit"]) == (30, 35282, 0)
+    assert requires_plan({"role": "auditor"}, policy)
+    assert not requires_plan({"role":"auditor", "is_demo":True}, policy)
+    assert not requires_plan({"role":"auditor"}, {**policy, "auditor_monthly_plan_paise":0})
+    assert not requires_plan({"role":"reviewer","requires_subscription":False}, policy)
+
+
+@pytest.mark.parametrize("field,value", [("monthly_plan_paise", -1), ("monthly_plan_paise", 1),
+                                         ("monthly_limit", True), ("monthly_limit", -1),
+                                         ("plan_days", 367), ("plan_days", 0), ("plan_days", 1.5)])
+def test_super_admin_plan_validation(field, value):
+    import asyncio
+    import marketplace
+    from app.services.pricing_service import validate_plan_changes
+    for role in ("reviewer", "auditor"):
+        change = {role+"_"+field: value}
+        with pytest.raises(ValueError):
+            validate_plan_changes(change)
+        with pytest.raises(HTTPException) as denied:
+            asyncio.run(marketplace.put_billing_settings(change, {"delegated":True}))
+        assert denied.value.status_code == 403
+
+
+@pytest.mark.parametrize("days", [7, 3, 1, 0, 4])
+def test_professional_expiry_thresholds(monkeypatch, days):
+    import asyncio
+    import marketplace
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(marketplace, "_now", lambda: now)
+    async def accounts():
+        for role in ("auditor","reviewer"):
+            yield {"id": role, "role":role, "requires_subscription":True,
+                   "subscription":{"status":"active","ends_at":(now+timedelta(days=days)).isoformat()}}
+    monkeypatch.setattr(marketplace,"db", SimpleNamespace(users=SimpleNamespace(find=lambda *a: accounts())))
+    policy = AsyncMock(return_value={"paid_mode":True})
+    monkeypatch.setattr(marketplace, "billing_settings", policy)
+    notify = AsyncMock(return_value=True)
+    admins = AsyncMock()
+    monkeypatch.setattr(marketplace, "_notify", notify)
+    monkeypatch.setattr(marketplace, "_notify_admins", admins)
+    asyncio.run(marketplace.process_subscription_notifications())
+    assert notify.await_count == admins.await_count == (0 if days == 4 else 2)
+    if days != 4:
+        assert ("expired" if days == 0 else "expiry") in notify.await_args.args[1]
+    policy.return_value = {"paid_mode": False}
+    notify.reset_mock()
+    asyncio.run(marketplace.process_subscription_notifications())
+    notify.assert_not_awaited()

@@ -34,7 +34,7 @@ export default function BillingPayouts() {
         api.get("/admin/portal/billing-settings"), api.get("/admin/portal/payment-settings"),
         api.get("/admin/portal/earnings"), api.get("/admin/portal/payouts"), api.get("/admin/portal/transactions"),
       ]);
-      setSettings(a.data); setGateway(b.data); setEarnings(c.data || []); setPayouts(d.data || []); setTransactions(e.data || []);
+      setSettings(withPlanDefaults(a.data)); setGateway(b.data); setEarnings(c.data || []); setPayouts(d.data || []); setTransactions(e.data || []);
     } catch (error) { toast.error(apiError(error.response?.data?.detail)); }
   };
   useEffect(() => { load(); }, []);
@@ -43,10 +43,16 @@ export default function BillingPayouts() {
   const saveBilling = async () => {
     setBusy(true); try {
       const { data } = await api.put("/admin/portal/billing-settings", {
-        ...settings, paid_mode: undefined, gst_rate: settings.can_price ? Number(settings.gst_rate) : undefined, energy_standard_paise: settings.can_price ? settings.energy_standard_paise : undefined, energy_expert_paise: settings.can_price ? settings.energy_expert_paise : undefined, reviewer_monthly_plan_paise: Number(settings.reviewer_monthly_plan_paise),
-        reviewer_project_earning_paise: Number(settings.reviewer_project_earning_paise), reviewer_plan_days: Number(settings.reviewer_plan_days),
-        area_tiers: !settings.can_price ? undefined : (settings.area_tiers || []).map((tier) => ({ ...tier, max_sqft: Number(tier.max_sqft), base_paise: Number(tier.base_paise) })),
-      }); setSettings(data); toast.success("Billing settings saved");
+        reviewer_project_earning_paise: settings.reviewer_project_earning_paise,
+        auditor_project_earning_paise: settings.auditor_project_earning_paise,
+        ...(settings.can_price ? {
+          ...Object.fromEntries(planKeys.map(key => [key, settings[key]])),
+          gst_rate: Number(settings.gst_rate),
+          energy_standard_paise: settings.energy_standard_paise,
+          energy_expert_paise: settings.energy_expert_paise,
+          area_tiers: (settings.area_tiers || []).map(tier => ({...tier, max_sqft: Number(tier.max_sqft)})),
+        } : {}),
+      }); setSettings(withPlanDefaults(data)); toast.success("Billing settings saved");
     } catch (error) { toast.error(apiError(error.response?.data?.detail)); } finally { setBusy(false); }
   };
 
@@ -73,17 +79,14 @@ export default function BillingPayouts() {
     <PaymentSettings key={gateway.revision} saved={gateway} onSave={setGateway} />
 
     <section className="cw-billing-section cw-raised" aria-labelledby="billing-pricing-title">
-      <div className="cw-billing-section-heading"><span className="cw-billing-section-icon"><IndianRupee size={21} /></span><div><h2 id="billing-pricing-title">Pricing &amp; GST</h2><p>Set assessment pricing and reviewer plan rates.</p></div></div>
-      <p>Save pricing to apply. Monthly limits use UTC calendar months. Zero means unlimited.</p>
+      <div className="cw-billing-section-heading"><span className="cw-billing-section-icon"><IndianRupee size={21} /></span><div><h2 id="billing-pricing-title">Pricing &amp; GST</h2><p>Manage service fees and professional plans.</p></div></div>
       <div className="cw-billing-pricing-fields">
-        {["reviewer","auditor"].map(role=><Field key={role} label={role+" monthly assignment limit"}><input className={inputClass} min="0" type="number" value={settings[role+"_monthly_limit"]??0} onChange={e=>setSettings({...settings,[role+"_monthly_limit"]:Number(e.target.value)})}/></Field>)}
         <Field label="Auditor earning per audit (₹)"><RupeeInput paise={settings.auditor_project_earning_paise||0} onChange={v=>setSettings({...settings,auditor_project_earning_paise:Number(v)})}/></Field>
         {settings.can_price && <Field label="GST rate (%)"><input className={inputClass} type="number" value={settings.gst_rate} onChange={(e) => setSettings({ ...settings, gst_rate: e.target.value })} /></Field>}
-        <Field label="Professional plan base (₹)"><RupeeInput paise={settings.reviewer_monthly_plan_paise} onChange={(v) => setSettings({ ...settings, reviewer_monthly_plan_paise: v })} /></Field>
         <Field label="Reviewer earning/project (₹)"><RupeeInput paise={settings.reviewer_project_earning_paise} onChange={(v) => setSettings({ ...settings, reviewer_project_earning_paise: v })} /></Field>
-        <Field label="Plan days"><input className={inputClass} type="number" value={settings.reviewer_plan_days} onChange={(e) => setSettings({ ...settings, reviewer_plan_days: e.target.value })} /></Field>
       </div>
       {settings.can_price && <>
+      <PlanSettings settings={settings} setSettings={setSettings}/>
       <h3 className="mt-6 font-semibold">AI Energy Audit</h3>
       <p>Flat fee per audit before GST. Set a fee to ₹0 for complimentary access.</p>
       <div className="my-4 grid gap-4 md:grid-cols-2">
@@ -148,4 +151,37 @@ function RupeeInput({paise,onChange}) { return <input className={inputClass} typ
 function Metric({Icon,label,value}) { return <div className="cw-billing-metric cw-raised"><span className="cw-billing-section-icon"><Icon size={20}/></span><strong>{value}</strong><span>{label}</span></div>; }
 function Modal({title,close,children}) {
   return <div className="cw-billing-modal-backdrop" onClick={close}><div className="cw-dialog cw-billing-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e)=>e.stopPropagation()}><div className="cw-billing-modal-heading"><h2>{title}</h2><button type="button" onClick={close} aria-label="Close dialog" className="cw-control cw-control-ghost cw-control-icon"><X size={20}/></button></div>{children}</div></div>;
+}
+
+const roles = ["reviewer", "auditor"];
+const planKeys = roles.flatMap(role => ["monthly_plan_paise", "plan_days", "monthly_limit"].map(field => role+"_"+field));
+function withPlanDefaults(data) {
+  return {
+    reviewer_monthly_plan_paise: 29900, reviewer_plan_days: 30,
+    auditor_monthly_plan_paise: data.reviewer_monthly_plan_paise ?? 29900,
+    auditor_plan_days: data.reviewer_plan_days ?? 30,
+    reviewer_monthly_limit: 0, auditor_monthly_limit: 0, ...data,
+  };
+}
+
+function PlanSettings({settings, setSettings}) {
+  return <section className="mt-6" aria-label="Professional plans">
+    <h3 className="font-semibold">Professional plans</h3>
+    <p>Fees exclude GST. ₹0 means free access. Limits reset each calendar month at 00:00 UTC. Use 0 for unlimited assignments.</p>
+    <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      {roles.map(role => {
+        const set = (field, value) => setSettings(current => ({...current, [role+"_"+field]:value}));
+        const title = role === "auditor" ? "Auditor" : "Reviewer";
+        return <fieldset key={role} className="min-w-0 space-y-3 rounded-2xl border bg-slate-50 p-4">
+          <legend className="px-2 font-semibold">{title} plan</legend>
+          <Field label={title+" fee (₹)"}><RupeeInput paise={settings[role+"_monthly_plan_paise"]} onChange={v=>set("monthly_plan_paise",v)}/></Field>
+          <Field label="Validity in days"><input className={inputClass} type="number" min="1" max="366"
+            value={settings[role+"_plan_days"]} onChange={e=>set("plan_days",Number(e.target.value))}/></Field>
+          <Field label="Monthly assignment limit"><input className={inputClass} type="number" min="0"
+            value={settings[role+"_monthly_limit"]} onChange={e=>set("monthly_limit",Number(e.target.value))}/></Field>
+        </fieldset>;
+      })}
+    </div>
+    <p className="mt-3 text-sm">New fees and validity apply at checkout. Saved limits apply to new assignments immediately.</p>
+  </section>;
 }

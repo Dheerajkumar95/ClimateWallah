@@ -83,19 +83,40 @@ async def project_review_quote(project: dict, expert=False, settings=None) -> di
     }
 
 
-async def reviewer_plan_quote() -> dict:
-    settings = await billing_settings()
-    subtotal = int(settings.get("reviewer_monthly_plan_paise", 29900))
-    gst_rate = Decimal(str(settings.get("gst_rate", 18)))
-    gst = _money(Decimal(subtotal) * gst_rate / Decimal("100"))
+PLAN_ROLES = ("reviewer", "auditor")
+PLAN_FIELDS = {f"{role}_{suffix}" for role in PLAN_ROLES
+               for suffix in ("monthly_plan_paise", "plan_days", "monthly_limit")}
+
+
+def plan_terms(settings, role):
+    if role not in PLAN_ROLES:
+        raise ValueError("Invalid professional role")
+    # Older installations shared the reviewer price and duration.
     return {
-        "currency": "INR",
-        "plan_days": int(settings.get("reviewer_plan_days", 30)),
-        "subtotal_paise": subtotal,
-        "gst_rate": float(gst_rate),
-        "gst_paise": gst,
-        "total_paise": subtotal + gst,
+        "subtotal_paise": settings.get(role + "_monthly_plan_paise", settings.get("reviewer_monthly_plan_paise", 29900)),
+        "plan_days": settings.get(role + "_plan_days", settings.get("reviewer_plan_days", 30)),
+        "limit": settings.get(role + "_monthly_limit", 0),
     }
+
+
+def professional_quote(settings, role):
+    terms = plan_terms(settings, role)
+    rate = Decimal(str(settings.get("gst_rate", 18)))
+    gst = _money(Decimal(terms["subtotal_paise"]) * rate / 100)
+    return {**terms, "role": role, "label": f"{role.title()} plan - {terms['plan_days']} days",
+            "currency": "INR", "gst_rate": float(rate), "gst_paise": gst,
+            "total_paise": terms["subtotal_paise"] + gst}
+
+
+def validate_plan_changes(changes):
+    for key in PLAN_FIELDS.intersection(changes):
+        value = changes[key]
+        if type(value) is not int or not 0 <= value <= 100000000:
+            raise ValueError
+        if key.endswith("_plan_days") and not 1 <= value <= 366:
+            raise ValueError
+        if key.endswith("_paise") and 0 < value < 100:
+            raise ValueError
 
 
 def covered(project, expert=False):

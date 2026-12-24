@@ -14,7 +14,7 @@ const fieldClass = "w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py
 export default function ReviewerAccount() {
   const { user } = usePortalAuth();
   const [account, setAccount] = useState(null);
-  const [quote, setQuote] = useState(null);
+
   const [notifications, setNotifications] = useState([]);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,13 +41,11 @@ export default function ReviewerAccount() {
         gstin: data.payout_profile?.gstin || "",
         gst_registered: !!data.payout_profile?.gst_registered,
       }));
-      setQuote(null);setPaymentMethods(null);
+      setPaymentMethods(null);
       if (data.profile?.reviewer_status === "approved" && data.profile?.requires_subscription) {
         try {
-        const [response, methodsResponse] = await Promise.all([api.get("/reviewer/plan-quote"), api.get("/payments/methods")]);
-        setQuote(response.data);
-        const methods = methodsResponse.data || {};
-        setPaymentMethods(methods);
+          const methods = await api.get("/payments/methods");
+          setPaymentMethods(methods.data);
         } catch { toast.error("Payment options unavailable. Refresh to retry."); }
       }
     } catch (error) {
@@ -62,7 +60,10 @@ export default function ReviewerAccount() {
     setBusy(true);
     try {
       if (!paymentMethods?.razorpay_enabled) throw new Error("No payment method is currently available. Please contact Admin.");
-      const { data: order } = await api.post(account?.profile?.role==="auditor"?"/professional/auditor-order":"/reviewer/plan-order", { method: "razorpay" });
+      const { data: order } = await api.post(account?.profile?.role==="auditor"?"/professional/auditor-order":"/reviewer/plan-order", {
+        method: "razorpay", expected_paise: quote.total_paise, expected_days: quote.plan_days,
+        expected_limit: quote.limit, previous_order: subscription?.order_id || null,
+      });
       const result = await openRazorpayCheckout(order, {
         description: `Professional plan · ${order.quote?.plan_days || 30} days`,
         prefill: { name: user?.name, email: user?.email, contact: account?.profile?.phone },
@@ -120,7 +121,7 @@ export default function ReviewerAccount() {
   if (account === null) return <div className="flex justify-center py-24"><Loader2 className="h-7 w-7 animate-spin text-[#27F580]" /></div>;
   if (account === false) return <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-700">Unable to load reviewer account.</div>;
 
-  const { profile, subscription, earning_totals: totals, earnings = [], documents = [] } = account;
+  const { profile, subscription, plan_quote: quote, earning_totals: totals, earnings = [], documents = [] } = account;
   const auditor=profile.role==="auditor";
   const approved = profile?.reviewer_status === "approved";
   const statusTone = approved ? "border-[#27F580] bg-[#E9FFF2]" : profile?.reviewer_status === "rejected" ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50";
@@ -147,7 +148,7 @@ export default function ReviewerAccount() {
       <section className={`rounded-2xl border p-5 ${statusTone}`}>
         <div className="flex items-start gap-3">
           {approved ? <CheckCircle2 className="mt-0.5 h-6 w-6 text-[#172033]" /> : <ShieldCheck className="mt-0.5 h-6 w-6 text-amber-700" />}
-          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? "Admin verification complete. Keep your plan active to receive new assignments." : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
+          <div><div className="font-semibold text-[#172033]">Profile: {reviewerStatusLabel(profile?.reviewer_status)}</div><p className="mt-1 text-sm text-[#667085]">{approved ? (profile.complimentary ? "Admin verification complete." : "Admin verification complete. Keep your plan active to receive new assignments.") : "Your application is with the admin team. You can sign in and track its status here."}</p>{profile?.reviewer_admin_comment && <p className="mt-2 rounded-lg bg-white/80 p-3 text-sm text-[#172033]"><strong>Admin comment:</strong> {profile.reviewer_admin_comment}</p>}</div>
         </div>
       </section>
 
@@ -159,14 +160,27 @@ export default function ReviewerAccount() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><CreditCard className="h-5 w-5 text-[#3B82F6]" /> {profile.complimentary ? "Professional access" : "Monthly professional plan"}</h2>{!profile.complimentary && <p>Required for new assignments.</p>}</div>{!profile.complimentary && <PlanBadge status={subscription?.status} />}</div>
-          {!profile.complimentary&&<p>Monthly assignments · {account.usage||0} / {account.limit||"Unlimited"}</p>}
-          {profile.complimentary && <p className="rounded-xl bg-green-50 p-3">Complimentary access · Payment disabled</p>}
-          {!profile.complimentary && subscription?.active && subscription.ends_at && <div className="mb-4 rounded-xl bg-[#E9FFF2] p-4 text-sm text-[#172033]"><div className="font-semibold">Active until {formatDate(subscription.ends_at)}</div><div className="mt-1 text-[#667085]">{subscription.days_remaining} day(s) remaining. Renewal adds time after the current end date.</div></div>}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-semibold"><CreditCard size={19}/>{auditor ? "Auditor" : "Reviewer"} plan</h2>
+            {!profile.complimentary && <PlanBadge status={subscription?.status}/>}
+          </div>
+          {profile.complimentary ? <p className="rounded-xl bg-emerald-50 p-4">Complimentary access · No payment required</p> :
+            <div className="rounded-2xl bg-slate-50 p-4 text-sm">
+              {subscription?.active ? <>
+                <strong>{subscription.days_remaining} days remaining</strong>
+                <p>Active until {formatDate(subscription.ends_at)}. Renewing adds time after this date.</p>
+              </> : <p>{subscription?.ends_at ? "Expired on "+formatDate(subscription.ends_at)+". " : ""}Activate a plan to receive new assignments. Your current work and earnings remain available.</p>}
+            </div>}
+          {account.limits_enabled && <div className="my-4 space-y-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2"><span>Monthly assignments</span><strong>{account.usage} / {account.limit || "Unlimited"}</strong></div>
+            {account.limit > 0 && <progress aria-label="Monthly assignment usage" className="h-2 w-full accent-emerald-700" max={account.limit} value={Math.min(account.usage,account.limit)}/>}
+            <p className="text-xs text-slate-600">{account.period} · UTC calendar month. Renewing does not reset usage.</p>
+            {account.limit > 0 && account.usage >= account.limit && <p className="text-amber-800">Monthly limit reached. New projects can be assigned next month.</p>}
+          </div>}
           {!profile.complimentary && !approved && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Plan purchase becomes available after admin approval.</div>}
           {!profile.complimentary && quote && <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] px-4 text-sm"><PriceRow label={`Plan (${quote.plan_days} days)`} value={money(quote.subtotal_paise)} /><PriceRow label={`GST (${quote.gst_rate}%)`} value={money(quote.gst_paise)} /><PriceRow label="Total payable" value={money(quote.total_paise)} strong /></div>}
-          {approved && profile.requires_subscription && paymentMethods && <p className="mt-4 text-sm">{paymentMethods.razorpay_enabled ? "Secure checkout with Razorpay" : "Razorpay is unavailable. Contact support."}</p>}
-          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!paymentMethods?.razorpay_enabled} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate monthly plan"}</button>}
+          {approved && profile.requires_subscription && paymentMethods && <p className="mt-4 text-sm">{paymentMethods.razorpay_enabled ? "One-time Razorpay payment · Manual renewal" : "Razorpay is unavailable. Contact support."}</p>}
+          {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!paymentMethods?.razorpay_enabled} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate plan"}</button>}
         </section>
 
         {auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
