@@ -354,6 +354,46 @@ async def collect(collection, query, projection=None):
     return [document async for document in collection.find(query, projection)]
 
 
+DASHBOARD_CARDS = {
+    "client": ("energy", "certification", "verified", "bills"),
+    "reviewer": ("assigned", "waiting", "submitted", "completion"),
+    "auditor": ("audits", "reports", "coverage", "visits"),
+    "admin": ("leads", "bookings", "enquiries", "assessments", "finder", "followups",
+              "projects", "services", "industries", "team", "posts", "downloads"),
+}
+
+
+class DashboardPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order: list[str] = Field(default_factory=list, max_length=12)
+    hidden: list[str] = Field(default_factory=list, max_length=12)
+    density: Literal["comfortable", "compact"] = "comfortable"
+
+    def for_role(self, role):
+        allowed = DASHBOARD_CARDS[role]
+        for keys in (self.order, self.hidden):
+            if len(set(keys)) != len(keys) or not set(keys).issubset(allowed):
+                raise HTTPException(422, "Choose distinct dashboard cards for this account.")
+        return self.model_dump()
+
+
+def dashboard_preferences(user, role):
+    try:
+        return DashboardPreferences.model_validate(user.get("dashboard_preferences") or {}).for_role(role)
+    except (ValueError, HTTPException):
+        return DashboardPreferences().model_dump()
+
+
+@router.put("/dashboard/preferences")
+async def save_dashboard_preferences(data: DashboardPreferences, user=Depends(write)):
+    preferences = data.for_role(user["role"])
+    result = await account_collection(user).update_one(
+        {"id": user["id"]}, {"$set": {"dashboard_preferences": preferences}})
+    if not result.matched_count:
+        raise HTTPException(404, "Account not found")
+    return preferences
+
+
 @router.get("/dashboard")
 async def dashboard(
     year: int = Query(default_factory=lambda: datetime.now(timezone.utc).year, ge=1900, le=9998),
@@ -469,6 +509,7 @@ async def dashboard(
     activity_docs = await db.notifications.find({"user_id": user["id"], "created_at": {"$gte": start, "$lt": end}}, {"_id": 0}).sort("created_at", -1).to_list(8)
     return {
         "role": role, "year": year, "period": period,
+        "preferences": dashboard_preferences(user, role),
         "period_label": f"FY {year}–{str(year + 1)[-2:]}" if period == "financial" else str(year),
         "months": selected_months, "available_years": sorted(years, reverse=True), "buildings": buildings,
         "stats": stats, "monthly": monthly, "audits": audit_rows, "projects": project_rows,

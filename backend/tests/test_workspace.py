@@ -131,3 +131,18 @@ def test_confirmed_voltage_range_and_missing_month(workspace):
     assert (april["voltage_min"], april["voltage_max"], april["voltage_records"]) == (230, 11000, 2)
     assert april["kwh"] == 0 and may["kwh"] is None
     assert "voltage_min" not in may
+
+
+def test_dashboard_card_preferences(workspace):
+    model = workspace.DashboardPreferences
+    for role, keys in workspace.DASHBOARD_CARDS.items():
+        assert model(order=list(keys), hidden=[keys[0]]).for_role(role)["hidden"] == [keys[0]]
+        with pytest.raises(HTTPException):
+            model(order=[keys[0],keys[0]]).for_role(role)
+    with pytest.raises(HTTPException):
+        model(hidden=["leads"]).for_role("client")
+    with pytest.raises(ValidationError):
+        model.model_validate({"role":"admin"})
+    with pytest.raises(ValidationError):
+        model(density="invalid")
+    assert workspace.dashboard_preferences({"dashboard_preferences":{"hidden":["reports"]}}, "client") == model().model_dump()
