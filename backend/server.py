@@ -987,6 +987,8 @@ app.include_router(decision_router)
 app.include_router(access_router)
 app.include_router(energy_ai_router)
 app.include_router(energy_router)
+from app.api.admin_overview import router as overview_router
+app.include_router(overview_router)
 app.include_router(api)
 from portal import portal as portal_router
 app.include_router(portal_router)

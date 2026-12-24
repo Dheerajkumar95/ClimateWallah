@@ -45,6 +45,7 @@ def test_private_workspace_flow(monkeypatch):
                 assert result.status_code == 200, result.text
                 client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
 
+            assert (await client.get("/api/admin/overview")).status_code == 401
             pref_url = "/api/workspace/dashboard/preferences"
             prefs = {"order":["certification","energy"], "hidden":["verified"], "density":"compact"}
             assert (await client.put(pref_url,json=prefs)).status_code == 401
@@ -54,6 +55,7 @@ def test_private_workspace_flow(monkeypatch):
             assert (await client.post("/api/payments/qr-submit", json={})).status_code == 404
             profile = await client.get("/api/workspace/profile")
             assert "payout_profile" not in profile.json() and "password_hash" not in profile.json()
+            assert (await client.get("/api/admin/overview")).status_code == 401
             assert (await client.put(pref_url,json={**prefs,"id":user_ids["other"]})).status_code == 422
             assert (await client.put(pref_url,json={"hidden":["leads"]})).status_code == 422
             assert (await client.put(pref_url,json=prefs)).json() == prefs
@@ -288,5 +290,31 @@ def test_private_workspace_flow(monkeypatch):
         csv = "".join([line async for line in finance.export_rows(f)])
         assert len(csv.splitlines()) == 12 and "never-export" not in csv and "35.00" in csv
         assert await finance.balances()
+
+        from app.services.admin_overview import overview
+        from datetime import datetime, timezone
+        reference = datetime(2037,1,1,12,tzinfo=timezone.utc)
+        stamp = "2036-12-31T18:30:00+00:00"
+        await db.energy_audits.insert_many([{"id":uuid.uuid4().hex,"created_at":stamp,"status":"submitted",
+                                            "is_demo":demo,"name":"Preview"} for demo in [True,False]])
+        await db.payment_orders.insert_one({"id":uuid.uuid4().hex,"status":"paid","paid_at":stamp,
+            "amount_paise":15000,"refunded_paise":500,"currency":"INR"})
+        view = await overview(db, {"delegated":True,"permissions":{"energy":"view"}}, "7", reference)
+        assert view["series"]["pending"][-1]==1 and view["series"]["total"][-1]==1
+        assert "revenue" not in view["series"] and "client" not in view["series"]
+        assert all(x["module"]=="energy" for x in view["queue"]+view["recent"])
+        view = await overview(db, {"delegated":True,"permissions":{"billing":"manage"}}, "12m", reference)
+        assert view["series"]["revenue"][-1]==14500 and view["cards"]==["revenue"]
+        assert not view["queue"] and not view["recent"]
+        async with httpx.AsyncClient(transport=transport, base_url="http://test.local") as client:
+            login_id = "op"+batch
+            await db.admins.insert_one({"id":batch,"name":"Operations","email":login_id+"@example.com",
+                "login_id":login_id,"password_hash":hash_password(password),"delegated":True,"permissions":{"energy":"view"}})
+            assert (await client.post("/api/admin/auth/login",json={"identifier":login_id,"password":password})).status_code==200
+            assert (await client.put("/api/admin/overview/cards",json={"cards":["total"]})).status_code==403
+            client.headers["X-CSRF-Token"]=client.cookies["csrf_token"]
+            assert (await client.put("/api/admin/overview/cards",json={"cards":["revenue"]})).status_code==422
+            assert (await client.put("/api/admin/overview/cards",json={"cards":["total"]})).status_code==200
+            assert (await client.get("/api/admin/overview")).json()["cards"]==["total"]
 
     asyncio.run(check())

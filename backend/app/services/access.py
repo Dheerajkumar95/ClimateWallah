@@ -70,6 +70,9 @@ def enforce(request, account):
     if not account.get("delegated"):
         return
     path = request.url.path.rstrip("/")
+    # This read model scopes each metric separately. Writes only affect the signed-in account.
+    if (path, request.method) in {("/api/admin/overview", "GET"), ("/api/admin/overview/cards", "PUT")}:
+        return
     if path in {"/api/auth/me", "/api/auth/csrf", "/api/admin/auth/me", "/api/admin/auth/logout",
                 "/api/admin/auth/change-password"} or path.startswith(("/api/workspace/profile", "/api/workspace/notifications", "/api/checklist-guides/")):
         return
