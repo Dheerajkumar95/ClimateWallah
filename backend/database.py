@@ -79,6 +79,8 @@ async def create_indexes():
     )
     await db.reviewer_earnings.create_index([("reviewer_id", 1), ("status", 1)])
     await db.payouts.create_index("id", unique=True)
+    await db.payouts.create_index("manual_reference", unique=True, sparse=True)
+    await db.reviewer_earnings.create_index("payout_id", sparse=True)
     await db.payouts.create_index("razorpay_payout_id", unique=True, sparse=True)
     await db.notifications.create_index([("user_id", 1), ("key", 1)], unique=True)
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])

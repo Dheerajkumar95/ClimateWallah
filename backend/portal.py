@@ -1296,7 +1296,7 @@ async def reviewer_forward(project_id: str, data: CommentInput, user: dict = Dep
     rec_score = score_project_responses(p, rec, "recommended_points")
     if not rec_score.get("mandatory_ok", False):
         raise HTTPException(status_code=400, detail="Mark all mandatory criteria as met in your recommendation before forwarding.")
-    update = {"status": "forwarded", "reviewer_recommendations":rec, "recommended_score": rec_score, "forwarded_at": now_iso(), "updated_at": now_iso()}
+    update = {"status": "forwarded", "forwarded_by": user["id"], "reviewer_recommendations":rec, "recommended_score": rec_score, "forwarded_at": now_iso(), "updated_at": now_iso()}
     if data.comment:
         update["reviewer_comment"] = data.comment
     await _review_transition(p, user, update, share=True)
@@ -1880,7 +1880,7 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
         logger.error(f"review report PDF generation failed for {project_id}: {e}")
 
     result = await db.certification_projects.update_one(
-        {"id": project_id, "status": "forwarded"},
+        {"id": project_id, "status": "forwarded", "reviewer_id": p.get("reviewer_id"), "assignment_version": p.get("assignment_version")},
         {"$push": {"score_history": {"$each": _score_changes({}, final_resp, user, "Final")}},
          "$set": {
             "final_responses": final_resp,
@@ -1892,33 +1892,8 @@ async def admin_finalize_project(project_id: str, data: FinalizeInput, user: dic
     )
     if not result.matched_count:
         raise HTTPException(409, "Final review already recorded.")
-    if p.get("reviewer_id") and not p.get("complimentary_submission") and paid(await billing_settings()):
-        settings = await billing_settings()
-        reviewer = await db.users.find_one({"id": p["reviewer_id"], "role": "reviewer"}, {"_id": 0}) or {}
-        base_paise = int(settings.get("reviewer_project_earning_paise", 29900))
-        gst_rate = float(settings.get("gst_rate", 18)) if (reviewer.get("payout_profile") or {}).get("gst_registered") else 0
-        gst_paise = int(round(base_paise * gst_rate / 100))
-        earning_mode = "live"
-        await db.reviewer_earnings.update_one(
-            {"reviewer_id": p["reviewer_id"], "project_id": project_id},
-            {"$setOnInsert": {
-                "id": str(uuid.uuid4()),
-                "reviewer_id": p["reviewer_id"],
-                "project_id": project_id,
-                "project_name": p.get("name"),
-                "kind": "project_review",
-                "base_paise": base_paise,
-                "gst_rate": gst_rate,
-                "gst_paise": gst_paise,
-                "gross_paise": base_paise + gst_paise,
-                "currency": "INR",
-                "status": "approved",
-                "payment_mode": earning_mode,
-                "approved_at": now_iso(),
-                "created_at": now_iso(),
-            }},
-            upsert=True,
-        )
+    from app.services.earnings import accrue
+    await accrue(p, await billing_settings())
     outcome = "approved" if data.decision == "certified" else "rejected"
     await _add_timeline(project_id, "Internal assessment " + outcome, p.get("status"), official["decision"], user.get("name") or "Admin", note=official.get("certificate_number"))
     await _portal_notify(p.get("client_id"), f"project-finalized-{project_id}-{official['finalized_at']}", "Internal assessment approved" if data.decision == "certified" else "Project decision completed", f"Internal review of {p.get('name') or 'your project'} was {outcome}." + (f" Certificate: {official.get('certificate_number')}." if official.get('certificate_number') else ""), "success" if data.decision == "certified" else "warning")

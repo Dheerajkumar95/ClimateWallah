@@ -57,8 +57,12 @@ export default function BillingPayouts() {
   };
 
   const createPayout = async () => {
-    setBusy(true); try { const { data } = await api.post("/admin/portal/payouts", { reviewer_id: payoutReviewer.reviewer_id, earning_ids: payoutReviewer.items.map((x) => x.id), notes: "Month-end reviewer payout" }); toast.success(data.status === "awaiting_manual_transfer" ? "Manual payout batch created" : "Payout initiated"); setPayoutReviewer(null); await load(); }
-    catch (error) { toast.error(apiError(error.response?.data?.detail)); } finally { setBusy(false); }
+    setBusy(true); try { const { data } = await api.post("/admin/portal/payouts", { reviewer_id: payoutReviewer.reviewer_id, earning_ids: payoutReviewer.items.map((x) => x.id), notes: "Month-end professional payout" }); toast.success(data.status === "awaiting_manual_transfer" ? "Manual payout batch created" : "Payout initiated"); setPayoutReviewer(null); await load(); }
+    catch (error) {
+      toast.error(apiError(error.response?.data?.detail));
+      setPayoutReviewer(null);
+      await load();
+    } finally { setBusy(false); }
   };
 
   const completeManual = async () => {
@@ -70,6 +74,7 @@ export default function BillingPayouts() {
 
   if (!settings || !gateway) return <div className="cw-billing-loading" role="status" aria-label="Loading billing settings"><Loader2 className="h-6 w-6 animate-spin" /></div>;
 
+  const enabled = settings.can_payout && gateway.mode === "live";
   return <div className="cw-billing" aria-busy={busy}>
     <header className="cw-billing-heading">
       <div><p className="cw-billing-eyebrow">Finance control</p><h1>Billing &amp; Payments</h1><p>Manage payment methods, pricing, transactions and reviewer payouts.</p></div>
@@ -78,7 +83,7 @@ export default function BillingPayouts() {
 
     <PaymentSettings key={gateway.revision} saved={gateway} onSave={setGateway} />
 
-    <section className="cw-billing-section cw-raised" aria-labelledby="billing-pricing-title">
+    {settings.can_price && <section className="cw-billing-section cw-raised" aria-labelledby="billing-pricing-title">
       <div className="cw-billing-section-heading"><span className="cw-billing-section-icon"><IndianRupee size={21} /></span><div><h2 id="billing-pricing-title">Pricing &amp; GST</h2><p>Manage service fees and professional plans.</p></div></div>
       <div className="cw-billing-pricing-fields">
         <Field label="Auditor earning per audit (₹)"><RupeeInput paise={settings.auditor_project_earning_paise||0} onChange={v=>setSettings({...settings,auditor_project_earning_paise:Number(v)})}/></Field>
@@ -108,7 +113,7 @@ export default function BillingPayouts() {
       </div>)}</div>
       </>}
       <div className="cw-billing-save-row"><p><Info size={17} /> Rates are stored in your billing settings.</p><button type="button" onClick={saveBilling} disabled={busy} className="cw-control cw-control-primary"><Save size={18} /> Save pricing</button></div>
-    </section>
+    </section>}
 
     <div className="cw-billing-metrics"><Metric Icon={IndianRupee} label="Approved unpaid" value={money(groups.reduce((s,g)=>s+g.amount,0))} /><Metric Icon={WalletCards} label="Transactions" value={transactions.length} /><Metric Icon={CreditCard} label="Successful payments" value={transactions.filter(t => t.status === "paid").length} /><Metric Icon={Banknote} label="Payout batches" value={payouts.length} /></div>
 
@@ -120,23 +125,70 @@ export default function BillingPayouts() {
       </tbody></table></div>
     </section>
 
-    <PayoutGroups groups={groups} onSelect={setPayoutReviewer} />
+    <PendingEarnings rows={earnings.filter(row => row.status === "pending")} enabled={enabled} reload={load}/>
+    <PayoutGroups enabled={enabled} groups={groups} onSelect={setPayoutReviewer} />
     <section className="cw-billing-section cw-raised" aria-labelledby="payout-history-title"><h2 id="payout-history-title">Payout history</h2>
-      <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Reviewer</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
-        {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || "—"}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
+      <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
+        {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || p.id}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{enabled && p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
         {!payouts.length && <tr><td colSpan="7" className="cw-billing-empty">No payout history yet.</td></tr>}
       </tbody></table></div>
     </section>
 
-    {payoutReviewer && <Modal title="Confirm payout" close={() => setPayoutReviewer(null)}><p>Create a payout batch for approved reviewer earnings.</p><div className="cw-billing-confirm-amount">{money(payoutReviewer.amount)}</div><button type="button" onClick={createPayout} disabled={busy} className="cw-control cw-control-primary w-full">Create payout</button></Modal>}
+    {payoutReviewer && <Modal title="Confirm payout" close={() => setPayoutReviewer(null)}><p>Create a payout batch for approved professional earnings.</p><div className="cw-billing-confirm-amount">{money(payoutReviewer.amount)}</div><button type="button" onClick={createPayout} disabled={busy} className="cw-control cw-control-primary w-full">Create payout</button></Modal>}
     {markPaid && <Modal title="Record manual payout" close={() => setMarkPaid(null)}><Field label="UTR / bank transaction reference"><input autoFocus value={utr} onChange={(e)=>setUtr(e.target.value)} className={inputClass}/></Field><button type="button" onClick={completeManual} disabled={busy} className="cw-control cw-control-primary mt-5 w-full">Confirm payment</button></Modal>}
   </div>;
 }
 
-function PayoutGroups({ groups, onSelect }) {
-  return <section className="cw-billing-section cw-raised" aria-labelledby="payouts-due-title"><h2 id="payouts-due-title">Reviewer payouts due</h2><p>Only approved real earnings appear here.</p>
-    <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Reviewer</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
-      {groups.map((g)=><tr key={`${g.reviewer_id}:${g.month}`}><td><div>{g.reviewer?.name || g.reviewer_id}</div><small>{g.reviewer?.email}</small></td><td>{g.month}</td><td>{g.items.length}</td><td className="cw-billing-amount">{money(g.amount)}</td><td><button type="button" onClick={()=>onSelect(g)} className="cw-control cw-control-primary"><Send size={16}/> Create payout</button></td></tr>)}
+function PendingEarnings({rows, enabled, reload}) {
+  const [limit, setLimit] = useState(10);
+  const [selected, select] = useState(null);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const base = Math.round(Number(amount) * 100);
+  const changed = selected && base !== selected.base_paise;
+  async function approve(event) {
+    event.preventDefault();
+    if (!enabled || saving) return;
+    setSaving(true);
+    try {
+      await api.post("/admin/portal/payouts/earnings/" + selected.id + "/approve", {base_paise: base, reason: changed ? reason : ""});
+      select(null);
+      toast.success("Earning approved");
+      await reload();
+    } catch (error) {
+      toast.error(apiError(error.response?.data?.detail));
+    } finally { setSaving(false); }
+  }
+  return <section className="cw-billing-section cw-raised">
+    <h2>Pending earnings · {rows.length}</h2>
+    <p>{enabled ? "Confirm the fee for the final professional before creating a payout." : "Approval requires Live Mode and payout access."}</p>
+    {rows.slice(0,limit).map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-4">
+      <div className="min-w-0 break-words"><strong>{row.project_name || row.project_id}</strong>
+        <p>{row.reviewer?.name || row.reviewer_id} · {row.kind === "energy_audit" ? "Auditor" : "Reviewer"}</p></div>
+      <div className="flex flex-wrap items-center gap-3"><strong>{money(row.gross_paise)}</strong>
+        <button disabled={!enabled} className="cw-control cw-control-secondary"
+          onClick={() => {select(row); setReason(""); setAmount(String(row.base_paise/100));}}>Review earning</button></div>
+    </div>)}
+    {rows.length > limit && <button className="cw-control mx-auto mt-4" onClick={() => setLimit(limit+10)}>Show 10 more</button>}
+    {selected && <Modal title="Approve earning" close={() => !saving && select(null)}>
+      <form onSubmit={approve} className="space-y-4">
+        <p>{selected.project_name} · {selected.reviewer?.name}</p>
+        <Field label="Base earning (₹)"><input className={inputClass} required type="number" step="0.01" min="0.01" max="1000000"
+          value={amount} onChange={e => setAmount(e.target.value)}/></Field>
+        {changed && <Field label="Reason for adjustment"><textarea className={inputClass} required maxLength={500}
+          value={reason} onChange={e => setReason(e.target.value)}/></Field>}
+        <p>Including {selected.gst_rate}% GST · <strong>{money(base + Math.round(base*selected.gst_rate/100))}</strong></p>
+        <button className="cw-control cw-control-primary" disabled={saving || !enabled || (changed && !reason.trim())}>Approve earning</button>
+      </form>
+    </Modal>}
+  </section>;
+}
+
+function PayoutGroups({ enabled, groups, onSelect }) {
+  return <section className="cw-billing-section cw-raised" aria-labelledby="payouts-due-title"><h2 id="payouts-due-title">Professional payouts due</h2><p>Only approved real earnings appear here.</p>
+    <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Professional</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
+      {groups.map((g)=><tr key={`${g.reviewer_id}:${g.month}`}><td><div>{g.reviewer?.name || g.reviewer_id}</div><small>{g.reviewer?.email}</small></td><td>{g.month}</td><td>{g.items.length}</td><td className="cw-billing-amount">{money(g.amount)}</td><td><button type="button" disabled={!enabled} onClick={()=>onSelect(g)} className="cw-control cw-control-primary"><Send size={16}/> Create payout</button></td></tr>)}
       {!groups.length&&<tr><td colSpan="5" className="cw-billing-empty">No approved unpaid earnings.</td></tr>}
     </tbody></table></div>
   </section>;

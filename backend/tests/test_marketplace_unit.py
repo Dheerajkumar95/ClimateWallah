@@ -458,3 +458,17 @@ def test_professional_expiry_thresholds(monkeypatch, days):
     notify.reset_mock()
     asyncio.run(marketplace.process_subscription_notifications())
     notify.assert_not_awaited()
+
+
+def test_earning_rounding_and_approval_permissions():
+    from app.services.earnings import amounts
+    from marketplace import can_payout, EarningApproval
+    assert amounts(25, 18)["gross_paise"] == 30
+    assert amounts(12500, 0)["gst_paise"] == 0
+    admin = {"delegated": True, "permissions": {"billing": "manage"}}
+    assert can_payout(admin)
+    assert not can_payout({**admin, "blocked_actions": ["payouts"]})
+    assert not can_payout({"delegated": True})
+    for value in (True, 0, -1, 1.5, 100000001):
+        with pytest.raises(ValueError):
+            EarningApproval(base_paise=value)

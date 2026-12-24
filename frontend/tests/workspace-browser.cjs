@@ -71,7 +71,7 @@ async function run(){
             '/api/payments/methods':{mode:'live',razorpay_enabled:true},
             '/api/admin/portal/payment-settings':{mode:'test',revision:0,can_manage:true},
             '/api/admin/portal/billing-settings':{paid_mode:false,can_price:true,gst_rate:18,reviewer_plan_days:30,area_tiers:[{id:'one',label:'Small',max_sqft:2000,base_paise:10000}]},
-            '/api/admin/portal/earnings':[],
+            '/api/admin/portal/earnings':[{id:'e16',status:'pending',project_name:'Final audit',kind:'energy_audit',reviewer:{name:'Assigned professional'},gross_paise:12500,base_paise:12500,gst_rate:0}],
             '/api/admin/portal/payouts':[],
             '/api/admin/portal/transactions':[],
             '/api/admin/portal/certification-projects':[{...project,reviewer_id:'old',reviewer:{name:'Original'},claimed_total:3,total_max:100}],
@@ -394,6 +394,7 @@ async function run(){
       await open('/admin/certification/billing');
       const live=page.getByRole('radio',{name:/Live Mode/});
       await live.waitFor();
+      assert.ok(await page.getByRole('button',{name:'Review earning'}).isDisabled());
       assert.ok(await page.getByRole('radio',{name:/Test Mode/}).isChecked());
       assert.equal(await page.getByText(/QR \/ UPI/).count(),0);
       await live.check();

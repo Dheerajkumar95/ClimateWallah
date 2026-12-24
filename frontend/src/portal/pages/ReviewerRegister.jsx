@@ -1,3 +1,4 @@
+import EarningTerms from "@/workspace/EarningTerms";
 import React, { useEffect, useRef, useState } from "react";
 import { FileCheck2, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
 import ProfessionalHeader from "./ProfessionalHeader";
@@ -108,6 +109,7 @@ export default function ReviewerRegister() {
         <div className="cw-auth-card p-6 md:p-8">
           {step === 0 && (
             <form onSubmit={register} className="space-y-5">
+        <EarningTerms/>
               <div><h1 className="text-2xl font-semibold text-[var(--cw-ink)]">Professional profile</h1><p className="mt-1 text-sm text-[var(--cw-muted)]">Your account will become active after document verification and a monthly plan purchase.</p></div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Field label="Full name"><input required className={inputClass} value={form.name} onChange={(e) => update("name", e.target.value)} /></Field>

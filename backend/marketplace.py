@@ -16,6 +16,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from fastapi.responses import Response as FileResponse
 from pydantic import BaseModel, EmailStr, Field, StrictBool, StrictInt, field_validator
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+from app.services import earnings as ledger
 
 from app.services import storage
 from app.services.gnb_v4 import missing_evidence
@@ -786,11 +788,18 @@ async def _reviewer_account(user: dict) -> dict:
     full.pop("applied_plan_orders", None)
     docs = await db.reviewer_documents.find({"reviewer_id": full["id"]}, {"_id": 0, "key": 0}).to_list(50)
     earnings = await db.reviewer_earnings.find({"reviewer_id": full["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
-    totals = {
-        "available_paise": sum(item.get("gross_paise", item.get("base_paise", 0)) for item in earnings if item.get("status") == "approved"),
-        "paid_paise": sum(item.get("gross_paise", item.get("base_paise", 0)) for item in earnings if item.get("status") == "paid"),
-        "projects_completed": len(earnings),
-    }
+    grouped = await db.reviewer_earnings.aggregate([
+        {"$match": {"reviewer_id": full["id"]}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1},
+                    "amount": {"$sum": {"$ifNull": ["$gross_paise", "$base_paise"]}}}},
+    ]).to_list(50)
+    totals = {("available" if r["_id"] == "approved" else r["_id"]) + "_paise": r["amount"] for r in grouped}
+    totals["projects_completed"] = sum(r["count"] for r in grouped)
+    for name in ("available", "pending", "processing", "paid"):
+        totals.setdefault(name + "_paise", 0)
+    payouts = await db.payouts.find({"reviewer_id": full["id"]}, {
+        "_id": 0, "id": 1, "amount_paise": 1, "status": 1, "utr": 1, "created_at": 1, "paid_at": 1,
+    }).sort("created_at", -1).to_list(50)
     payout_profile = full.get("payout_profile") or {}
     safe_payout_profile = {
         key: value for key, value in payout_profile.items() if key != "encrypted"
@@ -812,7 +821,7 @@ async def _reviewer_account(user: dict) -> dict:
         "profile": full,
         "documents": docs,
         "subscription": subscription,
-        "earnings": earnings,
+        "earnings": earnings, "payouts": payouts,
         "earning_totals": totals,
         "payout_profile": safe_payout_profile,
     }
@@ -1380,9 +1389,64 @@ async def admin_audit_logs(limit: int = 300, user: dict = Depends(current_admin_
     return await db.audit_logs.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
 
 
+def can_payout(user):
+    return not user.get("delegated") or (
+        (user.get("permissions") or {}).get("billing") == "manage"
+        and "payouts" not in user.get("blocked_actions", [])
+    )
+
+
+async def require_payout(user):
+    if not can_payout(user):
+        raise HTTPException(403, "Payout management access required.")
+    block_demo_external(user, "Payouts")
+    if not paid(await billing_settings()):
+        raise HTTPException(409, "Professional payments are disabled in Test mode.")
+
+
+class EarningApproval(BaseModel):
+    base_paise: int = Field(strict=True, gt=0, le=100000000)
+    reason: str = Field(default="", max_length=500)
+
+
+@marketplace.post("/admin/portal/payouts/earnings/{earning_id}/approve")
+async def approve_earning(earning_id: str, data: EarningApproval, user: dict = Depends(current_admin_portal_write)):
+    await require_payout(user)
+    row = await db.reviewer_earnings.find_one({"id": earning_id, "status": "pending"})
+    if not row:
+        raise HTTPException(409, "This earning is no longer pending.")
+    person = await db.users.find_one({"id": row["reviewer_id"], "role": {"$in": ["auditor", "reviewer"]}})
+    if not person:
+        raise HTTPException(409, "Professional account missing.")
+    await ledger.validate_final([row], person)
+    if row["base_paise"] != data.base_paise and not data.reason.strip():
+        raise HTTPException(422, "Explain the change to the agreed amount.")
+    changes = {**ledger.amounts(data.base_paise, row["gst_rate"]), "original_base_paise": row["base_paise"],
+               "approval_reason": data.reason.strip(), "status": "approved", "approved_at": now_iso(),
+               "approved_by": user["id"]}
+    result = await db.reviewer_earnings.find_one_and_update(
+        {"_id": row["_id"], "status": "pending"}, {"$set": changes},
+        return_document=ReturnDocument.AFTER, projection={"_id": 0})
+    if not result:
+        raise HTTPException(409, "Already approved. Refresh the ledger.")
+    await record_audit(user, "earning_approved", "earning", earning_id, "Professional earning approved", changes)
+    await _notify(person["id"], "earning-" + earning_id, "Earning approved",
+                  f"₹{result['gross_paise']/100:,.2f} approved for {row.get('project_name') or row['project_id']}.", "success")
+    return result
+
+
+async def attach_professionals(rows):
+    people = {p["id"]: p async for p in db.users.find(
+        {"id": {"$in": list({r["reviewer_id"] for r in rows})}},
+        {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1})}
+    for row in rows:
+        row["reviewer"] = people.get(row["reviewer_id"], {})
+    return rows
+
+
 @marketplace.get("/admin/portal/billing-settings")
 async def get_billing_settings(user: dict = Depends(current_admin_portal)):
-    return {**await billing_settings(), "can_price": not user.get("delegated")}
+    return {**await billing_settings(), "can_price": not user.get("delegated"), "can_payout": can_payout(user)}
 
 
 @marketplace.put("/admin/portal/billing-settings")
@@ -1390,7 +1454,7 @@ async def put_billing_settings(payload: dict, user: dict = Depends(current_admin
     if "paid_mode" in payload or "gateway" in payload:
         raise HTTPException(400, "Use payment settings to change the payment mode.")
     client_fields = {"energy_standard_paise", "energy_expert_paise", "area_tiers", "gst_rate"}
-    if user.get("delegated") and (client_fields | PLAN_FIELDS).intersection(payload):
+    if user.get("delegated") and (client_fields | PLAN_FIELDS | {"reviewer_project_earning_paise", "auditor_project_earning_paise"}).intersection(payload):
         raise HTTPException(403, "Only the Super Admin can set prices and plans.")
     allowed = client_fields | PLAN_FIELDS | {"auditor_project_earning_paise", "reviewer_project_earning_paise"}
     clean = {key: value for key, value in payload.items() if key in allowed}
@@ -1443,25 +1507,19 @@ async def put_billing_settings(payload: dict, user: dict = Depends(current_admin
     clean["updated_at"] = now_iso()
     await db.marketplace_settings.update_one({"id": "billing"}, {"$set": clean}, upsert=True)
     await record_audit(user, "billing_settings_updated", "billing_settings", "billing", "Billing and pricing settings updated", clean)
-    return {**await billing_settings(), "can_price": not user.get("delegated")}
+    return {**await billing_settings(), "can_price": not user.get("delegated"), "can_payout": can_payout(user)}
 
 
 @marketplace.get("/admin/portal/earnings")
 async def admin_earnings(user: dict = Depends(current_admin_portal)):
     rows = await db.reviewer_earnings.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    for row in rows:
-        row["reviewer"] = await db.users.find_one({"id": row["reviewer_id"]}, {"_id": 0, "name": 1, "email": 1}) or {}
-    return rows
+    return await attach_professionals(rows)
 
 
 @marketplace.get("/admin/portal/payouts")
 async def admin_payouts(user: dict = Depends(current_admin_portal)):
     rows = await db.payouts.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    for row in rows:
-        row["reviewer"] = await db.users.find_one(
-            {"id": row["reviewer_id"]}, {"_id": 0, "name": 1, "email": 1}
-        ) or {}
-    return rows
+    return await attach_professionals(rows)
 
 
 @marketplace.get("/admin/portal/transactions")
@@ -1514,8 +1572,7 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
     if not reviewer:
         raise HTTPException(404, "Reviewer not found")
     block_demo_external(reviewer, "Payouts")
-    if not paid(await billing_settings()):
-        raise HTTPException(409,"Payouts disabled in complimentary mode.")
+    await require_payout(user)
     query = {"reviewer_id": data.reviewer_id, "status": "approved"}
     if data.earning_ids:
         query["id"] = {"$in": data.earning_ids}
@@ -1526,21 +1583,30 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
     if not profile.get("encrypted"):
         raise HTTPException(409, "Reviewer payout details are missing.")
 
+    if data.earning_ids and len(earnings) != len(data.earning_ids):
+        raise HTTPException(409, "Selection changed. Refresh approved earnings.")
+    await ledger.validate_final(earnings, reviewer)
+    gateway = await payment_settings(include_secrets=True)
+    credentials = gateway.get("credentials") or {}
+    provider_ready = bool(os.getenv("RAZORPAYX_ACCOUNT_NUMBER", "").strip())
+    if gateway.get("mode") != "live":
+        raise HTTPException(409, "Live mode required.")
+    if provider_ready and not (razorpay_configured(credentials) and credentials.get("key_id", "").startswith("rzp_live_")
+                               and os.getenv("RAZORPAYX_WEBHOOK_SECRET", "").strip()):
+        raise HTTPException(409, "Complete the live RazorpayX configuration first.")
     payout_id = str(uuid.uuid4())
     selected_ids = [item["id"] for item in earnings]
     await db.reviewer_earnings.update_many({"id": {"$in": selected_ids}, "reviewer_id": reviewer["id"], "status": "approved"},
                                           {"$set": {"status": "processing", "payout_id": payout_id, "payout_reserved_at": now_iso()}})
     claimed = await db.reviewer_earnings.find({"payout_id": payout_id, "status": "processing"}, {"_id": 0}).to_list(1000)
-    if not claimed:
+    if len(claimed) != len(selected_ids):
+        await ledger.release(payout_id)
         raise HTTPException(409, "Selected earnings are already included in another payout.")
     amount = sum(item.get("gross_paise", item.get("base_paise", 0)) for item in claimed)
-    gateway = await payment_settings(include_secrets=True)
-    credentials = gateway.get("credentials") or {}
-    provider_ready = razorpay_configured(credentials) and bool(os.getenv("RAZORPAYX_ACCOUNT_NUMBER"))
     payout = {
         "id": payout_id, "reviewer_id": reviewer["id"], "earning_ids": [item["id"] for item in claimed],
         "amount_paise": amount, "status": "creating" if provider_ready else "awaiting_manual_transfer",
-        "provider": "razorpayx" if provider_ready else "manual", "razorpay_payout_id": None,
+        "provider": "razorpayx" if provider_ready else "manual",
         "notes": data.notes, "created_by": user["id"], "created_at": now_iso(), "updated_at": now_iso(),
     }
     try:
@@ -1551,6 +1617,7 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
         raise HTTPException(500, "Could not create the payout batch. Earnings were safely released.")
 
     if provider_ready:
+        attempted = False
         try:
             sensitive = decrypt_json(profile["encrypted"])
             contact_id = profile.get("razorpay_contact_id")
@@ -1561,36 +1628,46 @@ async def admin_create_payout(data: PayoutInput, user: dict = Depends(current_ad
             if not fund_id:
                 fund = await create_fund_account(contact_id, sensitive, credentials)
                 fund_id = fund["id"]
-            provider_result = await create_payout(fund_id, amount, payout_id, "ClimateWallah review", credentials)
-            payout["razorpay_payout_id"] = provider_result.get("id")
-            payout["status"] = provider_result.get("status", "processing")
-            await db.users.update_one({"id": reviewer["id"]}, {"$set": {"payout_profile.razorpay_contact_id": contact_id, "payout_profile.razorpay_fund_account_id": fund_id}})
-            await db.payouts.update_one({"id": payout_id}, {"$set": {"status": payout["status"], "razorpay_payout_id": payout["razorpay_payout_id"], "updated_at": now_iso()}})
-        except Exception as exc:
-            await db.payouts.update_one({"id": payout_id}, {"$set": {"status": "failed", "failure_reason": str(exc)[:500], "updated_at": now_iso()}})
+            saved = await db.users.update_one({"id": reviewer["id"], "payout_profile.encrypted": profile["encrypted"]},
+                {"$set": {"payout_profile.razorpay_contact_id": contact_id, "payout_profile.razorpay_fund_account_id": fund_id}})
+            if not saved.matched_count or not paid(await billing_settings()):
+                raise ValueError("Payout details or payment mode changed.")
+            attempted = True
+            response = await create_payout(fund_id, amount, payout_id, "ClimateWallah review", credentials)
+            await ledger.settle(payout, response)
+            payout = await db.payouts.find_one({"id": payout_id}, {"_id": 0})
+        except Exception:
+            if attempted:
+                await db.payouts.update_one({"id": payout_id, "status": "creating"},
+                    {"$set": {"status": "needs_reconciliation", "updated_at": now_iso()}})
+                raise HTTPException(502, "Transfer unconfirmed. Funds remain reserved until provider reconciliation.")
+            await db.payouts.update_one({"id": payout_id}, {"$set": {"status": "failed", "updated_at": now_iso()}})
             await db.reviewer_earnings.update_many({"payout_id": payout_id, "status": "processing"},
                 {"$set": {"status": "approved", "updated_at": now_iso()}, "$unset": {"payout_id": "", "payout_reserved_at": ""}})
             raise HTTPException(502, "Payout provider failed. Earnings were released for a safe retry.")
+    if payout["status"] in {"failed", "cancelled", "rejected", "reversed"}:
+        raise HTTPException(502, "Transfer failed. Refresh payout history before retrying.")
     await _notify(reviewer["id"], f"payout-created-{payout_id}", "Payout initiated", f"A payout of ₹{amount/100:,.2f} has been initiated.", "info")
     return payout
 
 
 @marketplace.post("/admin/portal/payouts/{payout_id}/mark-paid")
 async def mark_payout_paid(payout_id: str, data: ManualPaidInput, user: dict = Depends(current_admin_portal_write)):
-    payout = await db.payouts.find_one({"id": payout_id}, {"_id": 0})
+    await require_payout(user)
+    ref = data.utr.strip().upper()
+    try:
+        payout = await db.payouts.find_one_and_update(
+            {"id": payout_id, "provider": "manual", "status": "awaiting_manual_transfer"},
+            {"$set": {"status": "processed", "utr": ref, "manual_reference": ref, "paid_by": user["id"],
+                      "paid_at": now_iso(), "updated_at": now_iso(), "transfer_notes": data.notes}},
+            return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:
+        raise HTTPException(409, "This transfer reference has already been recorded.")
     if not payout:
-        raise HTTPException(404, "Payout not found")
-    if payout.get("status") == "processed":
-        return {"status": "processed"}
-    if payout.get("status") != "awaiting_manual_transfer":
-        raise HTTPException(409, "Only a manual-transfer payout can be marked as paid here.")
-    await db.payouts.update_one({"id": payout_id}, {"$set": {"status": "processed", "utr": data.utr,
-                                                                 "notes": data.notes or payout.get("notes"),
-                                                                 "paid_at": now_iso(), "updated_at": now_iso()}})
-    await db.reviewer_earnings.update_many(
-        {"id": {"$in": payout["earning_ids"]}, "payout_id": payout_id, "status": "processing"},
-        {"$set": {"status": "paid", "paid_at": now_iso()}},
-    )
+        payout = await db.payouts.find_one({"id": payout_id, "manual_reference": ref, "status": "processed"})
+        if not payout:
+            raise HTTPException(409, "Only pending manual transfers can be confirmed.")
+    await ledger.mark_earnings_paid(payout)
     await _notify(payout["reviewer_id"], f"payout-{payout_id}", "Payout completed",
                   f"Your payout of ₹{payout['amount_paise'] / 100:,.2f} has been processed. UTR: {data.utr}", "success")
     return {"status": "processed"}
@@ -1603,30 +1680,17 @@ async def razorpayx_webhook(request: Request):
         raise HTTPException(400, "Invalid webhook signature")
     payload = json.loads(body)
     entity = (((payload.get("payload") or {}).get("payout") or {}).get("entity") or {})
-    provider_id = entity.get("id")
-    payout = await db.payouts.find_one({"razorpay_payout_id": provider_id}, {"_id": 0})
-    if payout:
-        status = entity.get("status", "processing")
-        await db.payouts.update_one({"id": payout["id"]}, {"$set": {"status": status, "utr": entity.get("utr"), "updated_at": now_iso()}})
-        if status == "processed":
-            await db.reviewer_earnings.update_many(
-                {"id": {"$in": payout["earning_ids"]}, "payout_id": payout["id"], "status": "processing"},
-                {"$set": {"status": "paid", "paid_at": now_iso()}},
-            )
-            await _notify(
-                payout["reviewer_id"], f"payout-{payout['id']}", "Payout completed",
-                f"Your payout of ₹{payout['amount_paise'] / 100:,.2f} has been processed.", "success",
-            )
-        elif status in {"failed", "rejected", "cancelled", "reversed"}:
-            await db.reviewer_earnings.update_many(
-                {"payout_id": payout["id"], "status": "processing"},
-                {"$set": {"status": "approved", "updated_at": now_iso()},
-                 "$unset": {"payout_id": "", "payout_reserved_at": ""}},
-            )
-            await _notify(
-                payout["reviewer_id"], f"payout-failed-{payout['id']}", "Payout needs attention",
-                "The bank payout did not complete. Your earnings remain available for a safe retry.", "warning",
-            )
+    reference = entity.get("reference_id")
+    if not isinstance(reference, str) or not isinstance(entity.get("id"), str):
+        raise HTTPException(400, "Missing payout reference.")
+    payout = await db.payouts.find_one({"id": reference, "provider": "razorpayx"})
+    if payout and await ledger.settle(payout, entity):
+        if entity["status"] == "processed":
+            await _notify(payout["reviewer_id"], "payout-" + reference, "Payout completed",
+                          f"Your payout of ₹{payout['amount_paise']/100:,.2f} has been processed.", "success")
+        elif entity["status"] in {"failed", "rejected", "cancelled", "reversed"}:
+            await _notify(payout["reviewer_id"], "payout-failed-" + reference, "Payout needs attention",
+                          "The transfer did not complete. Your earnings are available again.", "warning")
     return {"received": True}
 
 @marketplace.get("/professional/plan")
