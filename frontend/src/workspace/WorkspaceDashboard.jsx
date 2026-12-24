@@ -11,6 +11,7 @@ import { api, apiError } from "@/lib/api";
 import { useSession } from "@/context/AuthContext";
 import {Panel} from "@/theme/Controls";
 import {clientOverview, isUpcoming} from "./clientOverview";
+import DashboardPreferences, {visibleCards} from "./DashboardPreferences";
 import "./workspace.css";
 import "./overview.css";
 
@@ -75,8 +76,8 @@ function MonthCoverage({ audit }) {
   return <div><div className="cw-month-cells" aria-label={`${audit.confirmed_bills} confirmed out of ${audit.expected_bills} expected bills`}>{(audit.month_status || []).map((month) => <span key={month.month} title={`${month.month}: ${pretty(month.status)}`} className={`cw-month-cell is-${month.status}`}><span className="cw-sr-only">{month.month}: {pretty(month.status)}.</span></span>)}</div><small className="cw-coverage-count">{audit.confirmed_bills} / {audit.expected_bills} confirmed</small></div>;
 }
 
-function WorkTable({ data, role, meta, single }) {
-  const [selection, setTab] = useState(role === "reviewer" ? "projects" : "audits");
+function WorkTable({ data, role, meta, single, initialTab }) {
+  const [selection, setTab] = useState(initialTab || (role === "reviewer" ? "projects" : "audits"));
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const tab = single || selection;
@@ -109,7 +110,16 @@ function SiteVisits({ visits, meta }) {
   return <section className="cw-surface"><div className="cw-surface-head"><div><h2>Site visit schedule</h2><p className="cw-surface-subtitle">Coordinate your next building inspection</p></div><CalendarDays size={16} color="var(--cw-faint)" /></div>{upcoming.length ? <div className="cw-task-list">{upcoming.slice(0,3).map((visit) => <Link key={visit.id} to={visit.href || meta.work} className="cw-task"><span className="cw-task-icon"><CalendarDays size={15} /></span><div><strong>{visit.audit_name}</strong><p>{visit.purpose || "Building inspection"}</p><span className="cw-task-date">{visit.selected ? date(visit.selected, {hour:"numeric",minute:"2-digit"}) : "Time to be confirmed"}</span></div><Status value={visit.status} /></Link>)}</div> : <Empty Icon={CalendarDays} title="No upcoming visits">Confirmed and proposed visits appear here when scheduled.</Empty>}</section>;
 }
 
-function ClientCards({data, view, meta}) {
+function clientCards(view) {
+  return [
+    {id:"energy", label:"AI Energy Audit", available:view.energy},
+    {id:"certification", label:"Building Certification", available:view.certification},
+    {id:"verified", label:"Verified electricity", available:view.verified},
+    {id:"bills", label:"Bill completeness", available:view.bills},
+  ];
+}
+
+function ClientCards({data, cards, meta}) {
   const [picker, setPicker] = useState(null);
   const s = data.stats;
   const billLink = audit => meta.work + "?audit=" + encodeURIComponent(audit.id) + "&tab=bills";
@@ -118,18 +128,17 @@ function ClientCards({data, view, meta}) {
     if (!options.length) return {to:meta.work};
     return options.length === 1 ? {to:billLink(options[0])} : {onClick:() => setPicker(options)};
   }
+  const metrics = {
+    energy:{Icon:Zap, to:meta.work, value:number(s.audits), detail:s.active_audits+" active · "+s.completed_audits+" completed"},
+    certification:{Icon:Layers3, tone:"blue", to:meta.projects, value:number(s.projects), detail:s.active_projects+" active · "+s.completed_projects+" completed"},
+    verified:{Icon:Leaf, ...destination(true), value:compact(s.total_kwh), unit:"kWh", detail:"From confirmed bills"},
+    bills:{Icon:FileCheck2, tone:"amber", ...destination(false), value:Math.min(100,Math.round(s.confirmed_bills / (s.expected_bills || 1) * 100))+"%",
+      detail:s.confirmed_bills+" of "+s.expected_bills+" bills confirmed"},
+  };
   return <>
-    <div className="cw-client-cards">
-      {view.energy && <StatCard label="AI Energy Audit" Icon={Zap} to={meta.work}
-        value={number(s.audits)} detail={s.active_audits + " active · " + s.completed_audits + " completed"}/>}
-      {view.certification && <StatCard label="Building Certification" Icon={Layers3} tone="blue" to={meta.projects}
-        value={number(s.projects)} detail={s.active_projects + " active · " + s.completed_projects + " completed"}/>}
-      {view.verified && <StatCard label="Verified electricity" Icon={Leaf} {...destination(true)}
-        value={compact(s.total_kwh)} unit="kWh" detail="From confirmed bills"/>}
-      {view.bills && <StatCard label="Bill completeness" Icon={FileCheck2} tone="amber" {...destination(false)}
-        value={Math.min(100,Math.round(s.confirmed_bills / s.expected_bills * 100)) + "%"}
-        detail={s.confirmed_bills + " of " + s.expected_bills + " bills confirmed"}/>}
-    </div>
+    {cards.length>0 && <div className={"cw-client-cards pref-"+(data.preferences?.density || "comfortable")}>
+      {cards.map(card=><StatCard key={card.id} label={card.label} {...metrics[card.id]}/>)}
+    </div>}
     {picker && <Panel title="Monthly bills" close={() => setPicker(null)}>
       <p>Choose an audit for {data.period_label}.</p>
       {picker.map(a => <Link className="cw-person" key={a.id} to={billLink(a)}>
@@ -140,8 +149,8 @@ function ClientCards({data, view, meta}) {
   </>;
 }
 
-function ClientOverview({data, user, meta, buildingId, clearBuilding}) {
-  const view = clientOverview(data);
+function ClientOverview({data, user, meta, buildingId, clearBuilding, view, cards}) {
+  const initialTab = cards[0]?.id === "certification" ? "projects" : "audits";
   return <div className="cw-client-overview">
     <div className="cw-overview-period">{data.period_label}
       {(user?.is_demo || data.quality?.demo_records_included) &&
@@ -158,9 +167,9 @@ function ClientOverview({data, user, meta, buildingId, clearBuilding}) {
         </>}
       </div>
     </section> : <>
-      <ClientCards data={data} view={view} meta={meta}/>
+      <ClientCards data={data} cards={cards} meta={meta}/>
       {view.attention && <AttentionList data={data} role="client" meta={meta} corrections={view.corrections}/>}
-      <WorkTable data={data} role="client" meta={meta} single={view.single}/>
+      <WorkTable key={initialTab} initialTab={initialTab} data={data} role="client" meta={meta} single={view.single}/>
       {view.confirmed && <div className="cw-dashboard-grid">
         <ConsumptionChart monthly={data.monthly} periodLabel={data.period_label}/>
         <Coverage stats={data.stats}/>
@@ -207,32 +216,38 @@ export default function WorkspaceDashboard({ role = "client" }) {
     const s = data.stats;
     const coverage = s.expected_bills ? `${Math.round(s.confirmed_bills / s.expected_bills * 100)}%` : "—";
     if (role === "reviewer") statsCards = [
-      {label:"Assigned assessments",value:number(s.projects),Icon:FolderIcon,detail:<>In the selected reporting period</>,tone:"forest"},
-      {label:"Awaiting your review",value:number(s.pending_review_projects ?? s.active_projects),Icon:ClipboardCheck,detail:<>Assigned reviews and requested revisions</>,tone:"amber"},
-      {label:"Review submissions",value:number(s.reviewed_projects ?? s.completed_projects),Icon:FileCheck2,detail:<>Submitted for final decision or closed</>,tone:"blue"},
-      {label:"Review completion",value:s.projects ? `${Math.round((s.reviewed_projects ?? s.completed_projects) / s.projects * 100)}%` : "—",Icon:CheckCheck,detail:<>{s.reviewed_projects ?? s.completed_projects} of {s.projects} reviews submitted or closed</>,tone:"forest"},
+      {id:"assigned",label:"Assigned assessments",value:number(s.projects),Icon:FolderIcon,detail:<>In the selected reporting period</>,tone:"forest"},
+      {id:"waiting",label:"Awaiting your review",value:number(s.pending_review_projects ?? s.active_projects),Icon:ClipboardCheck,detail:<>Assigned reviews and requested revisions</>,tone:"amber"},
+      {id:"submitted",label:"Review submissions",value:number(s.reviewed_projects ?? s.completed_projects),Icon:FileCheck2,detail:<>Submitted for final decision or closed</>,tone:"blue"},
+      {id:"completion",label:"Review completion",value:s.projects ? `${Math.round((s.reviewed_projects ?? s.completed_projects) / s.projects * 100)}%` : "—",Icon:CheckCheck,detail:<>{s.reviewed_projects ?? s.completed_projects} of {s.projects} reviews submitted or closed</>,tone:"forest"},
     ]; else if (role === "auditor") statsCards = [
-      {label:"Assigned audits",value:number(s.audits),Icon:Building2,detail:<><strong>{s.active_audits} active</strong> in this reporting period</>,tone:"forest"},
-      {label:"Professional reports",value:number(s.professional_reports),Icon:FileCheck2,detail:<>Issued review records, excluding revoked</>,tone:"blue"},
-      {label:"Bill completeness",value:coverage,Icon:ClipboardCheck,detail:<>{s.confirmed_bills} of {s.expected_bills} bill records confirmed</>,tone:"amber"},
-      {label:"Upcoming visits",value:number(s.upcoming_visits),Icon:CalendarDays,detail:<>Proposed or confirmed inspections</>,tone:"forest"},
+      {id:"audits",label:"Assigned audits",value:number(s.audits),Icon:Building2,detail:<><strong>{s.active_audits} active</strong> in this reporting period</>,tone:"forest"},
+      {id:"reports",label:"Professional reports",value:number(s.professional_reports),Icon:FileCheck2,detail:<>Issued review records, excluding revoked</>,tone:"blue"},
+      {id:"coverage",label:"Bill completeness",value:coverage,Icon:ClipboardCheck,detail:<>{s.confirmed_bills} of {s.expected_bills} bill records confirmed</>,tone:"amber"},
+      {id:"visits",label:"Upcoming visits",value:number(s.upcoming_visits),Icon:CalendarDays,detail:<>Proposed or confirmed inspections</>,tone:"forest"},
     ]; else if (role === "admin") statsCards = [
       {label:"Buildings in portfolio",value:number(s.buildings),Icon:Building2,detail:<>Buildings with work in this reporting period</>,tone:"forest"},
       {label:"AI Energy Audits",value:number(s.audits),Icon:Zap,detail:<><strong>{s.active_audits} active</strong> · {s.completed_audits} completed</>,tone:"amber"},
       {label:"Building Certification",value:number(s.projects),Icon:Layers3,detail:<><strong>{s.active_projects} active</strong> · {s.completed_projects} completed</>,tone:"blue"},
-      {label:"Bill completeness",value:coverage,Icon:ClipboardCheck,detail:<>{s.confirmed_bills} of {s.expected_bills} bill records confirmed</>,tone:"forest"},
+      {id:"coverage",label:"Bill completeness",value:coverage,Icon:ClipboardCheck,detail:<>{s.confirmed_bills} of {s.expected_bills} bill records confirmed</>,tone:"forest"},
     ];
   }
 
+  const view = data && role==="client" ? clientOverview(data) : null;
+  const choices = view ? clientCards(view) : statsCards;
+  const cards = visibleCards(choices,data?.preferences);
   return <div className="cw-dashboard" data-testid={`${role}-enterprise-dashboard`}>
     <div className="cw-dashboard-head"><div><p className="cw-eyebrow">{meta.eyebrow}</p><h1>{meta.title}</h1><p>Welcome back{user?.name ? `, ${user.name.split(" ")[0]}` : ""}. Here is where things stand.</p></div><div className="cw-dashboard-date"><CalendarDays size={13} />{new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"})}</div></div>
-    <div className="cw-dashboard-filterbar"><div className="cw-filters"><div className="cw-filter-control"><CalendarDays size={13} /><label htmlFor="cw-dashboard-year">Reporting year</label><select id="cw-dashboard-year" aria-label="Reporting year" value={year} onChange={(e) => changeFilter("year",e.target.value)}>{years.map((y) => <option key={y} value={y}>{period === "financial" ? `FY ${y}–${String(y+1).slice(2)}` : y}</option>)}</select></div><div className="cw-filter-control"><select aria-label="Reporting period" value={period} onChange={(e) => changeFilter("period",e.target.value)}><option value="calendar">Calendar year · Jan–Dec</option><option value="financial">Financial year · Apr–Mar</option></select></div>{(role === "admin" || (role === "client" && (buildingId || data?.buildings?.length > 1))) && <div className="cw-filter-control"><Building2 size={13} /><select aria-label="Filter by building" value={buildingId} onChange={(e) => changeFilter("building",e.target.value)}><option value="">All buildings</option>{(data?.buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}<button className="cw-btn" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={() => setReload((v) => v+1)} disabled={loading}><RefreshCw size={13} className={loading ? "animate-spin" : ""} /></button></div>{role !== "client" && <Link to={meta.work} className="cw-btn"><ClipboardList size={15} />{role === "reviewer" ? "Review queue" : "AI Energy Audit"}</Link>}</div>
+    <div className="cw-dashboard-filterbar"><div className="cw-filters"><div className="cw-filter-control"><CalendarDays size={13} /><label htmlFor="cw-dashboard-year">Reporting year</label><select id="cw-dashboard-year" aria-label="Reporting year" value={year} onChange={(e) => changeFilter("year",e.target.value)}>{years.map((y) => <option key={y} value={y}>{period === "financial" ? `FY ${y}–${String(y+1).slice(2)}` : y}</option>)}</select></div><div className="cw-filter-control"><select aria-label="Reporting period" value={period} onChange={(e) => changeFilter("period",e.target.value)}><option value="calendar">Calendar year · Jan–Dec</option><option value="financial">Financial year · Apr–Mar</option></select></div>{(role === "admin" || (role === "client" && (buildingId || data?.buildings?.length > 1))) && <div className="cw-filter-control"><Building2 size={13} /><select aria-label="Filter by building" value={buildingId} onChange={(e) => changeFilter("building",e.target.value)}><option value="">All buildings</option>{(data?.buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}<button className="cw-btn" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={() => setReload((v) => v+1)} disabled={loading}><RefreshCw size={13} className={loading ? "animate-spin" : ""} /></button>
+      {data && !loading && !error && role!=="admin" && !view?.empty &&
+        <DashboardPreferences cards={choices} value={data.preferences} onSave={preferences=>setData(current=>({...current,preferences}))}/>}
+      </div>{role !== "client" && <Link to={meta.work} className="cw-btn"><ClipboardList size={15} />{role === "reviewer" ? "Review queue" : "AI Energy Audit"}</Link>}</div>
     {loading ? <div className="cw-loading-lines" aria-busy="true" aria-label="Loading workspace data"><div className="cw-loading-block" /><div className="cw-stat-grid">{[1,2,3,4].map((i) => <div key={i} className="cw-loading-block" />)}</div><div className="cw-loading-block" style={{height:280}} /><span className="cw-sr-only">Loading your workspace…</span></div> : error ? <div className="cw-dashboard-error" role="alert"><TriangleAlert size={23} /><div><h2>We couldn't load your workspace</h2><p>{error}</p><button className="cw-btn" onClick={() => setReload((v) => v+1)}><RefreshCw size={13} />Try again</button></div></div> : data && (role === "client" ?
-      <ClientOverview data={data} user={user} meta={meta} buildingId={buildingId} clearBuilding={() => changeFilter("building","")}/> : <>
+      <ClientOverview view={view} cards={cards} data={data} user={user} meta={meta} buildingId={buildingId} clearBuilding={() => changeFilter("building","")}/> : <>
       <section className="cw-hero-band"><div><span className="cw-hero-kicker"><Leaf size={12} />{data.period_label} OVERVIEW {(user?.is_demo || data.quality?.demo_records_included) && <span className="cw-demo-label">{user?.is_demo ? "DEMO WORKSPACE" : "INCLUDES SAMPLE RECORDS"}</span>}</span><h2>{meta.heading}</h2><p>{meta.description}</p><div className="cw-hero-meta"><span><ShieldCheck size={12} />{role === "reviewer" ? `${data.stats.projects} assigned assessment${data.stats.projects === 1 ? "" : "s"}` : `${data.stats.buildings} building${data.stats.buildings === 1 ? "" : "s"} in your portfolio`}</span><Link to={meta.work} className="inline-flex items-center gap-1 text-inherit hover:underline">{meta.action}<Icon size={12} /></Link></div></div></section>
       {(role === "auditor" && user?.auditor_status !== "approved") && <div className="cw-note-banner is-warning"><Info size={16} /><span>Your auditor profile is {pretty(user?.auditor_status || "pending")}. <Link to="/auditor/energy" className="underline">Open your workspace</Link> to check credentials and approval before assignments become available.</span></div>}
       {(role === "reviewer" && user?.reviewer_status !== "approved") && <div className="cw-note-banner is-warning"><Info size={16} /><span>Your reviewer profile is {pretty(user?.reviewer_status || "pending")}. <Link to="/reviewer/account" className="underline">View your application and plan</Link> for the next steps.</span></div>}
-      <div className="cw-stat-grid">{statsCards.map((card) => <StatCard key={card.label} {...card} />)}</div>
+      {cards.length>0 && <div className={"cw-stat-grid pref-grid pref-"+(data.preferences?.density || "comfortable")}>{cards.map(card=><StatCard key={card.label} {...card}/>)}</div>}
       <div className="cw-dashboard-grid">{role === "reviewer" ? <ReviewStages projects={data.projects} periodLabel={data.period_label} /> : <ConsumptionChart monthly={data.monthly} periodLabel={data.period_label} />}{role === "reviewer" ? <AttentionList data={data} role={role} meta={meta} /> : <Coverage stats={data.stats} />}</div>
       {role === "admin" && data.buildings.length > 0 && <section><div className="cw-section-heading"><h2>{buildingId ? "Selected building" : "Your building portfolio"}</h2><Link className="cw-btn-link" to={meta.work}>View audits<ArrowUpRight size={13} /></Link></div><div className="cw-building-grid">{(buildingId ? data.buildings.filter((b) => b.id === buildingId) : data.buildings.slice(0,3)).map((b) => <button key={b.id} className={`cw-building-card ${buildingId === b.id ? "is-active" : ""}`} onClick={() => changeFilter("building",buildingId === b.id ? "" : b.id)} aria-pressed={buildingId === b.id}><span className="cw-building-icon"><Building2 size={23} strokeWidth={1.3} /></span><span className="cw-building-copy"><strong>{b.name}</strong><small>{b.city || "Location not added"} · {pretty(b.kind || "Building")}</small><p>{b.area ? `${number(b.area)} m² floor area` : "View building records"}</p></span><ArrowUpRight size={13} /></button>)}</div></section>}
       <div className="cw-dashboard-grid cw-portfolio-grid"><WorkTable data={data} role={role} meta={meta} />{role === "reviewer" ? <RecentActivity items={data.activity} /> : <AttentionList data={data} role={role} meta={meta} />}</div>

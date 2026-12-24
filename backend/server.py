@@ -801,10 +801,12 @@ async def admin_capability(admin: dict = Depends(get_current_admin)):
 # ---------------- Dashboard ----------------
 @api.get("/admin/dashboard")
 async def dashboard(admin: dict = Depends(get_current_admin)):
+    from workspace import dashboard_preferences
     recent = await db.enquiries.find({}, {"_id": 0}).sort("created_at", -1).limit(5).to_list(5)
     top_res = await db.resources.find({}, {"_id": 0, "title": 1, "download_count": 1}).sort("download_count", -1).limit(5).to_list(5)
     dl_agg = await db.resources.aggregate([{"$group": {"_id": None, "t": {"$sum": "$download_count"}}}]).to_list(1)
     return {
+        "preferences": dashboard_preferences(admin, "admin"),
         "total_projects": await db.projects.count_documents({}),
         "published_projects": await db.projects.count_documents({"status": "published"}),
         "total_services": await db.services.count_documents({}),

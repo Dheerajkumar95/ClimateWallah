@@ -1,0 +1,26 @@
+.cw-pref{color:var(--cw-ink,#19392f);padding:4px;min-width:0}
+.cw-pref fieldset{min-width:0;border:0;margin:18px 0 0;padding:0}
+.cw-pref legend,.cw-pref h3{font-size:14px;font-weight:650;margin:0 0 10px}
+.cw-pref p{font-size:14px;line-height:1.55;color:var(--cw-muted,#54655f)}
+.cw-pref p[role=status]{margin-top:14px}
+.cw-pref p[role=alert]{color:#a92e29;margin-top:10px}
+.cw-pref button,.pref-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:11px;padding:9px 12px;min-height:40px;font-size:14px;font-weight:550}
+.cw-pref button:disabled{opacity:.35;cursor:default}
+.cw-pref button:enabled:hover{background:#e6f1ec;color:#144936}
+.pref-density{background:#f0f4f2;display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:14px;margin-bottom:20px}
+.pref-density button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #213d3021;color:#10523a}
+.pref-card{display:flex;align-items:center;border-top:1px solid #e0e8e5;padding:6px 0}
+.pref-card button{flex:none;width:40px;padding:0}
+.pref-card label{cursor:pointer;position:relative;display:flex;align-items:center;gap:10px;min-height:44px;flex:1;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.pref-card label input{position:absolute;opacity:0;width:20px;height:20px}
+.pref-card label span{display:grid;place-items:center;width:20px;height:20px;flex:none;border:1px solid #8ba29a;border-radius:50%;color:transparent}
+.pref-card input:checked+span{color:white;background:#146349;border-color:#146349}
+.pref-card input:focus-visible+span,.cw-pref button:focus-visible{outline:3px solid #66a891;outline-offset:2px}
+.pref-footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end;margin-top:18px}
+.pref-footer button:first-child{margin-right:auto}
+.cw-pref .pref-save{background:#15553f;color:white}
+.cw-dashboard .pref-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.cw-dashboard .pref-compact .cw-stat-card,.pref-compact .pref-admin-card{padding:14px;gap:5px;min-height:0}
+.cw-dashboard .pref-compact .cw-stat-foot,.pref-compact .pref-admin-detail{display:none}
+.cw-dashboard .pref-compact .cw-stat-value,.pref-compact .pref-admin-value{font-size:23px;margin-top:4px}
+@media(max-width:480px){.pref-footer button:first-child{width:100%}.pref-density button{font-size:13px;padding:6px}.pref-footer button{flex-grow:1}}

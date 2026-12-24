@@ -41,6 +41,7 @@ async function run(){
       });
       let preparing=false, authorized=false, expert=null, feeDue=width===360 || width===1366;
       let drafts=[{...audit,can_delete:true}];
+      let preferences;
       let overview=dashboard([], [project]);
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url()),p=url.pathname;
@@ -61,8 +62,12 @@ async function run(){
             authorized=!!expert || input.action==='authorize';
             return r.fulfill({json:{draft_authorized:authorized}});
           }
+          if(p==='/api/workspace/dashboard/preferences' && r.request().method()==='PUT'){
+            preferences=r.request().postDataJSON();
+            return r.fulfill({json:preferences});
+          }
           const data={
-            '/api/workspace/dashboard':overview,
+            '/api/workspace/dashboard':{...overview,preferences},
             '/api/reviewer/account':{profile:{role,name:'Ananya',reviewer_status:'approved',requires_subscription:true},
               subscription:{status:'active',active:true,days_remaining:3,ends_at:'2027-02-12T00:00:00Z'},
               limits_enabled:true,usage:2,limit:2,period:'2026-12',earning_totals:{},
@@ -173,6 +178,29 @@ async function run(){
       assert.equal(await tip.count(),0);
       await check('energy chart');
       if(width===360 || width===1366){
+        const customize=home.getByRole('button',{name:'Customize',exact:true});
+        const panel=page.getByRole('dialog',{name:'Customize dashboard'});
+        await customize.click();
+        await panel.getByRole('button',{name:'Move Building Certification up'}).click();
+        await panel.getByText('Bill completeness',{exact:true}).click();
+        await panel.getByRole('button',{name:'Compact',exact:true}).click();
+        await check('customize dashboard');
+        await panel.getByRole('button',{name:'Save changes'}).click();
+        await panel.waitFor({state:'hidden'});
+        await page.reload();
+        await cards.waitFor();
+        assert.match(await cards.locator('a').first().innerText(),/Building Certification/);
+        assert.equal(await cards.locator('a').count(),3);
+        assert.ok(await cards.evaluate(node=>node.classList.contains('pref-compact')));
+        await customize.click();
+        await panel.getByRole('button',{name:'Reset all'}).click();
+        await panel.getByRole('button',{name:'Cancel'}).click();
+        assert.equal(await cards.locator('a').count(),3);
+        await customize.click();
+        await panel.getByRole('button',{name:'Reset all'}).click();
+        await panel.getByRole('button',{name:'Save changes'}).click();
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await cards.locator('a').count(),4);
         await overviewCase([], [], 'empty overview');
         assert.equal(await home.locator('.cw-overview-choices a').count(),2);
         assert.equal(await home.locator('.cw-stat-card').count(),0);

@@ -45,13 +45,20 @@ def test_private_workspace_flow(monkeypatch):
                 assert result.status_code == 200, result.text
                 client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
 
+            pref_url = "/api/workspace/dashboard/preferences"
+            prefs = {"order":["certification","energy"], "hidden":["verified"], "density":"compact"}
+            assert (await client.put(pref_url,json=prefs)).status_code == 401
             await login("client")
             assert (await client.get("/api/payments/methods")).json() == {"mode": "test", "razorpay_enabled": False}
             assert (await client.get("/api/admin/portal/payment-settings")).status_code == 403
             assert (await client.post("/api/payments/qr-submit", json={})).status_code == 404
             profile = await client.get("/api/workspace/profile")
             assert "payout_profile" not in profile.json() and "password_hash" not in profile.json()
+            assert (await client.put(pref_url,json={**prefs,"id":user_ids["other"]})).status_code == 422
+            assert (await client.put(pref_url,json={"hidden":["leads"]})).status_code == 422
+            assert (await client.put(pref_url,json=prefs)).json() == prefs
             csrf = client.headers.pop("X-CSRF-Token")
+            assert (await client.put(pref_url,json={})).status_code == 403
             assert (await client.put("/api/workspace/profile", json={"name": "No CSRF"})).status_code == 403
             client.headers["X-CSRF-Token"] = csrf
             assert (await client.put("/api/workspace/profile", json={"role": "admin"})).status_code == 422
@@ -70,12 +77,16 @@ def test_private_workspace_flow(monkeypatch):
             assert overview["stats"]["missing_bills"] == 1
             assert overview["monthly"][1]["kwh"] is None
             assert (await client.get("/api/workspace/notifications")).json()["unread_count"] == 1
+            assert overview["preferences"] == prefs
             await login("other")
+            assert (await client.get("/api/workspace/dashboard?year=2022")).json()["preferences"]["hidden"] == []
             assert (await client.get("/api/workspace/profile/avatar")).status_code == 404
             assert (await client.get(f"/api/workspace/dashboard?year=2022&building_id={bid}")).status_code == 404
             assert (await client.post(f"/api/workspace/notifications/{notice_id}/read")).status_code == 404
             assert (await client.post("/api/workspace/notifications/read-all")).json()["updated"] == 0
             await login("auditor")
+            assert (await client.put(pref_url,json=prefs)).status_code == 422
+            assert (await client.put(pref_url,json={"hidden":["visits"]})).status_code == 200
             order = await client.post("/api/professional/auditor-order", json={"method": "razorpay"})
             assert order.status_code == 409 and "Complimentary" in order.text, order.text
             assert (await client.post("/api/professional/auditor-order", json={"method": "qr"})).status_code == 422

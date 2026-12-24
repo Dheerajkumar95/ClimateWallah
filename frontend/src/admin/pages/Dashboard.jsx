@@ -1,3 +1,4 @@
+import DashboardPreferences, {visibleCards} from "@/workspace/DashboardPreferences";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FolderKanban, Wrench, Users, FileText, Mail, Plus, Eye, PenSquare, FileDown, UserSquare, CalendarCheck, Gauge, Compass, BookOpen, Building2 } from "lucide-react";
@@ -10,20 +11,21 @@ export default function Dashboard() {
   if (!d) return <Loader />;
 
   const stats = [
-    { label: "Total Leads", value: d.total_leads, Icon: UserSquare, sub: `${d.new_leads} new` },
-    { label: "Bookings", value: d.total_bookings, Icon: CalendarCheck, sub: `${d.new_bookings} new` },
-    { label: "Enquiries", value: d.total_enquiries, Icon: Mail, sub: `${d.new_enquiries} new` },
-    { label: "Assessments", value: d.assessment_completions, Icon: Gauge },
-    { label: "Finder Results", value: d.certification_completions, Icon: Compass },
-    { label: "Follow-ups Due", value: d.follow_up_leads, Icon: UserSquare },
-    { label: "Projects", value: d.total_projects, Icon: FolderKanban, sub: `${d.published_projects} published` },
-    { label: "Services", value: d.total_services, Icon: Wrench },
-    { label: "Industries", value: d.total_industries, Icon: Building2 },
-    { label: "Team", value: d.total_team, Icon: Users },
-    { label: "Blog Posts", value: d.total_blogs, Icon: FileText, sub: `${d.draft_blogs} drafts` },
-    { label: "Resource Downloads", value: d.resource_downloads, Icon: BookOpen },
+    { id:"leads", label: "Total Leads", value: d.total_leads, Icon: UserSquare, sub: `${d.new_leads} new` },
+    { id:"bookings", label: "Bookings", value: d.total_bookings, Icon: CalendarCheck, sub: `${d.new_bookings} new` },
+    { id:"enquiries", label: "Enquiries", value: d.total_enquiries, Icon: Mail, sub: `${d.new_enquiries} new` },
+    { id:"assessments", label: "Assessments", value: d.assessment_completions, Icon: Gauge },
+    { id:"finder", label: "Finder Results", value: d.certification_completions, Icon: Compass },
+    { id:"followups", label: "Follow-ups Due", value: d.follow_up_leads, Icon: UserSquare },
+    { id:"projects", label: "Projects", value: d.total_projects, Icon: FolderKanban, sub: `${d.published_projects} published` },
+    { id:"services", label: "Services", value: d.total_services, Icon: Wrench },
+    { id:"industries", label: "Industries", value: d.total_industries, Icon: Building2 },
+    { id:"team", label: "Team", value: d.total_team, Icon: Users },
+    { id:"posts", label: "Blog Posts", value: d.total_blogs, Icon: FileText, sub: `${d.draft_blogs} drafts` },
+    { id:"downloads", label: "Resource Downloads", value: d.resource_downloads, Icon: BookOpen },
   ];
 
+  const visible = visibleCards(stats,d.preferences);
   const actions = [
     { to: "/admin/leads", label: "View Leads", Icon: UserSquare },
     { to: "/admin/bookings", label: "View Bookings", Icon: CalendarCheck },
@@ -36,18 +38,19 @@ export default function Dashboard() {
   return (
     <div data-testid="admin-dashboard">
 <header className="studio-hero"><div><small>CLIMATEWALLAH · ADMIN</small><h1>Website management</h1><p>Content, enquiries and publishing</p></div></header>
-      <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((s) => (
-          <div key={s.label} className="bg-white border border-border rounded-xl p-5">
+      <div className="mt-5 flex justify-end"><DashboardPreferences cards={stats} value={d.preferences} onSave={preferences=>setD({...d,preferences})}/></div>
+      {visible.length>0 && <div className={"mt-4 grid grid-cols-2 lg:grid-cols-4 gap-4 pref-"+(d.preferences?.density || "comfortable")}>
+        {visible.map((s) => (
+          <div key={s.label} className="pref-admin-card bg-white border border-border rounded-xl p-5">
             <div className="flex items-center justify-between">
               <span className="h-10 w-10 rounded-lg bg-light-mint text-deep-forest-green flex items-center justify-center"><s.Icon className="h-5 w-5" strokeWidth={1.5} /></span>
             </div>
-            <div className="mt-4 text-3xl font-serif text-deep-forest-green">{s.value ?? 0}</div>
+            <div className="pref-admin-value mt-4 text-3xl font-serif text-deep-forest-green">{s.value ?? 0}</div>
             <div className="text-sm text-charcoal/60">{s.label}</div>
-            {s.sub && <div className="text-xs text-deep-forest-green mt-1">{s.sub}</div>}
+            {s.sub && <div className="pref-admin-detail text-xs text-deep-forest-green mt-1">{s.sub}</div>}
           </div>
         ))}
-      </div>
+      </div>}
 
       <h2 className="mt-10 text-lg font-serif text-deep-forest-green">Quick actions</h2>
       <div className="mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
