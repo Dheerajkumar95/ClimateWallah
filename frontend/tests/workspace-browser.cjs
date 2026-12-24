@@ -61,7 +61,7 @@ async function run(){
           const data={
             '/api/workspace/dashboard':overview,
             '/api/admin/portal/payment-settings':{mode:'test',revision:0,can_manage:true},
-            '/api/admin/portal/billing-settings':{paid_mode:false,gst_rate:18,reviewer_plan_days:30},
+            '/api/admin/portal/billing-settings':{paid_mode:false,can_price:true,gst_rate:18,reviewer_plan_days:30,area_tiers:[{id:'one',label:'Small',max_sqft:2000,base_paise:10000}]},
             '/api/admin/portal/earnings':[],
             '/api/admin/portal/payouts':[],
             '/api/admin/portal/transactions':[],
@@ -379,6 +379,11 @@ async function run(){
       assert.ok(await save.isEnabled());
       await page.getByLabel('Key secret',{exact:true}).fill('synthetic');
       assert.ok(await save.isDisabled());
+      const prices=page.getByLabel('Expert assistance (₹)',{exact:true});
+      assert.equal(await prices.count(),2);
+      assert.equal(await prices.last().inputValue(),'100');
+      await prices.first().fill('75');
+      assert.equal(await prices.last().inputValue(),'100');
       await check('Razorpay settings');
       role='auditor';
       await open('/auditor/energy');

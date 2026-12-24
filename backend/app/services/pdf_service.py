@@ -181,7 +181,8 @@ def build_payment_invoice(order: dict, owner: dict, company: dict | None = None)
     invoice_no = order.get("invoice_number") or f"CW-{str(order.get('id') or '')[:8].upper()}"
     amount = int(order.get("amount_paise") or 0) / 100
     paid_at = order.get("paid_at") or order.get("updated_at") or order.get("created_at")
-    kind = "Project Review Fee" if order.get("kind") == "client_review_fee" else "Reviewer Monthly Plan"
+    kind = quote.get("label") or {"client_review_fee": "Project Review Fee",
+                                  "auditor_monthly_plan": "Auditor Monthly Plan"}.get(order.get("kind"), "Reviewer Monthly Plan")
 
     story = [Paragraph("ClimateWallah", title),
              Paragraph("Payment Receipt / Tax Invoice", small), Spacer(1, 10)]

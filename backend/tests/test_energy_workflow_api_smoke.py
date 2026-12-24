@@ -196,6 +196,26 @@ def test_guided_energy_workflow(monkeypatch):
             assert (await c.post(base+'/assign', json={'auditor_id': principals['auditor']['id']})).status_code == 409
             await login('client')
             work = base+'/draft-work'
+            # No provider is contacted. A paid request must stop before assignment.
+            original = await db.marketplace_settings.find_one({'id':'billing'})
+            try:
+                await db.marketplace_settings.update_one({'id':'billing'}, {'$set':{
+                    'paid_mode':True, 'energy_expert_paise':10000, 'gst_rate':18}}, upsert=True)
+                pending = await c.put(work,json=expert)
+                assert pending.status_code == 402, pending.text
+                assert pending.json()['detail']['total_paise'] == 11800
+                assert not (await db.energy_audits.find_one({'id':audit['id']})).get('expert_request')
+                order_url = '/api/client/audits/'+audit['id']+'/payment-order'
+                attempt = await c.post(order_url,json={'service':'expert','expected_paise':100})
+                assert attempt.status_code == 409, attempt.text
+                await login('other')
+                assert (await c.post(order_url,json={'service':'expert','expected_paise':11800})).status_code == 404
+                await login('client')
+            finally:
+                if original:
+                    await db.marketplace_settings.replace_one({'id':'billing'},original)
+                else:
+                    await db.marketplace_settings.delete_one({'id':'billing'})
             assert (await c.put(work,json=expert)).status_code == 200
             assert (await c.put(work,json=expert)).status_code == 409
             assert (await c.post(base+'/submit')).status_code == 409

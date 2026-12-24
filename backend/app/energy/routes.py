@@ -255,6 +255,8 @@ async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
         from .workflow import assert_ready
         bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
         await assert_ready(a,bills)
+    from app.services.pricing_service import require_client_fee
+    await require_client_fee(a, u, energy=True, expert=False)
     guard = {k:a.get(k) for k in ('id','status','auditor_id','access_version','updated_at','draft_submit')}
     changed=await db.energy_audits.update_one(guard,{'$set':{
         'status':'assigned' if a.get('auditor_id') else 'submitted',
