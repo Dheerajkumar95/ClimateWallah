@@ -41,8 +41,8 @@ async def billing_settings() -> dict:
     return {**row, "paid_mode": row.get("paid_mode") is True}
 
 
-async def project_review_quote(project: dict) -> dict:
-    settings = await billing_settings()
+async def project_review_quote(project: dict, expert=False, settings=None) -> dict:
+    settings = await billing_settings() if settings is None else settings
     square_feet = area_in_sqft(project.get("building_info") or {})
     if square_feet <= 0:
         return {
@@ -58,14 +58,15 @@ async def project_review_quote(project: dict) -> dict:
         return {
             "custom_quote": True,
             "area_sqft": square_feet,
-            "message": "Projects above 10 lakh sq ft require a custom quotation.",
+            "message": "This project exceeds the configured area tiers. Contact support for a quotation.",
         }
 
     cert = await db.certification_types.find_one(
         {"code": project.get("certification_type", "IGBC")}, {"_id": 0}
     ) or {}
     multiplier = Decimal(str(cert.get("price_multiplier", 1)))
-    subtotal = _money(Decimal(str(tier.get("base_paise", 0))) * multiplier)
+    base = tier.get("expert_paise", tier["base_paise"]) if expert else tier["base_paise"]
+    subtotal = _money(Decimal(str(base)) * multiplier)
     gst_rate = Decimal(str(settings.get("gst_rate", 18)))
     gst = _money(Decimal(subtotal) * gst_rate / Decimal("100"))
     return {
@@ -95,3 +96,43 @@ async def reviewer_plan_quote() -> dict:
         "gst_paise": gst,
         "total_paise": subtotal + gst,
     }
+
+
+def covered(project, expert=False):
+    payment = project.get("review_payment") or {}
+    if payment.get("status") == "paid":
+        # Older payments did not distinguish the two services.
+        return not expert or (payment.get("quote") or {}).get("service", "expert") == "expert"
+    return bool(not expert and (project.get("complimentary_submission") or
+                                (project.get("expert_request") or {}).get("complimentary")))
+
+
+async def service_quote(project, *, energy, expert, settings=None):
+    settings = await billing_settings() if settings is None else settings
+    service = "expert" if expert else "standard"
+    product = "energy" if energy else "certification"
+    label = ("Energy audit" if energy else "Building certification") + (" - Expert assistance" if expert else " - Review")
+    info = dict(product=product, service=service, label=label)
+    if not settings.get("paid_mode") or covered(project, expert):
+        return dict(info, total_paise=0, currency="INR")
+    if not energy:
+        return {**await project_review_quote(project, expert, settings), **info}
+    subtotal = settings.get("energy_" + service + "_paise", 0)
+    rate = Decimal(str(settings.get("gst_rate", 18)))
+    tax = _money(Decimal(subtotal) * rate / 100)
+    return dict(info, subtotal_paise=subtotal, gst_rate=float(rate), gst_paise=tax,
+                total_paise=subtotal + tax, currency="INR")
+
+
+async def require_client_fee(project, user, *, energy, expert, settings=None):
+    from fastapi import HTTPException
+    from demo_guard import demo_review_waiver
+    if covered(project, expert) or demo_review_waiver(user, project):
+        return
+    if expert and (project.get("review_payment") or {}).get("status") == "paid":
+        raise HTTPException(409, "Standard review already paid. Contact support before changing service.")
+    quote = await service_quote(project, energy=energy, expert=expert, settings=settings)
+    if quote.get("custom_quote") or quote["total_paise"]:
+        if user["id"] != project["client_id"]:
+            raise HTTPException(402, "The project owner must complete payment first.")
+        raise HTTPException(402, quote)

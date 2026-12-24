@@ -43,9 +43,9 @@ export default function BillingPayouts() {
   const saveBilling = async () => {
     setBusy(true); try {
       const { data } = await api.put("/admin/portal/billing-settings", {
-        ...settings, paid_mode: undefined, gst_rate: Number(settings.gst_rate), reviewer_monthly_plan_paise: Number(settings.reviewer_monthly_plan_paise),
+        ...settings, paid_mode: undefined, gst_rate: settings.can_price ? Number(settings.gst_rate) : undefined, energy_standard_paise: settings.can_price ? settings.energy_standard_paise : undefined, energy_expert_paise: settings.can_price ? settings.energy_expert_paise : undefined, reviewer_monthly_plan_paise: Number(settings.reviewer_monthly_plan_paise),
         reviewer_project_earning_paise: Number(settings.reviewer_project_earning_paise), reviewer_plan_days: Number(settings.reviewer_plan_days),
-        area_tiers: (settings.area_tiers || []).map((tier) => ({ ...tier, max_sqft: Number(tier.max_sqft), base_paise: Number(tier.base_paise) })),
+        area_tiers: !settings.can_price ? undefined : (settings.area_tiers || []).map((tier) => ({ ...tier, max_sqft: Number(tier.max_sqft), base_paise: Number(tier.base_paise) })),
       }); setSettings(data); toast.success("Billing settings saved");
     } catch (error) { toast.error(apiError(error.response?.data?.detail)); } finally { setBusy(false); }
   };
@@ -78,16 +78,32 @@ export default function BillingPayouts() {
       <div className="cw-billing-pricing-fields">
         {["reviewer","auditor"].map(role=><Field key={role} label={role+" monthly assignment limit"}><input className={inputClass} min="0" type="number" value={settings[role+"_monthly_limit"]??0} onChange={e=>setSettings({...settings,[role+"_monthly_limit"]:Number(e.target.value)})}/></Field>)}
         <Field label="Auditor earning per audit (₹)"><RupeeInput paise={settings.auditor_project_earning_paise||0} onChange={v=>setSettings({...settings,auditor_project_earning_paise:Number(v)})}/></Field>
-        <Field label="GST rate (%)"><input className={inputClass} type="number" value={settings.gst_rate} onChange={(e) => setSettings({ ...settings, gst_rate: e.target.value })} /></Field>
+        {settings.can_price && <Field label="GST rate (%)"><input className={inputClass} type="number" value={settings.gst_rate} onChange={(e) => setSettings({ ...settings, gst_rate: e.target.value })} /></Field>}
         <Field label="Professional plan base (₹)"><RupeeInput paise={settings.reviewer_monthly_plan_paise} onChange={(v) => setSettings({ ...settings, reviewer_monthly_plan_paise: v })} /></Field>
         <Field label="Reviewer earning/project (₹)"><RupeeInput paise={settings.reviewer_project_earning_paise} onChange={(v) => setSettings({ ...settings, reviewer_project_earning_paise: v })} /></Field>
         <Field label="Plan days"><input className={inputClass} type="number" value={settings.reviewer_plan_days} onChange={(e) => setSettings({ ...settings, reviewer_plan_days: e.target.value })} /></Field>
       </div>
+      {settings.can_price && <>
+      <h3 className="mt-6 font-semibold">AI Energy Audit</h3>
+      <p>Flat fee per audit before GST. Set a fee to ₹0 for complimentary access.</p>
+      <div className="my-4 grid gap-4 md:grid-cols-2">
+        {["standard","expert"].map(service => {
+          const key = "energy_" + service + "_paise";
+          return <Field key={key} label={service === "standard" ? "Standard review (₹)" : "Expert assistance (₹)"}>
+            <RupeeInput paise={settings[key]} onChange={value => setSettings({...settings,[key]:value})}/>
+          </Field>;
+        })}
+      </div>
+      <h3 className="mt-6 font-semibold">Building Certification</h3>
+      <p>Base prices by area before the rating multiplier and GST. Expert assistance includes review.</p>
       <div className="cw-billing-tiers">{(settings.area_tiers || []).map((tier,index) => <div key={tier.id} className="cw-billing-tier">
         <input className={inputClass} aria-label={`Pricing tier ${index + 1} name`} value={tier.label} onChange={(e) => setSettings({ ...settings, area_tiers: settings.area_tiers.map((x,i) => i===index ? {...x,label:e.target.value}:x) })} />
         <Field label="Maximum sq ft"><input className={inputClass} type="number" value={tier.max_sqft} onChange={(e) => setSettings({ ...settings, area_tiers: settings.area_tiers.map((x,i) => i===index ? {...x,max_sqft:e.target.value}:x) })} /></Field>
-        <Field label="Base price (₹)"><RupeeInput paise={tier.base_paise} onChange={(v) => setSettings({ ...settings, area_tiers: settings.area_tiers.map((x,i) => i===index ? {...x,base_paise:v}:x) })} /></Field>
+        <Field label="Standard review (₹)"><RupeeInput paise={tier.base_paise} onChange={(v) => setSettings({ ...settings, area_tiers: settings.area_tiers.map((x,i) => i===index ? {...x,base_paise:v}:x) })} /></Field>
+        <Field label="Expert assistance (₹)"><RupeeInput paise={tier.expert_paise ?? tier.base_paise}
+          onChange={value => setSettings({...settings, area_tiers:settings.area_tiers.map((x,i) => i===index ? {...x,expert_paise:value} : x)})}/></Field>
       </div>)}</div>
+      </>}
       <div className="cw-billing-save-row"><p><Info size={17} /> Rates are stored in your billing settings.</p><button type="button" onClick={saveBilling} disabled={busy} className="cw-control cw-control-primary"><Save size={18} /> Save pricing</button></div>
     </section>
 
@@ -96,7 +112,7 @@ export default function BillingPayouts() {
     <section className="cw-billing-section cw-raised" aria-labelledby="payment-transactions-title">
       <h2 id="payment-transactions-title">Payment transactions</h2><p>Razorpay confirms captured payments automatically.</p>
       <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-transactions"><thead><tr><th>Reference</th><th>Owner</th><th>Purpose</th><th>Method</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
-        {transactions.map((row)=><tr key={row.id}><td className="cw-billing-reference">{row.transaction_id || row.provider_order_id || row.razorpay_order_id || "—"}</td><td><div>{row.owner?.name || row.owner_id}</div><small>{row.owner?.public_id || row.owner?.email}</small></td><td className="capitalize">{String(row.kind||"").replace(/_/g," ")}</td><td><MethodBadge provider={row.provider} /></td><td className="cw-billing-amount">{money(row.amount_paise)}</td><td><PaymentStatus status={row.status} /></td><td>{(row.created_at||"").slice(0,10)}</td></tr>)}
+        {transactions.map((row)=><tr key={row.id}><td className="cw-billing-reference">{row.transaction_id || row.provider_order_id || row.razorpay_order_id || "—"}</td><td><div>{row.owner?.name || row.owner_id}</div><small>{row.owner?.public_id || row.owner?.email}</small></td><td className="capitalize">{row.quote?.label || String(row.kind||"").replace(/_/g," ")}</td><td><MethodBadge provider={row.provider} /></td><td className="cw-billing-amount">{money(row.amount_paise)}</td><td><PaymentStatus status={row.status} /></td><td>{(row.created_at||"").slice(0,10)}</td></tr>)}
         {!transactions.length && <tr><td colSpan="7" className="cw-billing-empty">No payment transactions yet.</td></tr>}
       </tbody></table></div>
     </section>

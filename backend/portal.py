@@ -33,7 +33,7 @@ from rating_template import (
 )
 from app.services.gnb_v4 import missing_evidence, validate_claim, checked_scores, review_result
 from app.services.certification_service import normalise_code, published_template
-from app.services.pricing_service import area_in_sqft, billing_settings
+from app.services.pricing_service import area_in_sqft, billing_settings, covered, require_client_fee
 from app.services.account_ids import next_public_id
 from app.services.audit_service import record_audit
 from marketplace import _subscription_state, reviewer_is_eligible
@@ -818,7 +818,7 @@ async def get_assessment_overview(project_id: str, user: dict = Depends(current_
         "decisions": p.get("decisions",{}),
         "sections": _section_states(p, tpl),
         "team": p.get("team", []), "media": p.get("media", []),
-        "complimentary": not paid(await billing_settings()),
+        "complimentary": not paid(await billing_settings()) or (covered(p) and (p.get("review_payment") or {}).get("status") != "paid"),
         "missing_evidence": missing_evidence(p,tpl), "evidence_stage": p.get("evidence_stage"),
         "timeline": p.get("timeline", []),
         "reviewer_comment": p.get("reviewer_comment") if p.get("status") == "changes_requested" else None,
@@ -1145,12 +1145,10 @@ async def _submit_checked(p,user):
     if missing:
         raise HTTPException(422, f"Missing {p['evidence_stage']} evidence: " + ", ".join(missing))
     demo_waiver = demo_review_waiver(user, p)
-    fee_required = paid(await billing_settings())
-    if fee_required and (p.get("review_payment") or {}).get("status") != "paid" and not demo_waiver:
-        raise HTTPException(
-            status_code=402,
-            detail="Complete and verify the review fee payment before submitting this project.",
-        )
+    policy = await billing_settings()
+    fee_required = paid(policy) and not (covered(p) and (p.get("review_payment") or {}).get("status") != "paid")
+    if fee_required and not demo_waiver:
+        await require_client_fee(p, user, energy=False, expert=False, settings=policy)
     snapshot = {
         "version": p.get("version", 0) + 1,
         "responses": p.get("responses", {}),

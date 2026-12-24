@@ -28,7 +28,7 @@ from app.services.certification_service import (
     published_template,
     raw_template,
 )
-from app.services.pricing_service import billing_settings, project_review_quote, reviewer_plan_quote
+from app.services.pricing_service import billing_settings, service_quote, reviewer_plan_quote, covered
 from app.services.razorpay_service import (
     configured as razorpay_configured,
     create_contact,
@@ -287,6 +287,8 @@ class CheckoutVerifyInput(BaseModel):
 
 class PaymentOrderInput(BaseModel):
     method: str = "razorpay"
+    service: Literal["standard", "expert"] = "standard"
+    expected_paise: StrictInt | None = None
 
     @field_validator("method")
     @classmethod
@@ -945,14 +947,18 @@ async def _assert_live_payment(owner_id: str, project_id: str | None = None, ord
     block_demo_external(owner, "Payment collection")
     block_demo_external(order, "Payment collection for demonstration records")
     if project_id:
-        project = await db.certification_projects.find_one({"id": project_id, "client_id": owner_id}, {"is_demo": 1})
+        collection = db.energy_audits if ((order or {}).get("quote") or {}).get("product") == "energy" else db.certification_projects
+        project = await collection.find_one({"id": project_id, "client_id": owner_id, "status": {"$ne": "deleted"}},
+                                            {"is_demo": 1, "review_payment.status": 1})
         if not project:
             raise HTTPException(404, "Payment project not found.")
         block_demo_external(project, "Payment collection for demonstration projects")
+        if not (order or {}).get("id") and (project.get("review_payment") or {}).get("status") == "paid":
+            raise HTTPException(409, "Already paid. Refresh the project.")
 
 
 async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id: str | None = None, method: str = "razorpay") -> dict:
-    await _assert_live_payment(owner_id, project_id)
+    await _assert_live_payment(owner_id, project_id, {"quote": quote})
     if not paid(await billing_settings()):
         raise HTTPException(409,"Complimentary access is active.")
     if quote.get("custom_quote"):
@@ -965,10 +971,20 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
         raise HTTPException(503, "Razorpay is unavailable. Contact the administrator.")
 
     request_key = f"{kind}:{owner_id}:{project_id or 'plan'}:{method}:{settings.get('revision', 0)}:{quote['total_paise']}"
+    if project_id:
+        request_key = f"client:{owner_id}:{quote.get('product', 'certification')}:{project_id}"
+    lookup = {"request_key": request_key}
+    if project_id:
+        # Include pending orders issued before the project-level key was introduced.
+        lookup = {"project_id": project_id, "owner_id": owner_id, "provider": "razorpay", "kind": kind}
     existing = await db.payment_orders.find_one({
-        "request_key": request_key, "status": {"$in": ["created", "failed", "applying", "apply_failed"]}
+        **lookup, "status": {"$in": ["created", "failed", "applying", "apply_failed", "paid"]}
     }, {"_id": 0})
     if existing:
+        if existing.get("status") == "paid":
+            raise HTTPException(409, "Already paid. Refresh the project.")
+        if project_id and (existing.get("quote") != quote or existing.get("gateway_revision") != settings.get("revision", 0)):
+            raise HTTPException(409, "An earlier checkout is pending with different terms. Contact support before paying.")
         if existing.get("status") in {"applying", "apply_failed"}:
             raise HTTPException(409, "Payment processing. Check status before retrying.")
         if existing.get("provider") == "razorpay":
@@ -978,13 +994,17 @@ async def _make_payment_order(kind: str, owner_id: str, quote: dict, project_id:
     internal_id = str(uuid.uuid4())
     base = {
         "id": internal_id, "kind": kind, "owner_id": owner_id, "project_id": project_id, "request_key": request_key,
-        "amount_paise": quote["total_paise"], "quote": quote, "currency": "INR",
+        "gateway_revision": settings.get("revision", 0), "amount_paise": quote["total_paise"], "quote": quote, "currency": "INR",
         "created_at": now_iso(), "updated_at": now_iso(),
     }
     provider = await create_order(quote["total_paise"], internal_id, {"kind": kind, "owner_id": owner_id, "project_id": project_id or ""}, credentials)
     row = {**base, "provider_order_id": provider["id"], "razorpay_order_id": provider["id"],
            "provider": "razorpay", "status": "created"}
-    await db.payment_orders.insert_one(copy.deepcopy(row))
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.payment_orders.insert_one(copy.deepcopy(row))
+    except DuplicateKeyError as exc:
+        raise HTTPException(409, "Checkout already started. Refresh before retrying.") from exc
     row["key_id"] = public_key(credentials)
     return _payment_order_response(row)
 
@@ -996,21 +1016,46 @@ async def client_project_review_quote(project_id: str, user: dict = Depends(curr
         raise HTTPException(404, "Project not found")
     if project.get("status") not in {"draft", "changes_requested"}:
         raise HTTPException(409, "This project is not ready for review submission.")
-    return await project_review_quote(project)
+    return await service_quote(project, energy=False, expert=False)
 
 
 @marketplace.post("/client/projects/{project_id}/payment-order")
 async def client_payment_order(project_id: str, data: PaymentOrderInput, user: dict = Depends(current_client_write)):
-    project = await db.certification_projects.find_one({"id": project_id, "client_id": user["id"]}, {"_id": 0})
+    return await _client_checkout(project_id, data, user, energy=False)
+
+
+@marketplace.post("/client/audits/{project_id}/payment-order")
+async def audit_payment_order(project_id: str, data: PaymentOrderInput, user: dict = Depends(current_client_write)):
+    return await _client_checkout(project_id, data, user, energy=True)
+
+
+async def _client_checkout(project_id, data, user, *, energy):
+    collection = db.energy_audits if energy else db.certification_projects
+    project = await collection.find_one({"id": project_id, "client_id": user["id"]}, {"_id": 0})
     if not project:
-        raise HTTPException(404, "Project not found")
-    if project.get("status") not in {"draft", "changes_requested"}:
-        raise HTTPException(409, "This project is not ready for a new payment.")
-    if (project.get("review_payment") or {}).get("status") == "paid":
-        raise HTTPException(409, "Already paid. Refresh the project and submit without paying again.")
-    if missing_evidence(project,project_view_template(project)):
+        raise HTTPException(404, "Project not found.")
+    expert = data.service == "expert"
+    assigned = project.get("auditor_id" if energy else "reviewer_id")
+    if project["status"] != "draft" and (energy or expert or project["status"] != "changes_requested"):
+        raise HTTPException(409, "This project is not open for checkout.")
+    if covered(project) or (expert and project.get("expert_request")) or (project.get("review_payment") or {}).get("status") == "demo_waived":
+        raise HTTPException(409, "Refresh the project to check existing payment or assistance.")
+    if not expert and project.get("expert_request") and not assigned:
+        raise HTTPException(409, "Awaiting expert assignment.")
+    if expert:
+        if assigned or project.get("under_configuration") or (project.get("template_snapshot") or {}).get("under_configuration"):
+            raise HTTPException(409, "Expert assistance is unavailable.")
+    elif energy:
+        if project.get("workflow_version", 1) >= 2 and not assigned:
+            from app.energy.workflow import assert_ready
+            bills = await db.energy_bills.find({"audit_id": project_id}, {"_id": 0}).to_list(300)
+            await assert_ready(project, bills)
+    elif not assigned and missing_evidence(project, project_view_template(project)):
         raise HTTPException(409, "Complete evidence requirements before paying.")
-    return await _make_payment_order("client_review_fee", user["id"], await project_review_quote(project), project_id, data.method)
+    quote = await service_quote(project, energy=energy, expert=expert)
+    if quote.get("custom_quote") or not quote.get("total_paise") or data.expected_paise != quote["total_paise"]:
+        raise HTTPException(409, "Pricing changed. Refresh the quote before paying.")
+    return await _make_payment_order("client_review_fee", user["id"], quote, project_id, data.method)
 
 
 @marketplace.get("/reviewer/plan-quote")
@@ -1078,7 +1123,10 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
     invoice_number = claimed.get("invoice_number") or f"CW-{datetime.now(timezone.utc).strftime('%Y%m')}-{str(order['id'])[:8].upper()}"
     try:
         if order["kind"] == "client_review_fee":
-            await db.certification_projects.update_one({"id": order["project_id"]}, {"$set": {
+            collection = db.energy_audits if order["quote"].get("product") == "energy" else db.certification_projects
+            applied = await collection.update_one({"id": order["project_id"], "client_id": order["owner_id"],
+                "status": {"$ne": "deleted"}, "$or": [{"review_payment.status": {"$ne": "paid"}},
+                                                      {"review_payment.payment_id": payment_id}]}, {"$set": {
                 "review_payment": {
                     "status": "paid", "display_status": "Paid", "provider": provider,
                     "order_id": order.get("provider_order_id") or order.get("razorpay_order_id"),
@@ -1086,6 +1134,8 @@ async def _apply_paid_order(order: dict, payment_id: str) -> None:
                     "quote": order["quote"], "paid_at": paid_at, "mode": "live",
                 }, "updated_at": paid_at,
             }})
+            if not applied.matched_count:
+                raise RuntimeError("Payment requires reconciliation.")
         elif order["kind"] in ("reviewer_monthly_plan","auditor_monthly_plan"):
             subscription=await _extend_professional_plan(claimed,payment_id,paid_at)
             await _notify(order["owner_id"], f"plan-active-{order['id']}", "Professional plan activated",
@@ -1147,7 +1197,18 @@ async def reviewer_payment_status(internal_id: str, user: dict = Depends(require
 
 async def _invoice_rows(owner_id: str, role: str) -> list[dict]:
     rows = await db.payment_orders.find({"owner_id": owner_id, "status": "paid"}, {"_id": 0}).sort("paid_at", -1).to_list(500)
-    return [{"id": r.get("id"), "invoice_number": r.get("invoice_number") or f"CW-{str(r.get('id') or '')[:8].upper()}", "kind": r.get("kind"), "amount_paise": r.get("amount_paise"), "currency": r.get("currency", "INR"), "provider": r.get("provider"), "transaction_id": r.get("transaction_id"), "paid_at": r.get("paid_at")} for r in rows]
+    return [{"id": r.get("id"), "invoice_number": r.get("invoice_number") or f"CW-{str(r.get('id') or '')[:8].upper()}", "kind": r.get("kind"), "service_label": (r.get("quote") or {}).get("label"), "project_id": r.get("project_id"), "amount_paise": r.get("amount_paise"), "currency": r.get("currency", "INR"), "provider": r.get("provider"), "transaction_id": r.get("transaction_id"), "paid_at": r.get("paid_at")} for r in rows]
+
+
+@marketplace.get("/client/payment-history")
+async def client_payment_history(user: dict = Depends(current_client)):
+    rows = await db.payment_orders.find(
+        {"owner_id": user["id"], "kind": "client_review_fee", "provider": "razorpay",
+         "status": {"$in": ["created", "applying", "failed", "apply_failed"]}},
+        {"_id": 0, "id": 1, "quote.label": 1, "amount_paise": 1, "status": 1,
+         "provider_order_id": 1, "created_at": 1},
+    ).sort("created_at", -1).to_list(50)
+    return rows
 
 
 @marketplace.get("/client/invoices")
@@ -1322,19 +1383,25 @@ async def admin_audit_logs(limit: int = 300, user: dict = Depends(current_admin_
 
 @marketplace.get("/admin/portal/billing-settings")
 async def get_billing_settings(user: dict = Depends(current_admin_portal)):
-    return await billing_settings()
+    return {**await billing_settings(), "can_price": not user.get("delegated")}
 
 
 @marketplace.put("/admin/portal/billing-settings")
 async def put_billing_settings(payload: dict, user: dict = Depends(current_admin_portal_write)):
     if "paid_mode" in payload or "gateway" in payload:
         raise HTTPException(400, "Use payment settings to change the payment mode.")
-    allowed = {"auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
+    client_fields = {"energy_standard_paise", "energy_expert_paise", "area_tiers", "gst_rate"}
+    if user.get("delegated") and client_fields.intersection(payload):
+        raise HTTPException(403, "Only the Super Admin can set client prices.")
+    allowed = client_fields | {"auditor_monthly_limit","reviewer_monthly_limit","auditor_project_earning_paise","gst_rate", "reviewer_monthly_plan_paise", "reviewer_project_earning_paise", "reviewer_plan_days", "area_tiers"}
     clean = {key: value for key, value in payload.items() if key in allowed}
     if not clean:
         raise HTTPException(400, "No supported billing settings supplied.")
 
     try:
+        for key in ("energy_standard_paise", "energy_expert_paise"):
+            if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000 or 0 < clean[key] < 100):
+                raise ValueError
         for key in ("reviewer_monthly_limit","auditor_monthly_limit","auditor_project_earning_paise"):
             if key in clean and (type(clean[key]) is not int or not 0 <= clean[key] <= 100000000):
                 raise ValueError
@@ -1362,12 +1429,15 @@ async def put_billing_settings(payload: dict, user: dict = Depends(current_admin
                 tier_id = str(tier.get("id") or "").strip()
                 label = str(tier.get("label") or "").strip()
                 maximum = int(tier.get("max_sqft"))
-                base_paise = int(tier.get("base_paise"))
+                base_paise = tier.get("base_paise")
+                expert_paise = tier.get("expert_paise", base_paise)
+                if any(type(v) is not int or not 100 <= v <= 100000000 for v in (base_paise, expert_paise)):
+                    raise ValueError
                 if not tier_id or tier_id in seen_ids or not label or maximum <= previous_max or base_paise < 0:
                     raise ValueError
                 seen_ids.add(tier_id)
                 previous_max = maximum
-                normalised.append({"id": tier_id, "label": label, "max_sqft": maximum, "base_paise": base_paise})
+                normalised.append({"id": tier_id, "label": label, "max_sqft": maximum, "base_paise": base_paise, "expert_paise": expert_paise})
             clean["area_tiers"] = normalised
     except (TypeError, ValueError, AttributeError):
         raise HTTPException(400, "Billing settings are invalid. Check GST, amounts, plan days and ascending area tiers.")
@@ -1375,7 +1445,7 @@ async def put_billing_settings(payload: dict, user: dict = Depends(current_admin
     clean["updated_at"] = now_iso()
     await db.marketplace_settings.update_one({"id": "billing"}, {"$set": clean}, upsert=True)
     await record_audit(user, "billing_settings_updated", "billing_settings", "billing", "Billing and pricing settings updated", clean)
-    return await billing_settings()
+    return {**await billing_settings(), "can_price": not user.get("delegated")}
 
 
 @marketplace.get("/admin/portal/earnings")

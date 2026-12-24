@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from database import db
 from demo_guard import demo_tags
 from seed import now_iso
+from app.services.pricing_service import require_client_fee
 
 
 class DraftAction(BaseModel):
@@ -78,8 +79,9 @@ async def update_draft(p, user, data, *, energy=False):
             raise HTTPException(422, "Confirm collaborative editing before requesting assistance.")
         if assigned or expert or p.get("under_configuration") or (p.get("template_snapshot") or {}).get("under_configuration"):
             raise HTTPException(409, "This draft is already assigned, requested or unavailable.")
+        await require_client_fee(p, user, energy=energy, expert=True)
         patch = dict(draft_authorized=True, draft_submit=False, draft_stage="Awaiting assignment",
-                     expert_request={"by":user["id"],"at":now_iso(),"note":note,
+                     expert_request={"complimentary": (p.get("review_payment") or {}).get("status") != "paid", "by":user["id"],"at":now_iso(),"note":note,
                                      "role":"auditor" if energy else "reviewer"})
         recipient = None
         title = "Expert assistance requested"
@@ -102,6 +104,8 @@ async def update_draft(p, user, data, *, energy=False):
             raise HTTPException(409,"Professional changed. Refresh before granting submission access.")
         if action == "allow_submit" and not p.get(edit):
             raise HTTPException(409, "Enable editing in Team & access first.")
+        if action == "allow_submit":
+            await require_client_fee(p, user, energy=energy, expert=False)
         patch = dict(draft_submit=action == "allow_submit")
         recipient = assigned
         title = "Submission allowed" if patch["draft_submit"] else "Submission disabled"

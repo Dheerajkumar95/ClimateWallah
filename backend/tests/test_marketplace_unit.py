@@ -353,3 +353,47 @@ def test_capture_validation(monkeypatch, change):
             asyncio.run(check)
     else:
         asyncio.run(check)
+
+
+@pytest.mark.parametrize("energy,expert,total", [(True, True, 35400), (True, False, 11800),
+                                                (False, True, 29500), (False, False, 14750)])
+def test_service_prices(monkeypatch, energy, expert, total):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.services import pricing_service as pricing
+    certs = SimpleNamespace(find_one=AsyncMock(return_value={"price_multiplier": 1.25}))
+    monkeypatch.setattr(pricing, "db", SimpleNamespace(certification_types=certs))
+    settings = dict(paid_mode=True, gst_rate=18, energy_standard_paise=10000, energy_expert_paise=30000,
+                    area_tiers=[dict(max_sqft=1000, base_paise=10000, expert_paise=20000)])
+    project = {"building_info": {"target_area": 1000, "target_unit": "sq.ft"}}
+    def price():
+        return asyncio.run(pricing.service_quote(project, energy=energy, expert=expert, settings=settings))
+    quote = price()
+    assert quote["total_paise"] == total
+    assert quote["subtotal_paise"] + quote["gst_paise"] == total
+    project["review_payment"] = {"status": "paid", "quote": quote}
+    assert price()["total_paise"] == 0
+    assert pricing.covered(project)
+    assert pricing.covered(project, True) == expert
+    project.clear()
+    settings["paid_mode"] = False
+    assert price()["total_paise"] == 0
+
+
+def test_delegates_cannot_change_client_prices():
+    import asyncio
+    import marketplace
+    for key in ("area_tiers", "energy_standard_paise", "energy_expert_paise", "gst_rate"):
+        with pytest.raises(HTTPException) as err:
+            asyncio.run(marketplace.put_billing_settings({key: 100}, {"delegated": True}))
+        assert err.value.status_code == 403
+
+
+@pytest.mark.parametrize("value", [-100, 1, True, 100.5, "100"])
+def test_invalid_energy_rates(value):
+    import asyncio
+    import marketplace
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(marketplace.put_billing_settings({"energy_expert_paise": value}, {}))
+    assert err.value.status_code == 400

@@ -1,9 +1,11 @@
+import {useServiceCheckout} from "@/workspace/ServiceCheckout";
 import React, {useState} from 'react';
 import {FileCheck2, Download, Sparkles, AlertCircle, Send, CheckCircle2} from 'lucide-react';
 import {api} from '@/lib/api';
 import {dateLabel, money, number, pretty, download} from './energyUi';
 
 export default function AuditReport({audit, role, user, run, busy, onContinue}) {
+  const checkout = useServiceCheckout(audit.id);
   const [consent, setConsent] = useState(false);
   const [headroom, setHeadroom] = useState('25');
   const [shift, setShift] = useState('20');
@@ -50,8 +52,9 @@ export default function AuditReport({audit, role, user, run, busy, onContinue}) 
       {report.missing_information?.length > 0 && <section className="cw-card"><h2>Information still needed</h2><ul className="ea-missing-info">{report.missing_information.map((item, index) => <li key={index}>{typeof item === 'string' ? item : item.detail || item.message}</li>)}</ul></section>}
       {report.assumptions && <section className="cw-card"><h2>Method & assumptions</h2><p>Demand headroom: {number(report.assumptions.demand_headroom_fraction*100)}%. Flexible time-slot shift: {number(report.assumptions.tod_shift_fraction*100)}%.</p>{summary.applicable_area_m2 != null && <p>Energy intensity uses {number(summary.applicable_area_m2)} m² · {pretty(summary.area_basis || 'applicable area')}{summary.area_basis === 'legacy_applicable_area' ? ' (area basis still needs confirmation)' : ''}.</p>}<p>{report.assumptions.tariff_basis}</p><p>{report.assumptions.scope}</p></section>}
     </div>}
+    {checkout.panel}
     <section className="cw-card ea-review-submit"><div><h2>Professional review</h2><p>{audit.status === 'draft' ? 'Submit the completed audit for admin assignment and an auditor’s review.' : 'Your submission and subsequent review updates are recorded in Requests & Timeline.'}</p></div>
-      {role === 'client' && audit.status === 'draft' ? <button className="cw-primary" disabled={busy || !canGenerate} onClick={() => run(() => api.post(`${base}/submit`), true, 'Audit submitted for professional review.')}><Send size={16}/> Submit for professional review</button>
+      {role === 'client' && audit.status === 'draft' ? <button className="cw-primary" disabled={busy || !canGenerate} onClick={() => run(() => checkout.execute(() => api.post(`${base}/submit`)), true, 'Audit submitted for professional review.')}><Send size={16}/> Submit for professional review</button>
         : <span className="ea-status"><CheckCircle2 size={15}/>{pretty(audit.status)}</span>}
     </section>
   </div>;

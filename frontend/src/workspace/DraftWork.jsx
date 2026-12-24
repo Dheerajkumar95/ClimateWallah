@@ -1,3 +1,4 @@
+import {useServiceCheckout} from "@/workspace/ServiceCheckout";
 import React, {useEffect, useState} from "react";
 import {api} from "@/lib/api";
 import {Panel} from "@/theme/Controls";
@@ -33,6 +34,7 @@ function Changes({base, version, reload}) {
 }
 
 export default function DraftWork({project:p, energy=false, role, reload, requestOnly=false}) {
+  const checkout = useServiceCheckout(p.id);
   const [requested,setRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState("");
@@ -62,7 +64,7 @@ export default function DraftWork({project:p, energy=false, role, reload, reques
     try {
       if (action === "submit") await api.post(energy ? base+"/submit" : "/reviewer/projects/"+p.id+"/submit-draft");
       else if (action === "complete") await api.post(base+"/complete-section/"+encodeURIComponent(current.id));
-      else await api.put(base+"/draft-work", {action, assignment_version:p.assignment_version || 0, confirmed:action==="request_expert", note:["request_expert","reply","awaiting_information"].includes(action) ? note.trim() : ""});
+      else await checkout.execute(() => api.put(base+"/draft-work", {action, assignment_version:p.assignment_version || 0, confirmed:action==="request_expert", note:["request_expert","reply","awaiting_information"].includes(action) ? note.trim() : ""}));
       saved = true; setDialog(""); setNote("");
       // Re-fetching the audit here would remount the wizard and discard unsaved inputs.
       if (requestOnly) {
@@ -72,7 +74,8 @@ export default function DraftWork({project:p, energy=false, role, reload, reques
       await reload();
       toast.success(action === "submit" ? "Submitted for review" : "Draft updated");
     } catch (e) {
-      const detail = e.response?.data?.detail;
+      if (e.message === "Payment cancelled.") return;
+      const detail = e.response?.data?.detail || e.message;
       setError(saved ? "Saved. Refresh to see the latest draft." : typeof detail === "string" ? detail : "Unable to save. Refresh and retry.");
     } finally {setBusy(false);}
   }
@@ -106,7 +109,8 @@ export default function DraftWork({project:p, energy=false, role, reload, reques
       </>}
     </div>
     {!dialog && warning}
-    {dialog && <Panel compact title={prompts[dialog][0]} close={() => {if (!busy) {setDialog(""); setError("");}}}>
+    {checkout.panel}
+    {dialog && !checkout.panel && !checkout.processing && <Panel compact title={prompts[dialog][0]} close={() => {if (!busy) {setDialog(""); setError("");}}}>
       <div className="space-y-4 p-4">
         <p>{prompts[dialog][1]}</p>
         {["request_expert","reply","awaiting_information"].includes(dialog) && <textarea className="w-full rounded-xl border p-3" aria-label={dialog==="reply"?"Reply":dialog==="request_expert"?"Project brief":"Information needed"} placeholder={dialog==="request_expert"?"What would you like help with? (optional)":"Enter your message"} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>}
