@@ -24,3 +24,5 @@
 .cw-dashboard .pref-compact .cw-stat-foot,.pref-compact .pref-admin-detail{display:none}
 .cw-dashboard .pref-compact .cw-stat-value,.pref-compact .pref-admin-value{font-size:23px;margin-top:4px}
 @media(max-width:480px){.pref-footer button:first-child{width:100%}.pref-density button{font-size:13px;padding:6px}.pref-footer button{flex-grow:1}}
+.cw-dashboard-filterbar .cw-filters>.cw-btn.pref-open{width:auto;min-width:max-content;padding:9px 14px}
+.cw-dashboard .cw-client-cards.pref-compact .cw-stat-card:only-child{padding:14px}

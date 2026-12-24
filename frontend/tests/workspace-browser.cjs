@@ -179,6 +179,7 @@ async function run(){
       await check('energy chart');
       if(width===360 || width===1366){
         const customize=home.getByRole('button',{name:'Customize',exact:true});
+        assert.ok(await customize.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
         const panel=page.getByRole('dialog',{name:'Customize dashboard'});
         await customize.click();
         await panel.getByRole('button',{name:'Move Building Certification up'}).click();

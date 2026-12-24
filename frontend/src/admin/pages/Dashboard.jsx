@@ -38,7 +38,7 @@ export default function Dashboard() {
   return (
     <div data-testid="admin-dashboard">
 <header className="studio-hero"><div><small>CLIMATEWALLAH · ADMIN</small><h1>Website management</h1><p>Content, enquiries and publishing</p></div></header>
-      <div className="mt-5 flex justify-end"><DashboardPreferences cards={stats} value={d.preferences} onSave={preferences=>setD({...d,preferences})}/></div>
+      {d.preferences && <div className="mt-5 flex justify-end"><DashboardPreferences cards={stats} value={d.preferences} onSave={preferences=>setD({...d,preferences})}/></div>}
       {visible.length>0 && <div className={"mt-4 grid grid-cols-2 lg:grid-cols-4 gap-4 pref-"+(d.preferences?.density || "comfortable")}>
         {visible.map((s) => (
           <div key={s.label} className="pref-admin-card bg-white border border-border rounded-xl p-5">
