@@ -1,3 +1,4 @@
+import EarningTerms from "@/workspace/EarningTerms";
 import {AuditorCredentials} from "@/energy/AuditorOnboarding";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -152,10 +153,12 @@ export default function ReviewerAccount() {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <Metric Icon={IndianRupee} label="Pending approval" value={money(totals?.pending_paise || 0)} />
+        <Metric Icon={Banknote} label="In transfer" value={money(totals?.processing_paise || 0)} />
         <Metric Icon={IndianRupee} label="Available earnings" value={money(totals?.available_paise)} />
         <Metric Icon={Banknote} label="Paid earnings" value={money(totals?.paid_paise)} />
-        <Metric Icon={CheckCircle2} label="Projects completed" value={totals?.projects_completed || 0} />
+        <Metric Icon={CheckCircle2} label="Earning records" value={totals?.projects_completed || 0} />
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -208,7 +211,17 @@ export default function ReviewerAccount() {
 
       <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
         <h2 className="font-semibold text-[#111827]">Earnings ledger</h2>
+        <EarningTerms/>
         <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr className="border-b border-[#E4E7EC] text-xs uppercase tracking-wide text-[#667085]"><th className="py-3">Project</th><th>Completed</th><th>Base</th><th>GST</th><th>Total</th><th>Status</th></tr></thead><tbody>{earnings.map((item) => <tr key={item.id} className="border-b border-[#E4E7EC] last:border-0"><td className="py-3 font-medium text-[#172033]">{item.project_name || item.project_id}</td><td className="text-[#667085]">{formatDate(item.created_at)}</td><td>{money(item.base_paise)}</td><td>{money(item.gst_paise)}</td><td className="font-semibold">{money(item.gross_paise || item.base_paise)}</td><td><span className="capitalize text-[#667085]">{item.status}</span></td></tr>)}{!earnings.length && <tr><td colSpan="6" className="py-10 text-center text-[#667085]">Earnings appear after Admin finalizes your completed projects.</td></tr>}</tbody></table></div>
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5 shadow-sm">
+        <h2 className="font-semibold">Payout history</h2>
+        {!account.payouts?.length && <p className="mt-3 text-sm text-slate-500">No transfers yet.</p>}
+        {account.payouts?.map(p => <div key={p.id} className="flex flex-wrap justify-between gap-3 border-b py-3 text-sm">
+          <div>{formatDate(p.paid_at || p.created_at)}<p className="break-all text-slate-500">{p.utr || p.id}</p></div>
+          <div className="text-right">{money(p.amount_paise)}<p className="capitalize">{p.status.replace(/_/g, " ")}</p></div>
+        </div>)}
       </section>
 
       {!!notifications.length && <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm"><h2 className="flex items-center gap-2 font-semibold text-[#111827]"><Bell className="h-5 w-5 text-[#F59E0B]" /> Notifications</h2><div className="mt-4 space-y-2">{notifications.slice(0, 8).map((notice) => <div key={notice.id} className="flex items-start gap-3 rounded-xl bg-[#F6F8FA] p-3"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#3B82F6]" /><div><div className="text-sm font-medium text-[#172033]">{notice.title}</div><div className="text-xs text-[#667085]">{notice.message}</div></div></div>)}</div></section>}

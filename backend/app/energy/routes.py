@@ -256,12 +256,13 @@ async def submit(id:str,u=Depends(require_role_write('client','auditor'))):
         bills=await db.energy_bills.find({'audit_id':id},{'_id':0}).to_list(300)
         await assert_ready(a,bills)
     from app.services.pricing_service import require_client_fee
-    await require_client_fee(a, u, energy=True, expert=False)
+    settings = await policy()
+    await require_client_fee(a, u, energy=True, expert=False, settings=settings)
     guard = {k:a.get(k) for k in ('id','status','auditor_id','access_version','updated_at','draft_submit')}
     changed=await db.energy_audits.update_one(guard,{'$set':{
         'status':'assigned' if a.get('auditor_id') else 'submitted',
         'auditor_edit':False,'draft_authorized':False,
-        'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
+        'complimentary_submission':not paid(settings),'submitted_at':now(),'submitted_by':u['id'],'updated_at':now(),'draft_stage':'','draft_submit':False}})
     if not changed.modified_count: fail('Audit already submitted',409)
     if a.get('auditor_id'):
         await drafts.alert(a,a['client_id'] if u['role']=='auditor' else a['auditor_id'],'Audit submitted for review')
@@ -450,18 +451,15 @@ async def professional_review(id:str,p:ProfessionalReview,u=Depends(auditor_writ
     # Attestation is bound to the assignment and exact input revision inspected.
     # A simultaneous edit/reassignment must not label a different state completed.
     query={'id':id,'auditor_id':u['id'],'status':a['status']}
+    query['assignment_version']=a.get('assignment_version')
     query['input_revision']=a['input_revision'] if 'input_revision' in a else {'$exists':False}
     committed=await db.energy_audits.update_one(query,{'$set':{'status':'completed','review_completed_at':now(),'latest_review_id':snapshot['id'],'updated_at':now()}})
     if not committed.modified_count:
         await db.energy_reviews.delete_one({'id':snapshot['id'],'status':'pending'})
         fail('The audit inputs or assignment changed while the review was being issued. Reload and review the current evidence.',409)
     await db.energy_reviews.update_one({'id':snapshot['id'],'status':'pending'},{'$set':{'status':'issued'}})
-    settings=await policy()
-    amount=settings.get("auditor_project_earning_paise",0)
-    if paid(settings) and amount and not (a.get("is_demo") or u.get("is_demo")):
-        await db.reviewer_earnings.update_one({"_id":"energy-"+id},{"$setOnInsert":{
-            "id":uid(),"project_id":id,"project_name":a["name"],"reviewer_id":u["id"],"kind":"energy_audit",
-            "gross_paise":amount,"base_paise":amount,"currency":"INR","status":"approved","created_at":now(),"approved_at":now()}},upsert=True)
+    from app.services.earnings import accrue
+    await accrue(a, await policy(), energy=True)
     await log(id,u,'Professional review completed' ,review_id=snapshot['id']); await notify(a,u,'Professional review report available'); return {'id':snapshot['id']}
 @router.get('/audits/{id}/professional-reviews')
 async def reviews(id:str,u=Depends(read)):

@@ -181,4 +181,53 @@ def test_private_workspace_flow(monkeypatch):
                 else:
                     await db.marketplace_settings.delete_one({"id":"billing"})
 
+        from unittest.mock import AsyncMock
+        import marketplace as market
+        from app.services import earnings as ledger
+        from fastapi import HTTPException
+        admin = {"id": batch, "name": "Finance"}
+        settings = {"paid_mode": True, "reviewer_project_earning_paise": 12500}
+        monkeypatch.setattr(market, "billing_settings", AsyncMock(return_value=settings))
+        monkeypatch.setattr(market, "payment_settings", AsyncMock(return_value={"mode":"live"}))
+        monkeypatch.delenv("RAZORPAYX_ACCOUNT_NUMBER", raising=False)
+        owner = user_ids["reviewer"]
+        project = {"id": uuid.uuid4().hex, "reviewer_id": owner, "assignment_version": 2,
+                   "status": "certified", "forwarded_by": owner, "name": "Final assignment"}
+        await db.certification_projects.insert_one(project.copy())
+        await ledger.accrue(project, {"paid_mode": False})
+        await ledger.accrue({**project, "is_demo":True}, settings)
+        key = {"project_id":project["id"]}
+        assert not await db.reviewer_earnings.find_one(key)
+        await ledger.accrue(project, settings)
+        await ledger.accrue(project, settings)
+        assert await db.reviewer_earnings.count_documents(key) == 1
+        row = await db.reviewer_earnings.find_one(key)
+        assert row["status"] == "pending"
+        person = await db.users.find_one({"id":owner})
+        with pytest.raises(HTTPException):
+            await ledger.validate_final([{**row, "assignment_version":1}], person)
+        approval = market.EarningApproval(base_paise=12000, reason="Agreed final amount")
+        settings["paid_mode"] = False
+        with pytest.raises(HTTPException):
+            await market.approve_earning(row["id"], approval, admin)
+        settings["paid_mode"] = True
+        await market.approve_earning(row["id"], approval, admin)
+        with pytest.raises(HTTPException):
+            await market.approve_earning(row["id"], approval, admin)
+        request = market.PayoutInput(reviewer_id=owner, earning_ids=[row["id"]])
+        payout = await market.admin_create_payout(request, admin)
+        assert payout["amount_paise"] == 12000
+        with pytest.raises(HTTPException):
+            await market.admin_create_payout(request, admin)
+        await market.mark_payout_paid(payout["id"], market.ManualPaidInput(utr=batch), admin)
+        assert (await db.reviewer_earnings.find_one(key))["status"] == "paid"
+        with pytest.raises(HTTPException):
+            await market.mark_payout_paid(payout["id"], market.ManualPaidInput(utr="other"), admin)
+        event = {"id":"pout_"+batch,"amount":10000,"currency":"INR","reference_id":batch,"status":"processed"}
+        remote = {"id":batch, "amount_paise":10000, "provider":"razorpayx", "status":"needs_reconciliation", "reviewer_id":owner}
+        await db.payouts.insert_one(remote.copy())
+        assert await ledger.settle(remote,event)
+        assert not await ledger.settle(remote,{**event,"status":"failed"})
+        assert (await db.payouts.find_one({"id":batch}))["status"] == "processed"
+
     asyncio.run(check())
