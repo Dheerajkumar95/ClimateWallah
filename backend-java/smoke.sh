@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 jars=(certification-service/target/certification-service-*.jar)
 [[ ${#jars[@]} == 1 && -f ${jars[0]} ]] || { echo 'Run mvn clean verify first.' >&2; exit 1; }
 tmp=$(mktemp -d)
+: >"$tmp/log"
 java -jar "${jars[0]}" --server.address=127.0.0.1 --server.port=0 >"$tmp/log" 2>&1 &
 pid=$!
 cleanup() {
