@@ -220,4 +220,20 @@ class IdentityTest {
         assertEquals(200,call(prefix+"login",loginBody.replace("Testing987","NewSecret456"),Map.of(),false).statusCode());
     }
 
+
+    @Test void energyIdentityRequiresApprovalAndRevokesImmediately() throws Exception {
+        String path="/internal/energy/authorize?write=true";
+        var users=db.getCollection("users");
+        users.updateOne(new Document("id","abc"),set("role","auditor"));
+        var cookies=login();
+        assertEquals(403,call(path,"",cookies,true).statusCode());
+        users.updateOne(new Document("id","abc"),set("auditor_status","approved"));
+        assertEquals(403,call(path,"",cookies,false).statusCode());
+        var granted=call(path,"",cookies,true);
+        assertEquals(200,granted.statusCode());
+        assertFalse(granted.body().contains("password_hash"));
+        users.updateOne(new Document("id","abc"),set("auditor_status","suspended"));
+        assertEquals(403,call(path,"",cookies,true).statusCode());
+    }
+
 }

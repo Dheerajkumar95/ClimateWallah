@@ -17,7 +17,7 @@ public final class SessionClient {
     private final String url;
 
     public enum Target {
-        CONTENT("content"), NOTIFICATIONS("notifications");
+        ENERGY("energy"), CONTENT("content"), NOTIFICATIONS("notifications");
         final String path;
         Target(String path) { this.path = path; }
     }

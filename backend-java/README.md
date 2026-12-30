@@ -229,7 +229,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 138 Spring operations after expanding finite collection names. 122 of 382 existing FastAPI method/path pairs match, leaving 260 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 148 Spring operations after expanding finite collection names. 131 of 382 existing FastAPI method/path pairs match, leaving 251 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
@@ -240,3 +240,9 @@ Use the insights service with profile `notification-preview`, a loopback identit
 Workspace profile reads and edits expose only approved fields. Profile photos are read by both role and user ID. Upload and deletion still use the existing application. Admin password changes check the current password and session CSRF and revoke sessions tied to the previous credential. Sign in again after password rotation.
 
 The content preview also supports filtered lead, enquiry and booking lists, status and note edits, follow-up dates for leads, deletion, and paginated assessment and certification results. Pagination is capped at 250 rows. Search is literal and case-insensitive. Enquiry detail with automatic read marking, exports and contact submission are still on FastAPI.
+
+### Energy workspace rehearsal
+
+Run the energy service with profile `energy-preview`, `cw.energy.uri`, `cw.energy.database=cw_energy_preview_<testid>` and a loopback identity service on `cw.energy.identity-port` (default 18081). Use synthetic fixtures. No energy paths are enabled at the gateway. Delegated admins are excluded pending permission migration.
+
+A client can create and list buildings, create a 12-month draft from an owned building, register equipment and track actions. Assigned approved auditors can manage actions and equipment. Full admins may view equipment and manage actions. Scenario history is read-only. The unique asset tag index is per audit. Event logging follows each write as in the existing backend. A failure between the two writes can leave a missing event. Reconcile records before retrying. Assignment and billing flows remain on FastAPI.
