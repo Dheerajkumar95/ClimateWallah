@@ -29,4 +29,14 @@ final class ContentAccess {
         if (write) Sessions.check(session, request);
         return Map.of("email",email);
     }
+
+    @PostMapping("/internal/notifications/authorize")
+    Map<String,Object> notifications(@RequestParam boolean write, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        var session = sessions.access(request);
+        var account = accounts.current(session);
+        if (write) Sessions.check(session,request);
+        return Map.of("id",account.getString("id"),"role",account.getString("role"),
+                "delegated",!Boolean.FALSE.equals(account.getOrDefault("delegated",false)));
+    }
 }

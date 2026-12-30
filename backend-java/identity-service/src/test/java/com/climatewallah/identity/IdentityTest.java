@@ -159,7 +159,11 @@ class IdentityTest {
 
     @Test void contentAuthorizationRechecksAccountAndCsrf() throws Exception {
         String path = "/internal/content/authorize?write=";
-        assertEquals(403,call(path+"false","",login(),false).statusCode());
+        var client = login();
+        var inbox = "/internal/notifications/authorize?write=true";
+        assertEquals(403,call(inbox,"",client,false).statusCode());
+        assertEquals(200,call(inbox,"",client,true).statusCode());
+        assertEquals(403,call(path+"false","",client,false).statusCode());
         var admins = db.getCollection("admins");
         admins.insertOne(new Document("id","cms").append("login_id","writer")
                 .append("email","writer@example.org").append("password_hash",bcrypt.encode("Testing987")));

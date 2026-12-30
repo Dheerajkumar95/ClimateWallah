@@ -50,7 +50,10 @@ class ContentAdminTest {
     }
 
     @AfterAll static void stop() { identity.stop(0); }
-    @AfterEach void cleanup() { assertEquals(NAME,db.getName()); db.drop(); }
+    @AfterEach void cleanup() {
+        assertEquals(NAME,db.getName());
+        for (var name : db.listCollectionNames()) db.getCollection(name).deleteMany(new Document());
+    }
 
     HttpResponse<String> call(String method,String path,String body,String token,boolean csrf) throws Exception {
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
