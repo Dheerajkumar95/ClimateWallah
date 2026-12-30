@@ -236,4 +236,52 @@ class ContentAdminTest {
         assertEquals(2,db.getCollection("leads").countDocuments());
     }
 
+
+    private HttpResponse<String> media(String path,String filename,String type,byte[] bytes,boolean csrf) throws Exception {
+        var body=new java.io.ByteArrayOutputStream();
+        body.write(("--cw-media\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: "+type+"\r\n\r\n").getBytes());
+        body.write(bytes);
+        body.write("\r\n--cw-media--\r\n".getBytes());
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/admin/"+path))
+                .header("Content-Type","multipart/form-data; boundary=cw-media")
+                .header("Cookie","access_token=enabled; csrf_token=test")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
+        if (csrf) req.header("X-CSRF-Token","test");
+        return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Autowired com.mongodb.client.MongoClient storageClient;
+
+    @Test void mediaRoundTripChecksHeadersAndRetiresOldCapability() throws Exception {
+        var storage=storageClient.getDatabase(NAME.replace("cw_public_","cw_docs_"));
+        try {
+            var png=new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8,8,2),"png",png);
+            assertEquals(403,media("uploads","photo.png","image/png",png.toByteArray(),false).statusCode());
+            assertEquals(400,media("uploads","photo.png","image/png","invalid".getBytes(),true).statusCode());
+            var upload=media("uploads","photo.png","image/png",png.toByteArray(),true);
+            assertEquals(200,upload.statusCode(),upload.body());
+            var image=Document.parse(upload.body());
+            var path="uploads/images/"+image.getString("filename");
+            var result=call("GET",path,"",null,false);
+            assertEquals(200,result.statusCode());
+            assertEquals("sandbox",result.headers().firstValue("Content-Security-Policy").orElse(""));
+            assertEquals("nosniff",result.headers().firstValue("X-Content-Type-Options").orElse(""));
+            assertEquals(401,call("GET","admin/uploads","",null,false).statusCode());
+            assertTrue(edit("GET","uploads","").body().contains(image.getString("filename")));
+            assertEquals(200,edit("DELETE","uploads/"+image.getString("id"),"").statusCode());
+            assertEquals(404,call("GET",path,"",null,false).statusCode());
+            var pdf="%PDF-1.7\nfixture\n%%EOF".getBytes();
+            var old=Document.parse(media("capability-profile","one.pdf","application/pdf",pdf,true).body());
+            var next=Document.parse(media("capability-profile","two.pdf","application/pdf",pdf,true).body());
+            assertEquals(404,call("GET","uploads/documents/"+old.get("filename"),"",null,false).statusCode());
+            assertEquals(200,call("GET","uploads/documents/"+next.get("filename"),"",null,false).statusCode());
+            assertTrue(edit("GET","capability-profile","").body().contains("two.pdf"));
+            assertEquals(200,media("uploads/document","extra.pdf","application/pdf",pdf,true).statusCode());
+            assertEquals(404,call("GET","uploads/payment/"+next.get("filename"),"",null,false).statusCode());
+        } finally {
+            for (String collection:List.of("uploads_fs.files","uploads_fs.chunks")) storage.getCollection(collection).deleteMany(new Document());
+        }
+    }
+
 }

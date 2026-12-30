@@ -229,7 +229,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 229 Spring operations after expanding finite collection names. 211 of 382 existing FastAPI method/path pairs match, leaving 171 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 237 Spring operations after expanding finite collection names. 219 of 382 existing FastAPI method/path pairs match, leaving 163 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
@@ -268,3 +268,13 @@ All these routes require the isolated energy-preview profile. Keep production on
 * Start the private Python bridge using the same token and port as the energy service. The analysis workflow acquires a five-minute lease, calls the private calculator and checks the current inputs before attaching the report. Existing reports require the bridge to recompute the fingerprint. Keep external AI disabled during rehearsal. Simulate interrupted writes and reconcile unlinked reports before cutover.
 * PDF downloads require a current generated report or an issued, non-revoked professional review. Legacy preliminary reports remain available for earlier audits. FRONTEND_URL sets the optional verification QR origin. Layout differs from the legacy renderer. The standard PDF fonts substitute unsupported glyphs. Multilingual font coverage and visual acceptance are outstanding.
 * Audit detail omits internal file references, bill replacement history and private activity payloads. Historical timeline entries without actor names use a fallback. Verify older clients and legacy data before enabling these routes.
+
+### Dashboard and public intake rehearsal
+
+Use isolated databases ending with the same test suffix. The insights service reads scoped projections from the energy, certification and identity preview databases and notifications from the views database. These reads need service-owned adapters before cutover. Roles are resolved by the internal identity listener. Validate calendar and financial windows, record ownership, duplicate evidence, missing values and dashboard cards with representative samples. The workspace avatar upload and deletion paths require a single identity writer during rehearsal.
+
+Public media uses the uploads_fs bucket in the matching cw_docs_preview database. Only images, public documents and legacy payment assets have public read routes. Private evidence and certification records require their own authorization and are not mounted here. Set FRONTEND_URL to the canonical site origin and UPLOAD_MAX_SIZE_MB to the intended upload bound. Rehearse GridFS cleanup if metadata writes or deletes fail. Signature checks on upload do not replace full file inspection.
+
+Bookings and enquiries write reference-only records to outreach_outbox in preview. No delivery worker sends these messages. Hook up delivery, durable retries and duplicate prevention before serving production. Single-instance submission throttling is scoped to the socket address. Validate trusted proxy configuration before staging. The public calculator and assessment rules are snapshots from the existing Python definitions. Compare them again if factors or scoring rules change.
+
+All preview profiles are isolated. A green build is not authorization to switch traffic.
