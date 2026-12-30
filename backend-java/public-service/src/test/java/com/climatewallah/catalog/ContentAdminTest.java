@@ -183,13 +183,57 @@ class ContentAdminTest {
 
     @Test void discoveryUsesOnlyPublishedSlugs() throws Exception {
         db.getCollection("blog_posts").insertMany(List.of(
-                new Document("slug","public story").append("status","published"),
-                new Document("slug","secret").append("status","draft")));
+                new Document("id","published-id").append("slug","public story").append("status","published"),
+                new Document("id","draft-id").append("slug","secret").append("status","draft")));
         var sitemap=call("GET","sitemap.xml","",null,false);
         assertEquals(200,sitemap.statusCode());
         assertTrue(sitemap.body().contains("/blog/public%20story"));
         assertFalse(sitemap.body().contains("secret"));
         assertTrue(call("GET","robots.txt","",null,false).body().contains("Disallow: /admin"));
+    }
+
+
+    @Test void publicIntakeCreatesBoundedLeadsAndBlocksDuplicates() throws Exception {
+        var contact=new Document("name","Client").append("email","Test@Example.com").append("message","Need an audit");
+        String path="public/enquiries";
+        assertEquals(422,call("POST",path,"{}",null,false).statusCode());
+        assertEquals(200,call("POST",path,contact.toJson(),null,false).statusCode());
+        assertEquals(400,call("POST",path,contact.toJson(),null,false).statusCode());
+        for (int i=1;i<=3;i++) {
+            contact.put("message","Audit request "+i);
+            assertEquals(i==3?429:200,call("POST",path,contact.toJson(),null,false).statusCode());
+        }
+        assertEquals(200,call("POST","public/bookings",contact.toJson(),null,false).statusCode());
+        assertEquals(4,db.getCollection("outreach_outbox").countDocuments());
+        assertEquals(4,db.getCollection("leads").countDocuments(new Document("email","test@example.com")));
+        db.getCollection("resources").insertOne(new Document("id","file").append("require_lead",true)
+                .append("status","published").append("file_url","/docs/guide.pdf"));
+        assertEquals(404,call("POST","public/resources/other/download","{}",null,false).statusCode());
+        var file=call("POST","public/resources/file/download",contact.toJson(),null,false);
+        assertEquals("/docs/guide.pdf",Document.parse(file.body()).get("url"));
+        assertEquals(5,db.getCollection("leads").countDocuments());
+        assertEquals(1,db.getCollection("resources").find().first().get("download_count"));
+    }
+
+    @Test void finderRanksActiveRulesAndQuizUsesServerSideWeights() throws Exception {
+        var contact=new Document("name","Client").append("email","a@example.com");
+        db.getCollection("certification_rules").insertOne(new Document("id","rule").append("active",true)
+                .append("framework","IGBC").append("building_types",List.of("Office")).append("priorities",List.of("Water")));
+        var finder=new Document(contact).append("building_type","Office").append("desired_outcome","igbc")
+                .append("priorities",List.of("Water","Water"));
+        var result=call("POST","public/certification-finder",finder.toJson(),null,false);
+        assertEquals(200,result.statusCode(),result.body());
+        assertEquals(5,Document.parse(result.body()).getList("suggestions",Document.class).getFirst().get("score"));
+        for (int i=1;i<=2;i++) db.getCollection("assessment_questions").insertOne(new Document("id","q"+i)
+                .append("active",true).append("category","Energy Management").append("weight",i)
+                .append("options",List.of(new Document("score",0),new Document("score",4))));
+        contact.append("answers",new Document("q1",1).append("q2",0)).append("overall_score",100);
+        var score=call("POST","public/assessment",contact.toJson(),null,false);
+        assertEquals(200,score.statusCode(),score.body());
+        assertEquals(33,Document.parse(score.body()).get("overall_score"));
+        assertTrue(score.body().contains("Audit & Energy"));
+        assertFalse(score.body().contains("a@example.com"));
+        assertEquals(2,db.getCollection("leads").countDocuments());
     }
 
 }
