@@ -705,11 +705,44 @@ class EnergyHttpTest {
         var response=call("GET",path,"","other",false);
         assertEquals(200,response.statusCode(),response.body());
         assertFalse(response.body().contains("Private site"));
+        var detail=Document.parse(call("GET","audits/a","","other",false).body());
+        assertTrue(detail.containsKey("shared_access"));
+        for (var hidden:List.of("bills","documents","audit_members","timeline","report","form","workbook"))
+            assertFalse(detail.containsKey(hidden));
         assertEquals(Set.of("8_Lighting","7_HVAC"),Document.parse(response.body()).get("calculated",Document.class).keySet());
         var data=new Document("revision",0).append("notes","Lighting survey");
         assertEquals(403,call("PUT",path+"/7_HVAC",data.toJson(),"other",true).statusCode());
         assertEquals(403,call("PUT",path+"/1_Project_Site",data.toJson(),"other",true).statusCode());
         assertEquals(200,call("PUT",path+"/8_Lighting",data.toJson(),"other",true).statusCode());
+    }
+
+
+    @Test void detailSeparatesMeetingsAndVerifiesDemandAgainstOneRuleOnly() throws Exception {
+        assigned();
+        db.getCollection("energy_audits").updateOne(new Document("id","a"),new Document("$set",
+                new Document("expected",List.of("2025-01")).append("assignment_history",List.of("admin-only"))));
+        var messages=db.getCollection("energy_messages");
+        messages.insertOne(new Document("id","msg").append("kind","Message").append("text","hello").append("audit_id","a"));
+        messages.insertOne(new Document("id","visit").append("kind","Meeting").append("text","meeting-only").append("audit_id","a"));
+        var rule=new Document("id","rule").append("provider","Utility").append("tariff","Office").append("unit","kVA")
+                .append("approved",true).append("floor",0.9).append("rate",100).append("start","2024-01").append("end","2025-01");
+        db.getCollection("energy_tariffs").insertOne(new Document(rule));
+        var data=new Document("month","2025-01").append("provider","UTILITY").append("tariff","Office")
+                .append("demand_unit","kVA").append("contract_demand",100).append("recorded_demand",50)
+                .append("demand_charge",9000).append("kwh",300);
+        db.getCollection("energy_bills").insertOne(new Document("id","bill-id").append("month","2025-01").append("audit_id","a")
+                .append("data",data).append("confirmed",true).append("file_id","private-file"));
+        var response=call("GET","audits/a","","enabled",false);
+        assertEquals(200,response.statusCode(),response.body());
+        assertTrue(response.body().contains("hello"));
+        for (var hidden:List.of("meeting-only","private-file","admin-only","pendingActivity")) assertFalse(response.body().contains(hidden));
+        var detail=Document.parse(response.body());
+        var check=detail.getList("bills",Document.class).getFirst().get("demand_verification",Document.class);
+        assertEquals("matched",check.get("status"));
+        assertEquals(9000d,((Number)check.get("expected")).doubleValue());
+        assertEquals("unverified",Savings.verification(data,List.of(rule,rule)).get("status"));
+        assertFalse(Document.parse(call("GET","audits/a?include_messages=false","","auditor",false).body()).containsKey("messages"));
+        assertEquals(404,call("GET","audits/a","","other",false).statusCode());
     }
 
 }

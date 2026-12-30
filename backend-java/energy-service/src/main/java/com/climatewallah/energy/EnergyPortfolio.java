@@ -45,6 +45,11 @@ final class EnergyPortfolio {
             audits.createIndex(new Document(field,1).append("created_at",-1));
     }
 
+    Document assignee(String id) {
+        return id==null?null:users.find(and(eq("role","auditor"),eq("id",id)))
+                .projection(new Document("_id",0).append("id",1).append("name",1)).first();
+    }
+
     @ModelAttribute
     void authorize(HttpServletRequest req,HttpServletResponse resp) { workspace.authorize(req,resp); }
 

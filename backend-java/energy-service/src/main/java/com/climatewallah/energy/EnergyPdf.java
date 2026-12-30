@@ -124,7 +124,8 @@ final class EnergyPdf implements AutoCloseable {
         line("Confirmed inputs only. This is not a statutory audit or official BEE certification.");
         fields(result,"confirmed_bills missing_months total_kwh total_payable complete epi_screening");
         monthly(rows);
-        for (var finding:result.getList("findings",String.class)) line(finding);
+        for (var finding:result.getList("findings",Document.class))
+            line(finding.get("month")+" | "+finding.get("type")+" | "+finding.get("detail"));
         return finish("energy-assessment.pdf");
     }
 

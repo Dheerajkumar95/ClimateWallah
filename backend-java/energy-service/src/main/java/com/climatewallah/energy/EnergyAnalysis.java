@@ -199,7 +199,7 @@ final class EnergyAnalysis {
     static Document summary(List<Document> rows,List<String> expected,Object area) {
         var missing=new TreeSet<>(expected);
         var accounts=new HashSet<String>();
-        var findings=new ArrayList<String>();
+        var findings=new ArrayList<Document>();
         for (var row:rows) {
             var month=row.getString("month");
             missing.remove(month);
@@ -207,17 +207,17 @@ final class EnergyAnalysis {
             if (row.get("demand_unit")!=null && row.get("recorded_demand") instanceof Number recorded) {
                 if (row.get("contract_demand") instanceof Number contracted && contracted.doubleValue()>0
                         && recorded.doubleValue()/contracted.doubleValue()<.75)
-                    findings.add(month+" | Demand review | Recorded demand below 75% of contract demand. Verify annual peak and tariff floor.");
+                    findings.add(new Document("month",month).append("type","Demand review").append("detail","Recorded demand below 75% of contract demand. Verify annual peak and tariff floor."));
                 if (row.get("billed_demand") instanceof Number billed && billed.doubleValue()>recorded.doubleValue())
-                    findings.add(month+" | Billing floor | Billed demand exceeds recorded demand. Check the minimum demand rule.");
+                    findings.add(new Document("month",month).append("type","Billing floor").append("detail","Billed demand exceeds recorded demand. Check the minimum demand rule."));
             }
             if (row.get("pf") instanceof Number pf && pf.doubleValue()<.9)
-                findings.add(month+" | Power factor | Verify tariff and investigate the electrical system.");
+                findings.add(new Document("month",month).append("type","Power factor").append("detail","Verify tariff and investigate the electrical system."));
             if (row.get("wheeling_kwh") instanceof Number wheeling && wheeling.doubleValue()>0)
-                findings.add(month+" | Open access | Request supplier invoice and settlement statement before calculating savings.");
+                findings.add(new Document("month",month).append("type","Open access").append("detail","Request supplier invoice and settlement statement before calculating savings."));
         }
         boolean mismatch=accounts.size()>1;
-        if (mismatch) findings.add("Account mismatch. Separate and reconcile before aggregating.");
+        if (mismatch) findings.add(new Document("month","Multiple").append("type","Account mismatch").append("detail","Separate and reconcile before aggregating."));
         boolean complete=missing.isEmpty() && !mismatch;
         Double kwh=mismatch?null:total(rows,"kwh");
         Double epi=complete && rows.size()==expected.size() && kwh!=null && area instanceof Number size && size.doubleValue()>0

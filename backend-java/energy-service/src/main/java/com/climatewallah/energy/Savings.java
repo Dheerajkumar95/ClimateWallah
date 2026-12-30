@@ -80,12 +80,7 @@ final class Savings {
         }
         var proposed=number(x,"proposed_contract");
         check(proposed.compareTo(peak)>0);
-        String month=selected.getString("month");
-        var matches=rules.stream().filter(r -> Boolean.TRUE.equals(r.get("approved"))
-                && selected.getString("provider").strip().equalsIgnoreCase(r.getString("provider"))
-                && selected.getString("tariff").strip().equalsIgnoreCase(r.getString("tariff"))
-                && selected.get("demand_unit").equals(r.get("unit"))
-                && month.compareTo(r.getString("start"))>=0 && month.compareTo(r.getString("end"))<=0).toList();
+        var matches=matches(selected,rules);
         check(matches.size()==1);
         var rule=matches.getFirst();
         check(!Boolean.TRUE.equals(rule.get("historical_required")));
@@ -99,4 +94,36 @@ final class Savings {
                 .append("existing_monthly_demand_cost_inr",old).append("proposed_monthly_demand_cost_inr",next)
                 .append("monthly_saving_inr",money(new BigDecimal(old-next))).append("source",rule.get("source"));
     }
+
+    private static List<Document> matches(Document selected,List<Document> rules) {
+        for (String key:List.of("provider","tariff","month","demand_unit"))
+            if (!(selected.get(key) instanceof String value) || value.isBlank()) return List.of();
+        String month=selected.getString("month");
+        return rules.stream().filter(r -> Boolean.TRUE.equals(r.get("approved"))
+                && selected.getString("provider").strip().equalsIgnoreCase(r.getString("provider"))
+                && selected.getString("tariff").strip().equalsIgnoreCase(r.getString("tariff"))
+                && selected.get("demand_unit").equals(r.get("unit"))
+                && month.compareTo(r.getString("start"))>=0 && month.compareTo(r.getString("end"))<=0).toList();
+
+    }
+
+    static Document verification(Document data,List<Document> rules) {
+        var result=new Document("status","unverified");
+        var candidates=matches(data,rules);
+        if (candidates.size()!=1) return result.append("reason","No unique approved matching tariff version");
+        var rule=candidates.getFirst();
+        if (Boolean.TRUE.equals(rule.get("historical_required")))
+            return result.append("reason","Historical demand formula requires further evidence").append("source",rule.get("source"));
+        try {
+            var floor=number(rule,"floor");
+            check(floor.compareTo(BigDecimal.ONE)<=0);
+            var absolute=rule.containsKey("absolute_floor")?number(rule,"absolute_floor"):BigDecimal.ZERO;
+            var expected=number(data,"contract_demand").multiply(floor).max(number(data,"recorded_demand"))
+                    .max(absolute).multiply(number(rule,"rate")).doubleValue();
+            double delta=money(new BigDecimal(number(data,"demand_charge").doubleValue()-expected));
+            return result.append("status",Math.abs(delta)<=1?"matched":"review").append("expected",expected)
+                    .append("difference",delta).append("source",rule.get("source")).append("rule_id",rule.get("id"));
+        } catch (ResponseStatusException invalid) { return result.append("reason","Missing demand data"); }
+    }
+
 }
