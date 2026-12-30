@@ -104,4 +104,29 @@ class ContentAdminTest {
             assertFalse(result.body().contains("@"));
         }
     }
+
+    @Test void outreachFiltersAndWriteScopes() throws Exception {
+        for (String name : List.of("leads","bookings","enquiries")) {
+            var rows = db.getCollection(name);
+            rows.insertMany(List.of(new Document("id","a").append("name","Ada").append("source","web").append("status","New"),
+                    new Document("id","b").append("name","Bina").append("source","email").append("status","Read")));
+            assertEquals(401,call("GET","admin/"+name,"",null,false).statusCode());
+            assertEquals(422,edit("GET",name+"?page=0","").statusCode());
+            var page = Document.parse(edit("GET",name+"?search=ada&status=New","").body());
+            assertEquals(1,page.getInteger("total"));
+            assertFalse(page.toJson().contains("Bina"));
+            if ("leads".equals(name)) assertEquals(List.of("email","web"),page.get("sources"));
+            String path = name+"/a";
+            String change = new Document("status","Closed").toJson();
+            assertEquals(403,call("PATCH","admin/"+path,change,"enabled",false).statusCode());
+            assertEquals(400,edit("PATCH",path,new Document("id","b").toJson()).statusCode());
+            assertEquals("Closed",Document.parse(edit("PATCH",path,change).body()).getString("status"));
+            assertEquals(200,edit("DELETE",path,"").statusCode());
+            assertEquals(404,edit("PATCH",path,change).statusCode());
+            assertEquals(1L,rows.countDocuments());
+        }
+        for (String name : List.of("assessment-results","certification-results"))
+            assertEquals(0,Document.parse(edit("GET",name,"").body()).getInteger("total"));
+    }
+
 }
