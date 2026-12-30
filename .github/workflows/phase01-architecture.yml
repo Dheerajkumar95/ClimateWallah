@@ -1,0 +1,47 @@
+name: Phase 01 architecture
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'backend-java/**'
+      - 'frontend/src/**'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/tsconfig.json'
+      - 'tools/phase01/**'
+      - 'docs/phase01/**'
+      - '.github/workflows/phase01-architecture.yml'
+permissions:
+  contents: read
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/phase01/audit.py
+      - run: python -m unittest discover -s tools/phase01 -v
+      - name: Verify documentation and deterministic inventory
+        run: |
+          python tools/phase01/audit.py --write
+          git diff --exit-code -- docs/phase01/inventory.json
+          for doc in README compatibility architecture standards; do
+            test -s "docs/phase01/$doc.md"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+        working-directory: frontend
+      - run: node tools/phase01/frontend.cjs
+      - run: npm run typecheck
+        working-directory: frontend
+      - run: node --test tests/session-policy.test.mjs tests/errors.test.mjs tests/principal.test.cjs tests/overview.test.cjs
+        working-directory: frontend
