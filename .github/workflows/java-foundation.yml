@@ -11,12 +11,27 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 4s --health-retries 12
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: testjobs
+          RABBITMQ_DEFAULT_PASS: local-ci-only
+        ports:
+          - 5672:5672
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 8s --health-retries 16
       mongodb:
         image: mongo:8.0
         ports:
           - 27017:27017
     env:
       CW_TEST_MONGO: "true"
+      CW_TEST_JOBS: "true"
+      CW_TEST_AMQP: "amqp://testjobs:local-ci-only@127.0.0.1:5672/%2f"
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

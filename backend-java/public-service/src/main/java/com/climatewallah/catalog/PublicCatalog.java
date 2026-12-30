@@ -33,7 +33,8 @@ class CatalogStore {
 @RequestMapping("/api/public")
 final class PublicCatalog {
     private final MongoDatabase db;
-    PublicCatalog(MongoDatabase db) { this.db=db; }
+    private final CatalogCache cache;
+    PublicCatalog(MongoDatabase db, CatalogCache cache) { this.db=db; this.cache=cache; }
 
     private FindIterable<Document> find(String name, Bson query) {
         return db.getCollection(name).find(query).projection(new Document("_id",0)).maxTime(3,TimeUnit.SECONDS);
@@ -53,7 +54,7 @@ final class PublicCatalog {
         return value;
     }
 
-    @GetMapping("/services") List<Document> services() { return active("services"); }
+    @GetMapping("/services") List<Document> services() { return cache.services(() -> active("services")); }
     @GetMapping("/partners") List<Document> partners() { return active("partners"); }
     @GetMapping("/industries") List<Document> industries() { return active("industries"); }
     @GetMapping("/methodology") List<Document> methodology() { return active("methodology_steps"); }

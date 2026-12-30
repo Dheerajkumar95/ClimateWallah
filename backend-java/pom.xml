@@ -27,6 +27,7 @@
     <module>earnings-service</module>
     <module>collaboration-service</module>
     <module>insights-service</module>
+    <module>job-worker</module>
     <module>gateway</module>
   </modules>
 </project>
