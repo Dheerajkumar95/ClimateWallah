@@ -129,4 +129,70 @@ class WorkerTest {
         assertEquals(1,db.getCollection("notifications").countDocuments());
         assertEquals(1,db.getCollection("inbox").countDocuments(eq("state","DONE")));
     }
+    private UUID insertAudit(boolean consent) {
+        var id=UUID.randomUUID();
+        var expected=new ArrayList<String>();
+        var bills=new ArrayList<Document>();
+        for (int i=0;i<12;i++) {
+            String month=java.time.YearMonth.of(2025,4).plusMonths(i).toString();
+            expected.add(month);
+            var data=new Document("account","synthetic").append("provider","test").append("month",month)
+                    .append("meter","A").append("kwh",120).append("payable",800).append("pf",0.88);
+            bills.add(new Document("audit_id",id.toString()).append("month",month).append("id","bill"+i)
+                    .append("confirmed",true).append("data",data));
+        }
+        var audit=new Document("id",id.toString()).append("client_id","c").append("input_revision",1)
+                .append("expected",expected).append("start",expected.getFirst()).append("area",240);
+        var input=new Document("audit",audit).append("actor",new Document("id","c").append("role","client"))
+                .append("bills",bills).append("rules",List.of()).append("consent",consent);
+        db.getCollection("requests").insertOne(new Document("_id",id.toString()).append("revision",1).append("input",input));
+        return id;
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="CW_TEST_AI",matches="true")
+    void pythonReportRoundTripAndDuplicate() throws Exception {
+        var source=db.getCollection("requests");
+        var bridge=new AnalysisBridge(source,Integer.parseInt(System.getenv("CW_AI_BRIDGE_PORT")),System.getenv("CW_AI_BRIDGE_TOKEN"));
+        for (boolean consent:List.of(false,true)) {
+            var id=insertAudit(consent);
+            Job job=bridge.submit(id,1);
+            assertThrows(IllegalStateException.class,()->bridge.submit(id,1));
+            Worker.tick(db,bus,inbox,bridge);
+            var record=source.find(eq("_id",id.toString())).first();
+            assertEquals("READY",record.getString("analysisState"));
+            var report=record.get("report",Document.class);
+            assertEquals(job.eventId().toString(),report.getString("id"));
+            assertEquals(1440.0,report.get("summary",Document.class).getDouble("total_kwh"));
+            assertEquals(consent?"not_configured":"not_requested",report.get("ai",Document.class).getString("status"));
+            bus.publish(job);
+            Worker.tick(db,bus,inbox,bridge);
+            assertEquals(report,source.find(eq("_id",id.toString())).first().get("report"));
+        }
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="CW_TEST_AI",matches="true")
+    void staleRequestInvalidInputAndRecovery() throws Exception {
+        var source=db.getCollection("requests");
+        int port=Integer.parseInt(System.getenv("CW_AI_BRIDGE_PORT"));
+        var bridge=new AnalysisBridge(source,port,System.getenv("CW_AI_BRIDGE_TOKEN"));
+        var id=insertAudit(false);
+        bridge.submit(id,1);
+        source.updateOne(eq("_id",id.toString()),inc("revision",1));
+        Worker.tick(db,bus,inbox,bridge);
+        assertFalse(source.find(eq("_id",id.toString())).first().containsKey("report"));
+
+        var bad=insertAudit(false);
+        source.updateOne(eq("_id",bad.toString()),set("input.bills.0.confirmed",false));
+        bridge.submit(bad,1);
+        Worker.tick(db,bus,inbox,bridge);
+        assertEquals("INPUT_REJECTED",source.find(eq("_id",bad.toString())).first().getString("analysisState"));
+
+        var retry=insertAudit(false);
+        Job job=bridge.submit(retry,1);
+        Worker.tick(db,bus,inbox,new AnalysisBridge(source,port,"x".repeat(48)));
+        assertEquals("READY",db.getCollection("inbox").find(eq("_id",job.key())).first().getString("state"));
+        clock.advance(5);
+        Worker.tick(db,bus,inbox,bridge);
+        assertEquals("READY",source.find(eq("_id",retry.toString())).first().getString("analysisState"));
+    }
 }
