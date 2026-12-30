@@ -135,3 +135,40 @@ These are partial business ports. Keep the existing routes until authentication 
 revision-guarded writes, multi-service side effects, full request/response contracts, content inspection,
 AI/report generation, payment capture/refund/payout and end-to-end comparisons pass. In particular a
 quote or eligibility calculation is never a payment or payout authorization. No production switch is included.
+
+## Section 11 · Isolated job delivery and public cache
+
+The preview worker uses MongoDB, RabbitMQ and opaque event references. Existing live producers stay on
+FastAPI. No email, OTP or AI provider is called. The Java catalog uses Redis only when CW_CATALOG_REDIS
+is set. Its single active-services key includes the database name and has a 30-second lifetime.
+A cache miss or Redis outage reads MongoDB. Never cache identity, grants, payment or private evidence here.
+
+Use disposable infrastructure only. The Java workflow runs MongoDB 8, Redis 7 and RabbitMQ 4.
+For local integration tests set CW_TEST_MONGO=true, CW_TEST_JOBS=true and CW_TEST_AMQP to the
+disposable broker URI. Redis must listen on loopback 6379. Run the Java verification commands above.
+Tests use randomized preview databases and queue prefixes and remove their own fixtures.
+
+After packaging, supply CW_JOB_MONGO_URI, CW_JOB_AMQP_URI and CW_JOB_DATABASE (cw_jobs_preview_ plus
+a short lowercase suffix) externally. Run from the repository root:
+
+```sh
+java -jar backend-java/job-worker/target/job-worker-0.1.0-SNAPSHOT.jar
+```
+
+* The preview producer uses Outbox.commit on a requests document. Always include a trusted owner and
+  expected revision in the predicate and increment revision in the same update. A false return means
+  no update occurred. Each record holds at most 100 pending jobs. Use the same event ID across retries.
+* Relay removes one pending entry per record only after a mandatory persistent publish is confirmed.
+  Four durable queues carry OTP, email, notification or AI report references, never addresses, secrets
+  or message bodies. The consumer acknowledges after durable inbox acceptance. A crash can redeliver.
+* The inbox key is consumer kind plus event ID. Workers claim a 60-second lease and fence updates with
+  the claim token. Preview effects upsert by that same key in mail_preview, notifications or
+  analysis_requests. A real adapter must recheck current ownership, expiry and revision at delivery
+  and use provider idempotency or reconcile unknown outcomes before retrying.
+* Retries wait 5, 10 and 20 seconds. Exhausted or expired work goes to the corresponding .failed queue.
+  Inspect inbox state DEAD and reason before replay. Use the same command with arguments replay KIND UUID
+  only after addressing the cause. Replay preserves the original idempotency key. Expired jobs require
+  a new request. Failed queue entries remain diagnostic records. No automatic deletion of inbox keys.
+* No production routing or shared database is configured. In production the outbox belongs to each
+  issuing domain and the inbox to each consumer. Separate credentials, retention policy, provider
+  reconciliation, integration with real producers and operational monitoring remain rollout gates.
