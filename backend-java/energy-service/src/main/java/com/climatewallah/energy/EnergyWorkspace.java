@@ -58,7 +58,7 @@ final class EnergyWorkspace {
         var audit=db.getCollection("energy_audits").find(query)
                 .projection(new Document("id",1).append("is_demo",1).append("demo_batch_id",1).append("expected",1)
                         .append("client_id",1).append("auditor_id",1).append("status",1)
-                        .append("name",1).append("audit_members",1).append("workflow_version",1).append("start",1).append("draft_authorized",1).append("auditor_edit",1).append("analysis_generation.state",1)
+                        .append("name",1).append("audit_members",1).append("updated_at",1).append("workflow_version",1).append("start",1).append("draft_authorized",1).append("auditor_edit",1).append("analysis_generation.state",1)
                         .append("analysis_generation.started_at",1))
                 .maxTime(3,TimeUnit.SECONDS).first();
         if (audit==null) throw new ResponseStatusException(NOT_FOUND);
@@ -258,6 +258,13 @@ final class EnergyWorkspace {
     @GetMapping("/template")
     org.springframework.http.ResponseEntity<org.springframework.core.io.ClassPathResource> template() {
         return schema.workbook();
+    }
+
+
+    @GetMapping("/audits/{id}/draft-work")
+    Document version(@PathVariable String id,@RequestAttribute("actor") Actor actor) {
+        var a=audit(id,actor);
+        return new Document("version",a.get("updated_at")).append("status",a.get("status"));
     }
 
 }

@@ -227,6 +227,7 @@ class IdentityTest {
         users.updateOne(new Document("id","abc"),set("role","auditor"));
         var cookies=login();
         assertEquals(403,call(path,"",cookies,true).statusCode());
+        assertEquals(200,call("/internal/credentials/authorize?write=true","",cookies,true).statusCode());
         users.updateOne(new Document("id","abc"),set("auditor_status","approved"));
         assertEquals(403,call(path,"",cookies,false).statusCode());
         var granted=call(path,"",cookies,true);

@@ -20,6 +20,7 @@ class EnergyHttpTest {
     static final String NAME="cw_energy_preview_t"+UUID.randomUUID().toString().substring(0,8);
     @DynamicPropertySource static void config(DynamicPropertyRegistry props) {
         props.add("cw.energy.identity-port",()->identity.getAddress().getPort());
+        props.add("cw.energy.pay-database",()->NAME.replace("cw_energy_preview_","cw_pay_preview_"));
         props.add("cw.energy.database",()->NAME);
         props.add("cw.energy.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
     }
@@ -52,6 +53,15 @@ class EnergyHttpTest {
                 byte[] bytes = new Document("id",uid).append("role",role).toJson().getBytes();
                 exchange.sendResponseHeaders(ok ? 200 : 403,bytes.length);
                 try (var out = exchange.getResponseBody()) { out.write(bytes); }
+            });
+            server.createContext("/internal/credentials/authorize", exchange -> {
+                String token=exchange.getRequestHeaders().getFirst("Authorization");
+                boolean ok=Set.of("Bearer auditor","Bearer admin","Bearer other").contains(token);
+                String who=token.substring(7);
+                byte[] bytes=new Document("id",who).append("role",who.equals("admin")?"admin":"auditor")
+                        .append("email_verified",true).append("auditor_status","pending").toJson().getBytes();
+                exchange.sendResponseHeaders(ok?200:403,bytes.length);
+                try (var out=exchange.getResponseBody()) { out.write(bytes); }
             });
             server.start();
             return server;
@@ -424,6 +434,61 @@ class EnergyHttpTest {
         var saved=db.getCollection("energy_audits").find(new Document("id",audit.get("id"))).first();
         assertTrue(saved.getBoolean("bill_period_locked"));
         assertEquals(3,saved.get("input_revision"));
+    }
+
+
+    @Test void portfolioDeletionRequiresCurrentUnpaidDraft() throws Exception {
+        var orders=client.getDatabase(NAME.replace("cw_energy_preview_","cw_pay_preview_")).getCollection("payment_orders");
+        var audit=post("drafts",new Document());
+        var id=audit.getString("id");
+        String path="audits/"+id;
+        String confirm=new Document("confirmation","DELETE").toJson();
+        assertEquals("[]",call("GET","audits","","other",false).body());
+        assertTrue(call("GET","audits","","enabled",false).body().contains("\"can_delete\":true"));
+        assertEquals(422,call("DELETE",path,"{}","enabled",true).statusCode());
+        assertEquals(404,call("DELETE",path,confirm,"other",true).statusCode());
+        orders.insertOne(new Document("project_id",id).append("status","paid"));
+        assertEquals(409,call("DELETE",path,confirm,"enabled",true).statusCode());
+        assertTrue(call("GET","audits","","enabled",false).body().contains("\"can_delete\":false"));
+        orders.deleteMany(new Document("project_id",id));
+        var audits=db.getCollection("energy_audits");
+        audits.updateOne(new Document("id",id),new Document("$set",new Document("analysis_generation.state","generating")));
+        assertEquals(409,call("DELETE",path,confirm,"enabled",true).statusCode());
+        audits.updateOne(new Document("id",id),new Document("$unset",new Document("analysis_generation",1)));
+        assertEquals(200,call("DELETE",path,confirm,"enabled",true).statusCode());
+        assertEquals("[]",call("GET","audits","","enabled",false).body());
+        assertEquals("deleted",audits.find(new Document("id",id)).first().get("status"));
+    }
+
+    @Test void adminDirectoryExcludesPrivateFields() throws Exception {
+        var users=client.getDatabase(NAME.replace("cw_energy_preview_","cw_identity_preview_")).getCollection("users");
+        assigned();
+        users.insertOne(new Document("role","auditor").append("id","auditor").append("password_hash","private")
+                .append("payout_profile",new Document("account","private")));
+        try {
+            assertEquals(403,call("GET","auditors","","enabled",false).statusCode());
+            var result=call("GET","auditors","","admin",false);
+            assertEquals(200,result.statusCode(),result.body());
+            assertFalse(result.body().contains("private"));
+            assertTrue(result.body().contains("\"active_assignments\":1"));
+        } finally { users.deleteMany(new Document("id","auditor")); }
+    }
+
+
+    @Test void credentialDocumentsRemainPrivate() throws Exception {
+        String path="auditor/credentials";
+        String pdf="%PDF-1.7\nCredential\n%%EOF";
+        assertEquals(403,call("GET",path,"","enabled",false).statusCode());
+        var response=multipart(path+"?kind=qualification","auditor","credential.pdf",pdf);
+        assertEquals(200,response.statusCode(),response.body());
+        var id=Document.parse(response.body()).getString("id");
+        assertFalse(call("GET",path,"","auditor",false).body().contains("file_id"));
+        String list="auditors/auditor/credentials";
+        assertEquals(403,call("GET",list,"","auditor",false).statusCode());
+        assertTrue(call("GET",list,"","admin",false).body().contains(id));
+        assertEquals(403,call("GET",list+"/"+id,"","other",false).statusCode());
+        assertEquals(pdf,call("GET",list+"/"+id,"","admin",false).body());
+        assertEquals(pdf,call("GET",list+"/"+id,"","auditor",false).body());
     }
 
 }

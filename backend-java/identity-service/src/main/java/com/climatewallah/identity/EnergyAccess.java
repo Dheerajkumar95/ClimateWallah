@@ -35,4 +35,20 @@ final class EnergyAccess {
             actor.append("demo_batch_id",Objects.toString(account.get("demo_batch_id"),"climatewallah-showcase-v04"));
         return actor;
     }
+
+    @PostMapping("/internal/credentials/authorize")
+    Document credentials(@RequestParam boolean write,HttpServletRequest req,HttpServletResponse resp) {
+        resp.setHeader("Cache-Control","private, no-store");
+        var session=sessions.access(req);
+        var account=accounts.current(session);
+        if (write) Sessions.check(session,req);
+        String role=account.getString("role");
+        if (!Set.of("admin","auditor").contains(role) || !Boolean.FALSE.equals(account.getOrDefault("delegated",false)))
+            throw new ResponseStatusException(FORBIDDEN);
+        var result=new Document("role",role).append("id",account.getString("id"));
+        for (var field : List.of("auditor_status","credential","email_verified","is_demo","demo_batch_id"))
+            if (account.containsKey(field)) result.put(field,account.get(field));
+        return result;
+    }
+
 }
