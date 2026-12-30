@@ -24,6 +24,7 @@ final class AuditGrants {
     private final EnergySchema schema;
     private final MongoCollection<Document> audits;
     private final MongoCollection<Document> teams;
+    private final MongoCollection<Document> admins;
     private static final String DOCS="12_Document_Checklist";
     private static final String REMOVE="remove_documents";
 
@@ -36,6 +37,7 @@ final class AuditGrants {
         this.schema=schema;
         audits=db.getCollection("energy_audits");
         audits.createIndex(new Document("audit_members.uid",1).append("status",1));
+        admins=client.getDatabase(name).getCollection("admins");
         teams=client.getDatabase(name).getCollection("team_members");
     }
 
@@ -238,6 +240,30 @@ final class AuditGrants {
                 (!"edit".equals(levels.get(section)) || !Set.of("draft","changes_requested").contains(a.get("status")))))
             throw new ResponseStatusException(FORBIDDEN);
         return a.append("shared",true);
+    }
+
+
+    Map<String,String> recipients(Document audit,Actor actor) {
+        var result=new HashMap<String,String>();
+        result.put(audit.getString("client_id"),"portal");
+        result.put(audit.getString("auditor_id"),"auditor");
+        var grants=new HashMap<String,String>();
+        for (var m : audit.getList("audit_members",Document.class,List.of()))
+            if (Boolean.TRUE.equals(m.get("accepted")) && Boolean.TRUE.equals(m.get("chat"))) grants.put(m.getString("team_id"),m.getString("uid"));
+        if (!grants.isEmpty()) teams.find(and(eq("owner",audit.get("client_id")),eq("status","active"),in("id",grants.keySet())))
+                .projection(new Document("id",1).append("uid",1).append("is_demo",1).append("demo_batch_id",1))
+                .forEach(t -> {
+                    if (Objects.equals(grants.get(t.get("id")),t.get("uid"))
+                            && Objects.equals(audit.get("demo_batch_id"),t.get("demo_batch_id"))
+                            && Boolean.TRUE.equals(audit.get("is_demo"))==Boolean.TRUE.equals(t.get("is_demo")))
+                        result.put(t.getString("uid"),"portal");
+                });
+        if (!Boolean.TRUE.equals(audit.get("is_demo")))
+            admins.find(and(eq("active",true),ne("is_demo",true),ne("delegated",true)))
+                    .projection(new Document("id",1)).forEach(admin -> result.put(admin.getString("id"),"admin"));
+        result.remove(null);
+        result.remove(actor.id());
+        return result;
     }
 
 }

@@ -20,7 +20,7 @@ final class EnergyActivity {
     private final MongoDatabase db;
     private final MongoCollection<Document> inbox;
     private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
-            "energy_assets","energy_actions","energy_scenarios","energy_documents");
+            "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages");
 
     EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views) {
         this.db=db;
@@ -69,7 +69,7 @@ final class EnergyActivity {
         // Stable IDs allow replay even if the process stopped between either write and the acknowledgement.
         String id=event.getString("id");
         var options=new UpdateOptions().upsert(true);
-        db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
+        if (event.containsKey("record")) db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
         if (event.get("notice") instanceof Document notice)
             inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options);
         for (var alert : event.getList("alerts",Document.class,List.of()))

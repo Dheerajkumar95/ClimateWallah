@@ -335,4 +335,54 @@ class EnergyHttpTest {
         assertEquals(0,db.getCollection("energy_files.chunks").countDocuments());
     }
 
+
+    @Test void separateChannelsReceiptsAndMeetingLocks() throws Exception {
+        seedTeam();
+        String base="audits/a/room";
+        var sent=send("messages","enabled",new Document("text","Hello"));
+        assertEquals(200,sent.statusCode(),sent.body());
+        String mid=Document.parse(sent.body()).getString("id");
+        assertEquals(404,call("GET",base+"/feed","","other",false).statusCode());
+        var feed=call("GET",base+"/feed","","auditor",false);
+        assertEquals(200,feed.statusCode(),feed.body());
+        var result=Document.parse(feed.body());
+        assertEquals(List.of("Message"),result.get("unread"));
+        var receipt=new Document("ids",List.of(mid)).append("seen",true).toJson();
+        assertEquals(200,call("PUT",base+"/receipts",receipt,"auditor",true).statusCode());
+        assertEquals(List.of(),Document.parse(call("GET",base+"/feed","","auditor",false).body()).get("unread"));
+        assertEquals(200,access("enabled",0,"assign").statusCode());
+        assertEquals(200,access("other",1,"accept").statusCode());
+        assertTrue(call("GET",base,"","other",false).body().contains("\"locked\":true"));
+        assertEquals(403,send("messages","other",new Document("text","Read only")).statusCode());
+        for (String due : List.of("2099-01-01T09:00:00Z","2020-01-01T09:00:00Z")) {
+            var meeting=call("POST",base+"/messages?kind=Meeting&body=Planning&due="+due,"","enabled",true);
+            assertEquals(200,meeting.statusCode(),meeting.body());
+            String task=base+"/tasks/"+Document.parse(meeting.body()).getString("id");
+            boolean future=due.startsWith("2099");
+            assertEquals(future?409:200,call("PUT",task+"?done=true","","auditor",true).statusCode());
+            assertEquals(409,call("PUT",task+"?done=false","","auditor",true).statusCode());
+        }
+        var chat=Document.parse(call("GET",base+"/feed","","enabled",false).body());
+        assertEquals(1,chat.getList("rows",Document.class).size());
+        assertFalse(chat.toJson().contains("Planning"));
+        assertTrue(call("GET",base+"/feed?kind=Meeting","","enabled",false).body().contains("Planning"));
+        var history=Document.parse(call("GET",base+"/activity","","other",false).body());
+        assertEquals(3,history.getList("items",Document.class).size());
+        members().deleteMany(new Document());
+        assertEquals(404,call("GET",base,"","other",false).statusCode());
+    }
+
+    @Test void chatAttachmentIsScoped() throws Exception {
+        assigned();
+        String base="audits/a/room/messages";
+        var sent=multipart(base,"enabled","readings.csv","kwh,10");
+        assertEquals(200,sent.statusCode(),sent.body());
+        String path=base+"/"+Document.parse(sent.body()).getString("id");
+        assertEquals("kwh,10",call("GET",path+"/file","","auditor",false).body());
+        assertEquals(404,call("GET",path+"/file","","other",false).statusCode());
+        assertEquals(422,call("GET",path+"/preview","","enabled",false).statusCode());
+        assertEquals(422,multipart(base,"enabled","invalid.pdf","bad").statusCode());
+        assertFalse(call("GET","audits/a/room/feed","","enabled",false).body().contains("file_id"));
+    }
+
 }

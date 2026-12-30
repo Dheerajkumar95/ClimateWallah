@@ -19,4 +19,15 @@ class EnergyInputTest {
         assertThrows(ResponseStatusException.class,()->EnergyInput.building(Map.of("name","HQ","city","NY","area","NaN"),false));
         assertEquals("proposed",EnergyInput.action(Map.of("title","LED")).getString("status"));
     }
+
+    @Test void rendersOnlyRequestedPages() throws Exception {
+        var out=new java.io.ByteArrayOutputStream();
+        try (var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(out);
+        }
+        assertEquals(1,RoomFiles.render(out.toByteArray(),"file.pdf",1).get("pages"));
+        assertThrows(ResponseStatusException.class,()->RoomFiles.render(out.toByteArray(),"file.pdf",2));
+    }
+
 }
