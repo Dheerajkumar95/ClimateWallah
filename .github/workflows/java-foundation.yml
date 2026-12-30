@@ -10,6 +10,13 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+    env:
+      CW_TEST_MONGO: "true"
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

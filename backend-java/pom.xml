@@ -16,6 +16,7 @@
     <java.version>21</java.version>
   </properties>
   <modules>
+    <module>mongo-migration</module>
     <module>platform-web</module>
     <module>certification-service</module>
     <module>gateway</module>
