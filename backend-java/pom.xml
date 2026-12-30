@@ -18,6 +18,7 @@
   <modules>
     <module>mongo-migration</module>
     <module>platform-web</module>
+    <module>identity-service</module>
     <module>certification-service</module>
     <module>gateway</module>
   </modules>

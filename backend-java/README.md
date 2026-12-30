@@ -78,3 +78,30 @@ java -jar "$jar" VERIFY
 * Standard indexes are replayed without TTL expiration to keep the snapshot stable. No collection validators, special collection options, permissions or retention settings are promoted. Review those, exclusions and application-level reconciliation before any later release. Stage copies of sensitive data require the same protection and approved retention controls as the source.
 * ProjectDirectory is an internal client/reviewer lookup for trusted actors with homogeneous ObjectId keys and string project IDs. It projects summary fields and seeks by (id, _id) using staging indexes prefixed by client_id or reviewer_id. Do not expose this as an authorization decision. Existing portfolio APIs are unchanged.
 * For integration tests use a disposable local MongoDB on loopback and set CW_TEST_MONGO=true (CW_TEST_PORT defaults to 27017). Tests create and drop only randomized fixture databases. CI runs against MongoDB 8.0. Tests check raw type drift, index plans, visibility, duplicate IDs, pagination, staged reruns and GridFS data.
+
+## Section 09 · Isolated identity preview
+
+Only use synthetic accounts on a disposable local MongoDB. The service binds to 127.0.0.1:18081.
+Set CW_IDENTITY_URI, CW_IDENTITY_DATABASE (cw_identity_preview_ plus a short lowercase suffix),
+CW_IDENTITY_SECRET (independent high-entropy signing key of at least 32 bytes) and CW_IDENTITY_ROOT
+(explicit non-delegated super admin ID, unset grants no root access). Keep all values external.
+After verification run java -jar backend-java/identity-service/target/identity-service-0.1.0-SNAPSHOT.jar.
+Never use the live secret or proxy a production hostname to this preview. Browser testing requires
+an isolated HTTPS origin for Secure cookies. No production gateway or UI routing changes.
+
+* POST /api/auth/login checks bcrypt against admins and users. Five tries per direct peer and normalized
+  identifier per 15 minutes. Do not trust browser-supplied forwarding headers. GET /api/auth/me
+  verifies signed access, server session and current account. Responses exclude password and session fields.
+* GET /api/auth/csrf and /api/auth/refresh-csrf restore the session token. POST /api/auth/refresh
+  and /logout require matching session, cookie and X-CSRF-Token. Access lasts at most 15 minutes.
+  Only foreground refresh with active=true slides seven days. Rotation allows 30 seconds for
+  overlapping tabs without issuing another refresh cookie. Logout deletes the server session.
+* POST /api/auth/password/reset consumes an existing pending_password_resets challenge using user_id,
+  attempts, ISO UTC expires_at and bcrypt otp_hash. The fifth attempt is the last. Reset invalidates
+  sessions. Registration, issuing and emailing OTPs, subscriptions and production account splitting
+  remain with FastAPI. No automatic trust of existing live cookies.
+* Permissions is an internal policy for verified principals and authoritative resources. Domain services
+  must reload grants, assignments and edit rights before each decision. No client-provided permissions.
+  Before cutover integrate policy with domain handlers, validate full UI payload parity, configure the
+  trusted proxy and validate revocation across every instance. This preview is not a production switch.
+* With CW_TEST_MONGO=true the existing Java CI runs HTTP tests against a random preview database.

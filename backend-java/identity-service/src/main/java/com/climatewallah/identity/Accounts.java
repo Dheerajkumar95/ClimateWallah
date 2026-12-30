@@ -1,0 +1,93 @@
+package com.climatewallah.identity;
+
+import com.mongodb.client.*;
+import com.mongodb.client.model.*;
+import org.bson.Document;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.*;
+import java.util.*;
+import static com.mongodb.client.model.Filters.*;
+import static com.mongodb.client.model.Updates.*;
+import static org.springframework.http.HttpStatus.*;
+
+@Component
+final class Accounts {
+    private final MongoDatabase db;
+    private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder(12);
+    private final String dummy = passwords.encode(Tokens.random());
+    private final Clock clock;
+
+    Accounts(MongoDatabase db, Clock clock) {
+        this.db = db;
+        this.clock = clock;
+    }
+
+    private Document user(String id) {
+        return db.getCollection("users").find(or(eq("email", id), eq("public_id", id.toUpperCase(Locale.ROOT)))).first();
+    }
+
+    private static boolean valid(Document a, String role) {
+        return a != null && a.getBoolean("active", true) && a.getString("id") != null
+                && a.getString("password_hash") != null && ("admin".equals(role)
+                || (Set.of("client", "reviewer", "auditor").contains(role) && role.equals(a.getString("role"))));
+    }
+
+    Document login(String identifier, String password, String ip) {
+        String id = identifier.strip().toLowerCase(Locale.ROOT);
+        String key = Tokens.digest(ip + "|" + id);
+        var attempts = db.getCollection("login_attempts");
+        Date now = Date.from(clock.instant());
+        attempts.deleteOne(and(eq("_id", key), lte("expires", now)));
+        var attempt = attempts.findOneAndUpdate(eq("_id", key),
+                combine(inc("count", 1), setOnInsert("expires", Date.from(now.toInstant().plusSeconds(900)))),
+                new FindOneAndUpdateOptions().upsert(true).returnDocument(ReturnDocument.AFTER));
+        if (attempt.getInteger("count") > 5) throw new ResponseStatusException(TOO_MANY_REQUESTS);
+        var admin = db.getCollection("admins").find(or(eq("login_id", id), eq("email", id))).first();
+        var account = user(id);
+        boolean adminMatch = passwords.matches(password, admin == null ? dummy : admin.getString("password_hash"));
+        boolean userMatch = passwords.matches(password, account == null ? dummy : account.getString("password_hash"));
+        if (adminMatch && valid(admin, "admin")) {
+            account = admin.append("role", "admin");
+        } else if (!userMatch || account == null || "admin".equals(account.get("role"))
+                || !valid(account, account.getString("role"))) {
+            throw new ResponseStatusException(UNAUTHORIZED);
+        }
+        attempts.deleteOne(eq("_id", key));
+        return account;
+    }
+
+    Document current(Document session) {
+        String role = session.getString("role");
+        var account = db.getCollection("admin".equals(role) ? "admins" : "users")
+                .find(eq("id", session.getString("uid"))).first();
+        if (!valid(account, role) || !Tokens.digest(account.getString("password_hash")).equals(session.get("credential"))) {
+            db.getCollection("auth_sessions").deleteOne(eq("_id", session.get("_id")));
+            throw new ResponseStatusException(UNAUTHORIZED);
+        }
+        return account.append("role", role);
+    }
+
+    void reset(String identifier, String otp, String password) {
+        var account = user(identifier.strip().toLowerCase(Locale.ROOT));
+        if (account == null || !Set.of("client","reviewer","auditor").contains(account.getString("role"))) {
+            throw new ResponseStatusException(BAD_REQUEST);
+        }
+        var pending = db.getCollection("pending_password_resets");
+        String uid = account.getString("id");
+        var challenge = pending.findOneAndUpdate(and(eq("user_id", uid), lt("attempts", 5)), inc("attempts", 1));
+        if (challenge == null || !Instant.parse(challenge.getString("expires_at")).isAfter(clock.instant())
+                || !passwords.matches(otp, challenge.getString("otp_hash"))
+                || !Instant.parse(challenge.getString("expires_at")).isAfter(clock.instant())) {
+            throw new ResponseStatusException(BAD_REQUEST);
+        }
+        var consumed = pending.findOneAndDelete(and(eq("_id", challenge.get("_id")),
+                eq("otp_hash", challenge.getString("otp_hash")), eq("user_id", uid)));
+        if (consumed == null) throw new ResponseStatusException(BAD_REQUEST);
+        var result = db.getCollection("users").updateOne(and(eq("id", uid),
+                eq("password_hash", account.getString("password_hash"))), set("password_hash", passwords.encode(password)));
+        if (result.getModifiedCount() != 1) throw new ResponseStatusException(CONFLICT);
+        db.getCollection("auth_sessions").deleteMany(and(eq("uid", uid), eq("role", account.getString("role"))));
+    }
+}
