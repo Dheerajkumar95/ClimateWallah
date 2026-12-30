@@ -172,3 +172,43 @@ java -jar backend-java/job-worker/target/job-worker-0.1.0-SNAPSHOT.jar
 * No production routing or shared database is configured. In production the outbox belongs to each
   issuing domain and the inbox to each consumer. Separate credentials, retention policy, provider
   reconciliation, integration with real producers and operational monitoring remain rollout gates.
+
+## Section 12 · Python energy analysis bridge
+
+An opt-in loopback bridge consumes AI_REPORT jobs through the Section 11 inbox. RabbitMQ carries an
+opaque reference, event ID and input revision. Java reads the trusted snapshot from the preview database,
+calls the Python calculation process with a private bearer token and only attaches a result to the
+unchanged snapshot. Do not give browsers access to the process or the job database.
+
+To verify, use the disposable services from Section 11 and the Python dependencies pinned in the Java
+workflow. Run bash backend-java/ai-verify.sh from the repository root. It creates a temporary token,
+disables Gemini, starts and stops a loopback process and runs the Python and Maven suites. Set
+CW_TEST_JOBS=true and CW_TEST_MONGO=true for integration coverage, as in CI.
+
+For manual rehearsal on a single trusted host, pass the same independently generated 32-byte URL-safe
+secret as CW_AI_BRIDGE_TOKEN to both processes and set CW_AI_BRIDGE_PORT=18912. From the repository
+root run the following in separate terminals with the Section 11 worker settings:
+
+```sh
+PYTHONPATH=backend python3 -m uvicorn app.energy.ai_worker:app --host 127.0.0.1 --port 18912 --no-access-log
+java -jar backend-java/job-worker/target/job-worker-0.1.0-SNAPSHOT.jar
+```
+
+Use WorkerTest.insertAudit as the synthetic requests fixture. The document holds a UUID string _id,
+revision and input with audit, actor, bills, rules and explicit consent. The audit ID and input_revision
+must match. Only a trusted domain producer may build it from current authorization and approved rules.
+Increment revision on any change to inputs, grants, ownership or consent, invalidate earlier reports and
+never reuse an old revision. Submit a prepared snapshot with the same worker command followed by
+analysis UUID REVISION. Inspect analysisState, analysisEvent and report in requests. INPUT_REJECTED
+requires corrected data and a new revision. On transport failure inspect inbox and the failed queue
+by event ID. An obsolete event never publishes a current report. All consumers of this queue must have
+the bridge configured. With no bridge the older reference-only jobs still use the Section 11 preview sink.
+
+The Python worker reuses the legacy energy engine, tariff matching, recommendations and input fingerprint.
+The model can provide a narrative only. A consented, non-demo request may use the existing ai_config
+adapter only with CW_AI_ENABLE_GEMINI=true and the full Python backend dependencies and settings installed.
+Keep external calls disabled in tests. An unavailable model, invalid response or 20-second model timeout
+leaves verified calculations available. The Java HTTP timeout is 35 seconds, below the 60-second lease.
+Result writes are guarded, but a transport retry could repeat provider charges. Production needs provider
+reconciliation, service identity beyond a single host, live access revalidation and the real audit/report
+persistence and UI adapters. No live routes, AI settings, billing, PDF downloads or customer data are changed.

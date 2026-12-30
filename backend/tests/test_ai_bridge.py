@@ -1,0 +1,93 @@
+import asyncio
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+
+from app.energy.ai_worker import app, analyze_snapshot, InvalidSnapshot
+from app.energy.engine import months
+from app.energy.recommendations import input_fingerprint
+
+
+def sample():
+    uid = str(uuid4())
+    expected = months("2025-04")
+    bills = [{"audit_id": uid, "id": str(i), "confirmed": True, "month": m,
+              "data": {"month": m, "provider": "Example", "account": "private-id", "meter": "A",
+                       "kwh": 120, "payable": 800, "pf": 0.88}}
+             for i, m in enumerate(expected)]
+    return {"reference": uid, "eventId": str(uuid4()), "revision": 1, "consent": False,
+            "audit": {"id": uid, "client_id": "client", "input_revision": 1, "area": 240,
+                      "start": expected[0], "expected": expected, "address": "private-address"},
+            "actor": {"role": "client", "id": "client"}, "bills": bills, "rules": []}
+
+
+class BridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_no_consent_and_legacy_parity(self):
+        data = sample()
+        async def forbidden(_):
+            raise AssertionError("provider must not run")
+        report = await analyze_snapshot(data, forbidden)
+        self.assertEqual(report["ai"]["status"], "not_requested")
+        self.assertEqual(report["summary"]["total_kwh"], 1440)
+        self.assertEqual(report["summary"]["epi_screening"], 6)
+        self.assertEqual(report["input_fingerprint"], input_fingerprint(data["audit"], data["bills"], []))
+
+    async def test_numeric_authority_and_minimal_prompt(self):
+        data = sample()
+        data["consent"] = True
+        async def fake(prompt):
+            self.assertNotIn("private-id", prompt)
+            self.assertNotIn("private-address", prompt)
+            return {"summary": "Check demand.", "next_steps": ["Verify bills."], "total_kwh": 0}
+        result = await analyze_snapshot(data, fake)
+        self.assertEqual(result["method"], "gemini_assisted")
+        self.assertEqual(result["summary"]["total_kwh"], 1440)
+        self.assertNotIn("total_kwh", result["narrative"])
+
+    async def test_timeout_malformed_and_disabled_fallback(self):
+        data = sample()
+        data["consent"] = True
+        async def slow(_):
+            await asyncio.sleep(1)
+        async def invalid(_):
+            return {"summary": "x", "next_steps": ["y"] * 6}
+        async def disabled(_):
+            return None
+        for handler, expected in [(slow, "failed"), (invalid, "failed"), (disabled, "not_configured")]:
+            report = await analyze_snapshot(data, handler, timeout=.02)
+            self.assertEqual(report["ai"]["status"], expected)
+            self.assertIsNone(report["narrative"])
+            self.assertEqual(report["summary"]["total_payable"], 9600)
+
+    async def test_invalid_snapshots(self):
+        for change in [lambda d: d["actor"].update(id="other"),
+                       lambda d: d["actor"].update(role="admin"),
+                       lambda d: d["actor"].update(is_demo=True),
+                       lambda d: d["audit"].update(status="deleted"),
+                       lambda d: d["audit"].update(input_revision=2),
+                       lambda d: d["bills"].pop(),
+                       lambda d: d["bills"][0].update(confirmed=False),
+                       lambda d: d["bills"][0]["data"].update(kwh=None),
+                       lambda d: d["bills"][0]["data"].update(account="other"),
+                       lambda d: d["bills"][0]["data"].update(meter="other"),
+                       lambda d: d["rules"].append({"approved": False})]:
+            data = sample()
+            data["consent"] = True
+            change(data)
+            with self.assertRaises(InvalidSnapshot):
+                await analyze_snapshot(data)
+
+    async def test_service_auth_and_invalid_input(self):
+        key = uuid4().hex
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                path = "/internal/v1/analysis"
+                self.assertEqual((await client.post(path, json=sample())).status_code, 401)
+                client.headers["Authorization"] = "Bearer " + key
+                self.assertEqual((await client.post(path, json={})).status_code, 422)
+                response = await client.post(path, json=sample())
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "no-store")

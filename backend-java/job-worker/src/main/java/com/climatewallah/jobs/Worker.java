@@ -22,9 +22,19 @@ public final class Worker {
     }
 
     static boolean tick(MongoDatabase db, QueueBus bus, Inbox inbox) throws Exception {
+        return tick(db,bus,inbox,null);
+    }
+
+    static boolean tick(MongoDatabase db, QueueBus bus, Inbox inbox, AnalysisBridge bridge) throws Exception {
         boolean active=Outbox.relay(db.getCollection("requests"),bus)>0;
         for (Job.Kind kind: Job.Kind.values()) active |= bus.receive(kind,inbox);
-        active |= inbox.work(job -> preview(db,job));
+        active |= inbox.work(job -> {
+            if (bridge!=null && job.kind()==Job.Kind.AI_REPORT) bridge.run(job);
+            else if (job.kind()==Job.Kind.AI_REPORT && db.getCollection("requests")
+                    .countDocuments(eq("analysisEvent",job.eventId().toString()))>0) {
+                throw new IllegalStateException("AI bridge disabled");
+            } else preview(db,job);
+        });
         active |= inbox.quarantine(bus);
         return active;
     }
@@ -44,14 +54,22 @@ public final class Worker {
                     throw new IllegalStateException("Only unexpired dead jobs may be replayed");
                 return;
             }
-            if (args.length!=0) throw new IllegalArgumentException("Expected no arguments or replay KIND UUID");
+            String aiPort=System.getenv("CW_AI_BRIDGE_PORT");
+            var bridge=aiPort==null ? null : new AnalysisBridge(db.getCollection("requests"),
+                    Integer.parseInt(aiPort),System.getenv("CW_AI_BRIDGE_TOKEN"));
+            if (args.length==3 && "analysis".equals(args[0]) && bridge!=null) {
+                var job=bridge.submit(UUID.fromString(args[1]),Long.parseLong(args[2]));
+                System.out.println(job.eventId());
+                return;
+            }
+            if (args.length!=0) throw new IllegalArgumentException("Expected replay KIND UUID or analysis UUID REVISION with bridge enabled");
             String uri=Objects.requireNonNull(System.getenv("CW_JOB_AMQP_URI"));
             var requests=db.getCollection("requests");
             requests.createIndex(new Document("pendingJobs.0",1),new com.mongodb.client.model.IndexOptions().sparse(true));
             while (!Thread.currentThread().isInterrupted()) {
                 try (var bus=new QueueBus(uri,name)) {
                     while (!Thread.currentThread().isInterrupted()) {
-                        if (!tick(db,bus,inbox)) Thread.sleep(500);
+                        if (!tick(db,bus,inbox,bridge)) Thread.sleep(500);
                     }
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();
