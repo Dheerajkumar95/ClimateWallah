@@ -4,7 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { roleHome } from "@/lib/sessionPolicy.mjs";
 import { Loader } from "./ui";
 
-export function ProtectedRoute({ children }) {
+export function ProtectedRoute({ children }:React.PropsWithChildren) {
   const { user } = useAuth();
   const location = useLocation();
   if (user === null) return <div className="min-h-screen bg-off-white"><Loader /></div>;

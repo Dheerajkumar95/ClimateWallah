@@ -16,7 +16,9 @@ const queryClient = new QueryClient({
   },
 });
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
+const container = document.getElementById("root");
+if (!container) throw new Error("Missing application root");
+const root = ReactDOM.createRoot(container);
 root.render(
   <QueryClientProvider client={queryClient}>
     <App />

@@ -1,3 +1,4 @@
+import axios from "axios";
 import React, { useState } from "react";
 import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { Leaf, Loader2 } from "lucide-react";
@@ -15,9 +16,9 @@ export default function PortalLogin() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
-  if (user && user !== false) return <Navigate to={loginDestination(user.role, location.state?.from?.pathname)} replace />;
+  if (user) return <Navigate to={loginDestination(user.role, location.state?.from?.pathname)} replace />;
 
-  const submit = async (e) => {
+  const submit = async (e:React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
     try {
@@ -25,7 +26,7 @@ export default function PortalLogin() {
       toast.success(`Welcome back, ${user.name || "there"}`);
       navigate(loginDestination(user.role, location.state?.from?.pathname), {replace:true});
     } catch (err) {
-      toast.error(apiError(err.response?.data?.detail) || "Login failed");
+      toast.error(apiError(axios.isAxiosError(err) ? err.response?.data?.detail : err) || "Login failed");
     } finally {
       setLoading(false);
     }

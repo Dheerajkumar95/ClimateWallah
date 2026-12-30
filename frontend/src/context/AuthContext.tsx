@@ -1,20 +1,22 @@
+import axios from "axios";
+import {principalSchema, type SessionUser, type Principal, type Session} from "@/lib/principal";
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { api, apiError } from '@/lib/api';
 import { onSessionEvent, resetSession, lockSession } from '@/lib/session';
 import SessionGuard from './SessionGuard';
 
-const AuthContext = createContext(null);
-const same = (a,b) => a?.id === b?.id && a?.role === b?.role;
+const AuthContext = createContext<Session | null>(null);
+const same = (a:SessionUser,b:Principal) => !!a && a.id === b.id && a.role === b.role;
 
-export function AuthProvider({ children }) {
-  const [user, updateUser] = useState(null);
+export function AuthProvider({ children }:React.PropsWithChildren) {
+  const [user, updateUser] = useState<SessionUser>(null);
   const [expired, lock] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const revision = useRef(0);
-  const current = useRef(null);
+  const current = useRef<SessionUser>(null);
   const invalidate = useCallback(() => { revision.current += 1; },[]);
   const expire = useCallback(()=>{lockSession(); lock(true);},[]);
-  const apply = useCallback(value => {
+  const apply = useCallback((value:SessionUser) => {
     current.current = value;
     updateUser(value);
     setUnavailable(false);
@@ -23,18 +25,19 @@ export function AuthProvider({ children }) {
   const check = useCallback(async () => {
     const ticket = ++revision.current;
     try {
-      const {data} = await api.get('/auth/me',{timeout:12000});
+      const response = await api.get<unknown>('/auth/me',{timeout:12000});
+      const data = principalSchema.parse(response.data);
       if (ticket !== revision.current) return;
       if (current.current && !same(current.current,data)) { window.location.reload(); return; }
       apply(data);
     } catch (e) {
       if (ticket !== revision.current) return;
-      if (e.response?.status !== 401) { setUnavailable(true); return; }
+      if (!axios.isAxiosError(e) || e.response?.status !== 401) { setUnavailable(true); return; }
       if (current.current) expire();
       else apply(false);
     }
   },[apply,expire]);
-  const clear = useCallback(type => {
+  const clear = useCallback((type?:"logout") => {
     revision.current++;
     resetSession(type);
     apply(false);
@@ -57,36 +60,39 @@ export function AuthProvider({ children }) {
     window.addEventListener('online',check);
     return () => {clearInterval(timer); window.removeEventListener('online',check);};
   }, [unavailable,check]);
-  const setUser = useCallback(value => {
+  const setUser = useCallback((value:SessionUser) => {
     if (!value) { clear('logout'); return; }
     const signedIn = !same(current.current,value);
     revision.current++;
     apply(value);
     if (signedIn) { resetSession('login'); check(); }
   },[apply,check,clear]);
-  const login = async (identifier,password,adminOnly=false) => {
+  const login = async (identifier:string,password:string,adminOnly=false) => {
     const ticket = ++revision.current;
     const {data} = await api.post(adminOnly ? '/admin/auth/login' : '/auth/login',{identifier,password});
-    const principal = adminOnly ? {...data,role:'admin'} : data;
+    const principal = principalSchema.parse(adminOnly ? {...data,role:'admin'} : data);
     if (ticket === revision.current) setUser(principal);
     return principal;
   };
-  const verifyOtp = async (email,otp) => {
-    const {data} = await api.post('/auth/client/verify-otp',{email,otp});
+  const verifyOtp = async (email:string,otp:string) => {
+    const response = await api.post<unknown>('/auth/client/verify-otp',{email,otp});
+    const data = principalSchema.parse(response.data);
     setUser(data);
     return data;
   };
   const logout = async () => {
     try { await api.post('/auth/logout'); }
-    catch(e) { if (e.response?.status !== 401) throw e; }
+    catch(e) { if (!axios.isAxiosError(e) || e.response?.status !== 401) throw e; }
     clear('logout');
   };
-  const resume = async password => {
+  const resume = async (password:string) => {
+    if (!user) return;
     const {data} = await api.post(user.role==='admin'?'/admin/auth/login':'/auth/login',
       {identifier:user.email || user.login_id || user.public_id,password});
-    if (!same(user,data)) { await logout(); return; }
+    const resumed = principalSchema.parse(user.role==="admin" ? {...data,role:"admin"} : data);
+    if (!same(user,resumed)) { await logout(); return; }
     resetSession('login');
-    apply(data);
+    apply(resumed);
     await check();
   };
   return <AuthContext.Provider value={{user,setUser,login,logout,check,verifyOtp}}>
@@ -97,9 +103,9 @@ export function AuthProvider({ children }) {
     <SessionGuard {...{user,expired,expire,resume,check}} leave={logout}/>
   </AuthContext.Provider>;
 }
-export function useSession() { return useContext(AuthContext); }
+export function useSession() { const session = useContext(AuthContext); if (!session) throw new Error("Missing AuthProvider"); return session; }
 export function useAuth() {
   const session = useSession();
-  return {...session,login:(identifier,password)=>session.login(identifier,password,true)};
+  return {...session,login:(identifier:string,password:string)=>session.login(identifier,password,true)};
 }
 export {apiError};

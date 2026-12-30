@@ -6,20 +6,27 @@ const measures = [
   {id:"kwh", label:"kWh", title:"Electricity consumption"},
   {id:"payable", label:"₹ INR", title:"Electricity bill value"},
   {id:"voltage", label:"V", title:"Supply voltage"},
-];
+ ] as const;
+type Measure = typeof measures[number]["id"];
+export type Month = {
+  month:string; label?:string; expected:number; confirmed:number;
+  kwh?:number|null; payable?:number|null; voltage_min?:number|null; voltage_max?:number|null;
+} & Partial<Record<`${Measure}_records`,number>>;
+type Reading = {low:number;high:number};
+type Point = Reading & {x:number;y:number;top:number};
 const format = new Intl.NumberFormat("en-IN", {maximumFractionDigits:2});
 const axis = new Intl.NumberFormat("en-IN", {notation:"compact", maximumSignificantDigits:3});
-const pct = n => n + "%";
+const pct = (n:number) => n + "%";
 const monthFormat = new Intl.DateTimeFormat("en-IN", {month:"short", year:"numeric", timeZone:"UTC"});
-const monthName = m => monthFormat.format(new Date(m.month + "-01T00:00:00Z"));
+const monthName = (m:Month) => monthFormat.format(new Date(m.month + "-01T00:00:00Z"));
 
-function reading(row, id) {
+function reading(row:Month, id:Measure) {
   const low = id === "voltage" ? row.voltage_min : row[id];
   const high = id === "voltage" ? row.voltage_max : low;
-  return Number.isFinite(low) && Number.isFinite(high) ? {low, high} : null;
+  return typeof low==="number" && typeof high==="number" && Number.isFinite(low) && Number.isFinite(high) ? {low, high} : null;
 }
 
-function display(point, id) {
+function display(point:Reading|null, id:Measure) {
   if (!point) return "No verified value";
   const value = format.format(point.low);
   if (id === "payable") return "₹" + value;
@@ -29,9 +36,9 @@ function display(point, id) {
 
 // Horizontal tangents keep each segment inside the two readings. A missing
 // month or a range breaks the curve instead of inventing a single reading.
-function wave(points) {
-  const paths = [];
-  let prev;
+function wave(points:(Point|null)[]) {
+  const paths:{start:number;end?:number;d:string}[] = [];
+  let prev:Point|null = null;
   for (const p of points) {
     if (!p || p.high !== p.low) {prev = null; continue;}
     if (!prev) paths.push({start:p.x, d:"M" + p.x + " " + p.y});
@@ -45,11 +52,11 @@ function wave(points) {
   return paths.filter(path => path.start !== path.end);
 }
 
-export default function ConsumptionChart({monthly = [], periodLabel}) {
+export default function ConsumptionChart({monthly = [], periodLabel}:{monthly?:Month[];periodLabel:string}) {
   const gradient = "energy" + useId().replace(/:/g,"");
-  const [selected, select] = useState("kwh");
+  const [selected, select] = useState<Measure>("kwh");
   const [bars, setBars] = useState(false);
-  const [index, inspect] = useState(null);
+  const [index, inspect] = useState<number|null>(null);
   const options = measures.filter(m => monthly.some(row => reading(row,m.id)));
   const metric = options.find(m => m.id === selected) || options[0];
   if (!metric) return <section className="cw-surface cw-energy-empty">
@@ -57,18 +64,18 @@ export default function ConsumptionChart({monthly = [], periodLabel}) {
   </section>;
   const {id} = metric;
   const raw = monthly.map(row => reading(row,id));
-  const valid = raw.filter(Boolean);
+  const valid = raw.filter(p=>p!==null);
   const max = Math.max(...valid.map(p => p.high));
   const magnitude = 10 ** Math.floor(Math.log10(max || 1));
   const ceiling = Math.ceil((max || 1) / magnitude * 2) * magnitude / 2;
   const total = valid.reduce((sum,p) => sum + p.low,0);
   const summary = id === "voltage" ? {low:Math.min(...valid.map(p => p.low)),high:max} : {low:total,high:total};
-  const x = i => (i + .5) * 100 / monthly.length;
+  const x = (i:number) => (i + .5) * 100 / monthly.length;
   const points = raw.map((p,i) => p && ({...p,x:x(i),y:100 - 100*p.low/ceiling,top:100 - 100*p.high/ceiling}));
-  const active = monthly[index];
-  const measureCount = row => row[id + "_records"] ?? (reading(row,id) ? row.confirmed : 0);
-  const caption = (row,i) => monthName(row) + " · " + display(points[i],id);
-  const coverage = row => measureCount(row) + " readings · " + row.confirmed + "/" + row.expected + " bills confirmed";
+  const active = index===null ? undefined : monthly[index];
+  const measureCount = (row:Month) => row[`${id}_records`] ?? (reading(row,id) ? row.confirmed : 0);
+  const caption = (row:Month,i:number) => monthName(row) + " · " + display(points[i],id);
+  const coverage = (row:Month) => measureCount(row) + " readings · " + row.confirmed + "/" + row.expected + " bills confirmed";
   return <section className="cw-surface cw-energy-chart" aria-label="Energy analytics">
     <div className="cw-surface-head">
       <div><h2>{metric.title}</h2><p className="cw-surface-subtitle">{periodLabel} · {valid.length} of {monthly.length} months with readings</p></div>
@@ -80,7 +87,7 @@ export default function ConsumptionChart({monthly = [], periodLabel}) {
     <div className="cw-energy-total">
       <strong>{display(summary,id)}</strong>
       <div className="cw-chart-tabs" role="group" aria-label="Chart style">
-        {[[false,"Wave",ChartSpline],[true,"Bars",ChartNoAxesColumn]].map(([value,name,Icon]) =>
+        {([[false,"Wave",ChartSpline],[true,"Bars",ChartNoAxesColumn]] as const).map(([value,name,Icon]) =>
           <button type="button" key={name} title={name} aria-label={name} aria-pressed={bars===value}
             onClick={() => {setBars(value); inspect(null);}}><Icon size={17}/></button>)}
       </div>
@@ -115,12 +122,12 @@ export default function ConsumptionChart({monthly = [], periodLabel}) {
           if(e.key==="ArrowLeft" || e.key==="ArrowRight") {
             e.preventDefault();
             const other = e.key==="ArrowLeft" ? e.currentTarget.previousElementSibling : e.currentTarget.nextElementSibling;
-            if(other?.matches(".cw-month-target")) other.focus();
+            if(other instanceof HTMLElement && other.matches(".cw-month-target")) other.focus();
           }
         }}>
         <span>{(row.label || monthName(row)).slice(0,3)}</span>
       </button>)}
-      {active && <div role="status" className="cw-energy-pop" style={{"--position":pct(x(index)),top:points[index]?.top<48?"62%":"5%"}}>
+      {active && index!==null && <div role="status" className="cw-energy-pop" style={{"--position":pct(x(index)),top:(points[index]?.top ?? 100)<48?"62%":"5%"} as React.CSSProperties}>
         <strong>{caption(active,index)}</strong><span>{coverage(active)}</span>
       </div>}
     </div>

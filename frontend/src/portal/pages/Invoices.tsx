@@ -1,3 +1,4 @@
+import {read, type Invoice, type Payment} from "@/lib/workspace";
 import React, { useEffect, useState } from "react";
 import { Download, FileText, Loader2, ReceiptIndianRupee } from "lucide-react";
 import { api, apiError } from "@/lib/api";
@@ -9,27 +10,27 @@ const money = (paise = 0) => new Intl.NumberFormat("en-IN", { style: "currency",
 
 export default function Invoices() {
   const { user } = usePortalAuth();
-  const role = ["reviewer","auditor"].includes(user?.role) ? "reviewer" : "client";
-  const [rows, setRows] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [busy, setBusy] = useState(null);
+  const role = ["reviewer","auditor"].includes(user ? user.role : "") ? "reviewer" : "client";
+  const [rows, setRows] = useState<Invoice[]|null>(null);
+  const [history, setHistory] = useState<Payment[]>([]);
+  const [busy, setBusy] = useState<string|null>(null);
 
   useEffect(() => {
-    if (role === "client") api.get("/client/payment-history")
+    if (role === "client") read("/client/payment-history")
       .then(({data}) => setHistory(Array.isArray(data) ? data : []))
       .catch(() => toast.error("Unable to load pending payments."));
-    api.get(`/${role}/invoices`).then(({ data }) => setRows(data || [])).catch(() => setRows([]));
+    read(`/${role}/invoices`).then(({ data }) => setRows(data || [])).catch(() => setRows([]));
   }, [role]);
 
-  const download = async (row) => {
+  const download = async (row:Invoice) => {
     setBusy(row.id);
     try {
-      const response = await api.get(`/${role}/invoices/${row.id}/pdf`, { responseType: "blob" });
+      const response = await api.get<Blob>(`/${role}/invoices/${row.id}/pdf`, { responseType: "blob" });
       const url = URL.createObjectURL(response.data);
       const a = document.createElement("a");
       a.href = url; a.download = `${row.invoice_number || "ClimateWallah-Receipt"}.pdf`; document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-    } catch (error) { toast.error(apiError(error.response?.data?.detail) || "Unable to download receipt"); }
+    } catch (error) { toast.error(apiError(error) || "Unable to download receipt"); }
     finally { setBusy(null); }
   };
 

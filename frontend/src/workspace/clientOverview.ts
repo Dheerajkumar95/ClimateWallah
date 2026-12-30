@@ -1,5 +1,6 @@
+import type {Dashboard,Visit} from "./dashboard";
 // The workspace endpoint has already applied account, year and building scope.
-export function clientOverview({audits, projects, stats, actions = [], visits = []}) {
+export function clientOverview({audits, projects, stats, actions = [], visits = []}:Pick<Dashboard,"audits"|"projects"|"stats"|"actions"|"visits">) {
   const energy = audits.length > 0;
   const certification = projects.length > 0;
   const bills = energy && stats.expected_bills > 0;
@@ -16,7 +17,7 @@ export function clientOverview({audits, projects, stats, actions = [], visits = 
     single: energy && certification ? null : energy ? "audits" : "projects"};
 }
 
-export function isUpcoming(visit) {
+export function isUpcoming(visit:Visit) {
   return ["proposed","confirmed"].includes(visit.status) &&
     (visit.selected ? [visit.selected] : visit.slots || []).some(slot => Date.parse(slot) > Date.now());
 }

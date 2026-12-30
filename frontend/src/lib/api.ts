@@ -16,7 +16,7 @@ export const BACKEND = (
 
 export const API = `${BACKEND}/api`;
 
-export function getCookie(name) {
+export function getCookie(name: string) {
   const match = document.cookie.match(new RegExp(`(^| )${name}=([^;]+)`));
 
   return match ? decodeURIComponent(match[2]) : null;
@@ -59,10 +59,10 @@ export const api = axios.create({
 });
 
 // Share only concurrent lookups. Never replay a write or cache a token across sessions.
-let sessionRequest;
+let sessionRequest: Promise<string> | undefined;
 function csrfForSession() {
   if (!sessionRequest) {
-    sessionRequest = api.get("/auth/csrf")
+    sessionRequest = api.get<{csrf_token:string}>("/auth/csrf")
       .then(({data}) => data.csrf_token)
       .finally(() => { sessionRequest = undefined; });
   }
@@ -72,7 +72,7 @@ function csrfForSession() {
 api.interceptors.request.use(async (config) => {
   const method = (config.method || "get").toLowerCase();
 
-  if (["post", "put", "patch", "delete"].includes(method)) {
+  if (config.url && ["post", "put", "patch", "delete"].includes(method)) {
     const url = new URL(config.url, API + "/");
     if (url.origin !== new URL(API).origin) return config;
     let token = getCookie("csrf_token");

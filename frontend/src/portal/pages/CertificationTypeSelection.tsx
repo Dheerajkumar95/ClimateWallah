@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { ArrowRight, Award, Building2, Loader2, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api } from "@/lib/api";
+import {read, type Certification} from "@/lib/workspace";
 import { Card, PageHeader } from "./ui";
 
-const ICONS = { IGBC: Building2, WELL: ShieldCheck, LEED: Award };
+const ICONS:Record<string,typeof Award> = { IGBC: Building2, WELL: ShieldCheck, LEED: Award };
 
 export default function CertificationTypeSelection() {
-  const [items, setItems] = useState(null);
+  const [items, setItems] = useState<Certification[]|null>(null);
 
   useEffect(() => {
-    api.get("/public/certification-types")
+    read("/public/certification-types")
       .then(({ data }) => setItems(data))
       .catch(() => setItems([]));
   }, []);

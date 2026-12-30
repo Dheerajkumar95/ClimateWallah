@@ -1,22 +1,27 @@
+import type {Principal,SessionUser} from "@/lib/principal";
+type ResumeProps = {user:Principal; resume(password:string):Promise<void>; leave():Promise<void>};
+type GuardProps = Omit<ResumeProps,"user"> & {user:SessionUser; expired:boolean; expire():void; check():Promise<void>};
 import React, {useEffect, useRef, useState} from 'react';
 import {refreshSession, sessionDeadline} from '@/lib/session';
 import {apiError} from '@/lib/api';
 
-function Resume({user, resume, leave}) {
-  const dialog = useRef(null);
+function Resume({user, resume, leave}:ResumeProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const el = dialog.current;
+    if (!el) return;
     el.showModal();
-    const warn = event => { event.preventDefault(); event.returnValue = ''; };
+    const warn = (event:BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload',warn);
     return () => { window.removeEventListener('beforeunload',warn); el.close(); };
   }, []);
-  async function submit(event) {
+  async function submit(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const field = event.currentTarget.elements.password;
+    const field = event.currentTarget.elements.namedItem("password");
+    if (!(field instanceof HTMLInputElement)) return;
     const password = field.value;
     field.value = '';
     setBusy(true);
@@ -39,12 +44,12 @@ function Resume({user, resume, leave}) {
   </dialog>;
 }
 
-export default function SessionGuard({user, expired, expire, resume, leave, check}) {
+export default function SessionGuard({user, expired, expire, resume, leave, check}:GuardProps) {
   const [warning, warn] = useState(false);
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     if (!user || expired) return;
-    let timer, trailing, next = 0;
+    let timer:ReturnType<typeof setTimeout>, trailing:ReturnType<typeof setTimeout>, next = 0;
     function schedule() {
       clearTimeout(timer);
       const remaining = sessionDeadline()-Date.now();

@@ -4,11 +4,11 @@ import {Invitations} from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PlusCircle, Loader2, ArrowRight } from "lucide-react";
-import { api } from "@/lib/api";
+import {read, type Project} from "@/lib/workspace";
 import { PageHeader, Card, StatusBadge, BandBadge, ProgressBar } from "./ui";
 
 export default function MyProjects() {
-  const [projects, setProjects] = useState(null);
+  const [projects, setProjects] = useState<Project[]|null>(null);
 
   const [year, setYear] = useState("");
   const [query, setQuery] = useState("");
@@ -16,13 +16,13 @@ export default function MyProjects() {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     setFailed(false);
-    api.get("/client/projects").then(({ data }) => setProjects(data)).catch(() => setFailed(true));
+    read("/client/projects").then(({ data }) => setProjects(data)).catch(() => setFailed(true));
   }, [attempt]);
   if (failed) return <Card><p role="alert">Could not load your projects.</p><button onClick={() => retry(a => a + 1)}>Try again</button></Card>;
 
   if (projects === null) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-natural-green" /></div>;
 
-  const period = p => String(p.reporting_year || p.created_at || "").slice(0, 4);
+  const period = (p:Project) => String(p.reporting_year || p.created_at || "").slice(0, 4);
   const years = [...new Set(projects.map(period).filter(Boolean))].sort().reverse();
   const visible = projects.filter(p => (!year || period(p) === year) &&
     [p.name, p.city, p.certification_type].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
@@ -39,7 +39,7 @@ export default function MyProjects() {
         <select className="rounded-lg border p-3" aria-label="Project year" value={year} onChange={e => setYear(e.target.value)}>
           <option value="">All years</option>{years.map(y => <option key={y}>{y}</option>)}
         </select>
-        <SearchField aria-label="Find project" placeholder="Building, city or certification" value={query} onChange={e => setQuery(e.target.value)} />
+        <SearchField aria-label="Find project" placeholder="Building, city or certification" value={query} onChange={(e:React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)} />
         <span role="status" className="text-sm">{visible.length} projects</span>
       </div>}
       {projects.length && !visible.length ? <Card>No matching projects. <button onClick={() => {setYear("");setQuery("");}}>Clear filters</button></Card> : projects.length === 0 ? (

@@ -1,3 +1,4 @@
+import axios from "axios";
 import React, { useState } from "react";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
 import { roleHome, loginDestination } from "@/lib/sessionPolicy.mjs";
@@ -14,9 +15,9 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  if (user && user !== false) return <Navigate to={user.role === "admin" ? loginDestination("admin", location.state?.from?.pathname) : roleHome(user.role)} replace />;
+  if (user) return <Navigate to={user.role === "admin" ? loginDestination("admin", location.state?.from?.pathname) : roleHome(user.role)} replace />;
 
-  const submit = async (e) => {
+  const submit = async (e:React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
     setLoading(true);
@@ -24,7 +25,7 @@ export default function Login() {
       await login(identifier, password);
       navigate(loginDestination("admin", location.state?.from?.pathname), { replace: true });
     } catch (err) {
-      setError(apiError(err.response?.data?.detail) || "Invalid credentials");
+      setError(apiError(axios.isAxiosError(err) ? err.response?.data?.detail : err) || "Invalid credentials");
     } finally {
       setLoading(false);
     }

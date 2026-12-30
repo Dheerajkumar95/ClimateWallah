@@ -11,10 +11,10 @@ export function useNavigationPreference() {
     try { localStorage.setItem(key, collapsed ? "yes" : "no"); }
     catch { /* Keep the in-memory preference in private browsing. */ }
   }, [collapsed]);
-  return [collapsed, () => setCollapsed(value => !value)];
+  return [collapsed, () => setCollapsed(value => !value)] as const;
 }
 
-export function NavigationToggle({ collapsed, toggle, open, onOpen }) {
+export function NavigationToggle({ collapsed, toggle, open, onOpen }:{collapsed:boolean;toggle():void;open:boolean;onOpen():void}) {
   const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
   return <>
     <button type="button" className="cw-desktop-menu" aria-controls="workspace-navigation"
