@@ -78,6 +78,20 @@ class Parity(unittest.TestCase):
                             dict(id='m', code='MR1', mandatory=True, max_points=0),
                             dict(id='c', code='C1', mandatory=False, max_points=4)])])
         with service('certification') as base:
+            import runpy
+            from legacy_templates import RESOURCE, templates
+            frozen = json.loads(RESOURCE.read_text())
+            self.assertEqual(frozen, templates())
+            original = runpy.run_path(str(ROOT.parent / 'backend/rating_template.py'))
+            for key, snapshot in frozen.items():
+                kind, occupancy = key.split('/')
+                for claim in (0, 1, 100):
+                    answers = {item['id']: {'met': True, 'claimed_points': claim}
+                               for group in snapshot['categories'] for item in group['criteria']}
+                    actual = call(base, 'assessment/score', dict(template=snapshot, responses=answers, points_key='claimed_points'))
+                    expected = original['score_project'](dict(project_type=kind, occupancy_type=occupancy, responses=answers))
+                    for field in ('band', 'claimed_total', 'total_max', 'mandatory_ok', 'categories'):
+                        self.assertEqual(actual[field], expected[field], (key, field, claim))
             for points in [-1, 0, 2.25, 3, 9, 'invalid']:
                 answers = {'m': {'met': points == 3}, 'c': {'claimed_points': points}}
                 actual = call(base, 'assessment/score', dict(template=template, responses=answers, points_key='claimed_points'))

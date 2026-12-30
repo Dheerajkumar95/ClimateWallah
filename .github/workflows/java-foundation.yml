@@ -5,6 +5,7 @@ on:
       - "backend-java/**"
       - "backend/app/energy/**"
       - "backend/demo_guard.py"
+      - "backend/rating_template.py"
       - "backend/tests/test_ai_bridge.py"
       - ".github/workflows/java-foundation.yml"
   workflow_dispatch:

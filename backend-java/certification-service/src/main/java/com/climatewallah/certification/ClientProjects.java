@@ -89,16 +89,32 @@ final class ClientProjects {
                 .limit(500).maxTime(3,TimeUnit.SECONDS).map(ClientProjects::summary).into(new ArrayList<>());
     }
 
+    private static final Map<String,AssessmentRules.Template> LEGACY = legacyTemplates();
+
+    private static Map<String,AssessmentRules.Template> legacyTemplates() {
+        try (var input = ClientProjects.class.getResourceAsStream("/legacy-scores.json")) {
+            var data = Document.parse(new String(Objects.requireNonNull(input).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            var templates = new HashMap<String,AssessmentRules.Template>();
+            data.forEach((key,value) -> templates.put(key, JSON.convertValue(value, AssessmentRules.Template.class)));
+            return Map.copyOf(templates);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Missing legacy scoring data", failure);
+        }
+    }
+
     static Document summary(Document project) {
         var template = project.get("template_snapshot",Document.class);
-        // Legacy projects require the historical core scorer. Never invent an empty score.
-        if (template == null || template.isEmpty()) throw new ResponseStatusException(CONFLICT);
+        String occupancy = "tenant".equals(project.get("occupancy_type")) ? "tenant" : "owner";
+        var selected = template == null || template.isEmpty()
+                ? LEGACY.get(project.getString("project_type") + "/" + occupancy)
+                : JSON.convertValue(template, AssessmentRules.Template.class);
         var answers = new HashMap<String,Map<String,Object>>();
         project.get("responses",new Document()).forEach((key,value) -> {
             if (value instanceof Document answer) answers.put(key,answer);
         });
         var score = AssessmentRules.calculate(new AssessmentRules.Request(
-                JSON.convertValue(template,AssessmentRules.Template.class),answers,"claimed_points",Map.of()));
+                selected,answers,"claimed_points",Map.of()));
         var row = new Document();
         for (var field : SUMMARY) row.put(field, project.get(field));
         var building = project.get("building_info",new Document());
@@ -109,7 +125,7 @@ final class ClientProjects {
                 .append("built_up_area",building.get("built_up_area"))
                 .append("built_up_unit",building.getOrDefault("built_up_unit","sq.m"))
                 .append("site_area",building.get("site_area"))
-                .append("claimed_total",score.claimed_total()).append("total_max",score.total_max())
+                .append("claimed_total",score.claimed_total()).append("total_max",selected == null ? null : score.total_max())
                 .append("band",score.band()).append("under_configuration",score.under_configuration());
     }
 }

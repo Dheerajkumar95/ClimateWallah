@@ -26,7 +26,14 @@ class ClientProjectsTest {
         assertEquals(3.0, row.getDouble("claimed_total"));
         assertEquals("draft",row.getString("status"));
         assertFalse(row.containsKey("private") || row.containsKey("responses") || row.containsKey("client_id"));
-        assertThrows(ResponseStatusException.class, () -> ClientProjects.summary(new Document()));
+        assertEquals("Pending", ClientProjects.summary(new Document()).get("band"));
+        for (String type : List.of("Commercial","Residential")) {
+            for (String occupancy : List.of("tenant","owner")) {
+                var legacy = ClientProjects.summary(new Document("project_type",type).append("occupancy_type",occupancy));
+                assertEquals(100.0, legacy.getDouble("total_max"));
+                assertEquals("Uncertified", legacy.getString("band"));
+            }
+        }
     }
 
     @Test @EnabledIfEnvironmentVariable(named="CW_TEST_MONGO",matches="true")
