@@ -1,0 +1,86 @@
+package com.climatewallah.energy;
+
+import com.mongodb.client.*;
+import com.mongodb.client.model.*;
+import java.time.Instant;
+import java.util.*;
+import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+import static com.mongodb.client.model.Filters.*;
+import static com.mongodb.client.model.Updates.*;
+import static org.springframework.http.HttpStatus.CONFLICT;
+
+@Component
+@Profile("energy-preview")
+final class EnergyActivity {
+    private final MongoDatabase db;
+    private final MongoCollection<Document> inbox;
+    private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
+            "energy_assets","energy_actions","energy_scenarios");
+
+    EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views) {
+        this.db=db;
+        if (views.isBlank()) views=db.getName().replaceFirst("^cw_energy_preview_","cw_views_preview_");
+        if (!views.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable inbox required");
+        inbox=client.getDatabase(views).getCollection("notifications");
+        for (var name : SOURCES)
+            db.getCollection(name).createIndex(new Document("pendingActivity.id",1),new IndexOptions().sparse(true));
+        replay();
+    }
+
+    static Document event(Document audit,EnergyWorkspace.Actor actor,String event,Document details,String title) {
+        String id=UUID.randomUUID().toString();
+        String at=Instant.now().toString();
+        var record=new Document("id",id).append("audit_id",audit.get("id")).append("actor_id",actor.id())
+                .append("actor_role",actor.role()).append("actor_name",actor.name()).append("event",event)
+                .append("details",details).append("created_at",at);
+        var pending=new Document("id",id).append("record",record);
+        String target=audit.getString("client".equals(actor.role()) ? "auditor_id" : "client_id");
+        if (title!=null && target!=null && !target.isBlank()) {
+            pending.append("notice",new Document("id",id).append("key",id).append("title",title)
+                    .append("message",title).append("user_id",target).append("created_at",at).append("read",false));
+        }
+        if (Boolean.TRUE.equals(audit.get("is_demo"))) {
+            for (String key : List.of("record","notice")) if (pending.get(key) instanceof Document item)
+                item.append("is_demo",true).append("demo_batch_id",audit.get("demo_batch_id"));
+        }
+        return pending;
+    }
+
+    void insert(String source,Document item,Document event) {
+        var rows=db.getCollection(source);
+        rows.insertOne(new Document(item).append("pendingActivity",List.of(event)));
+        flush(rows,event);
+    }
+
+    void change(String source,Bson filter,Bson mutation,Document event) {
+        var rows=db.getCollection(source);
+        var result=rows.updateOne(and(filter,exists("pendingActivity.99",false)),
+                combine(mutation,push("pendingActivity",event)));
+        if (result.getMatchedCount()==0) throw new ResponseStatusException(CONFLICT);
+        flush(rows,event);
+    }
+
+    private void flush(MongoCollection<Document> rows,Document event) {
+        // Stable IDs allow replay even if the process stopped between either write and the acknowledgement.
+        String id=event.getString("id");
+        var options=new UpdateOptions().upsert(true);
+        db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
+        if (event.get("notice") instanceof Document notice)
+            inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options);
+        rows.updateOne(eq("pendingActivity.id",id),pull("pendingActivity",new Document("id",id)));
+    }
+
+    void replay() {
+        for (String source : SOURCES) {
+            var rows=db.getCollection(source);
+            try (var cursor=rows.find(exists("pendingActivity.id")).projection(new Document("pendingActivity",1)).iterator()) {
+                while (cursor.hasNext()) for (var event : cursor.next().getList("pendingActivity",Document.class)) flush(rows,event);
+            }
+        }
+    }
+}

@@ -26,6 +26,12 @@ class EnergyHttpTest {
 
     @LocalServerPort int port;
     @Autowired MongoDatabase db;
+    @Autowired EnergyActivity activity;
+    @Autowired com.mongodb.client.MongoClient client;
+
+    com.mongodb.client.MongoCollection<Document> notices() {
+        return client.getDatabase(NAME.replace("cw_energy_preview_","cw_views_preview_")).getCollection("notifications");
+    }
     final HttpClient http=HttpClient.newHttpClient();
 
 
@@ -66,6 +72,7 @@ class EnergyHttpTest {
 
     @AfterEach void cleanup() {
         assertEquals(NAME,db.getName());
+        notices().deleteMany(new Document());
         for (var name : db.listCollectionNames()) db.getCollection(name).deleteMany(new Document());
     }
 
@@ -139,6 +146,93 @@ class EnergyHttpTest {
         assertTrue(Document.parse(response.body()).getBoolean("signature_attached"));
         reviews.updateOne(new Document("id",id),new Document("$set",new Document("revoked_at","2026-05-01")));
         assertTrue(call("GET","verify/"+id,"",null,false).body().contains("revoked"));
+    }
+
+
+    private void assigned() {
+        db.getCollection("energy_audits").insertOne(new Document("id","a").append("client_id","one")
+                .append("auditor_id","auditor").append("status","assigned"));
+    }
+
+    private HttpResponse<String> send(String path,String who,Document body) throws Exception {
+        return call("POST","audits/a/"+path,body.toJson(),who,true);
+    }
+
+    @Test void informationRequestLifecycle() throws Exception {
+        assigned();
+        var start="review/start";
+        assertEquals(403,send(start,"enabled",new Document()).statusCode());
+        assertEquals(200,send(start,"auditor",new Document()).statusCode());
+        assertEquals(409,send(start,"auditor",new Document()).statusCode());
+        var request=new Document("months",List.of("2025-12","2025-12")).append("reason","Provide readings");
+        var result=send("requests","auditor",request);
+        assertEquals(200,result.statusCode(),result.body());
+        String path="requests/"+Document.parse(result.body()).getString("id");
+        var response=new Document("message","Meter readings uploaded");
+        assertEquals(404,send(path+"/respond","other",response).statusCode());
+        assertEquals(200,send(path+"/respond","enabled",response).statusCode());
+        assertEquals(403,send(path+"/resolve","enabled",response).statusCode());
+        assertEquals(200,send(path+"/resolve","auditor",response).statusCode());
+        assertEquals(409,send(path+"/respond","enabled",response).statusCode());
+        assertEquals(409,send(path+"/resolve","auditor",response).statusCode());
+        assertEquals(3,notices().countDocuments(new Document("user_id","one")));
+        assertEquals(1,notices().countDocuments(new Document("user_id","auditor")));
+        assertEquals(4,db.getCollection("energy_events").countDocuments());
+    }
+
+    @Test void visitLifecycle() throws Exception {
+        assigned();
+        var slots=new Document("purpose","Check equipment").append("slots",List.of("2024-01-01T01:00:00"));
+        assertEquals(400,send("visits","auditor",slots).statusCode());
+        slots.put("slots",List.of("2099-04-01T08:00:00+05:30","2099-04-01T02:30:00Z"));
+        assertEquals(200,send("visits","auditor",slots).statusCode());
+        var visits=db.getCollection("energy_visits");
+        var item=visits.find().first();
+        String path="visits/"+item.getString("id");
+        assertEquals(List.of("2099-04-01T02:30:00+00:00"),item.get("slots"));
+        var choice=new Document("slot","2099-04-01T02:30:00+00:00");
+        assertEquals(200,send(path+"/accept","enabled",choice).statusCode());
+        assertEquals(409,send(path+"/accept","enabled",choice).statusCode());
+        var notes=new Document("reason","Meter checked");
+        assertEquals(409,send(path+"/complete","auditor",notes).statusCode());
+        visits.updateOne(new Document("id",item.get("id")),new Document("$set",new Document("selected","2020-01-01T12:00:00Z")));
+        assertEquals(200,send(path+"/complete","auditor",notes).statusCode());
+        assertEquals(409,send(path+"/cancel","enabled",notes).statusCode());
+        assertEquals(409,send(path+"/complete","auditor",notes).statusCode());
+        visits.insertOne(new Document("audit_id","a").append("id","cancel").append("status","proposed"));
+        assertEquals(200,send("visits/cancel/cancel","enabled",notes).statusCode());
+    }
+
+    @Test void replayDoesNotDuplicateOrResetReadState() {
+        var row=new Document("id","a").append("client_id","one");
+        var actor=new EnergyWorkspace.Actor("two","auditor","Tester",null);
+        var event=EnergyActivity.event(row,actor,"test",new Document(),"Test notice");
+        var rows=db.getCollection("energy_audits");
+        rows.insertOne(row.append("pendingActivity",List.of(event)));
+        activity.replay();
+        notices().updateOne(new Document("id",event.get("id")),new Document("$set",new Document("read",true)));
+        rows.updateOne(new Document("id","a"),new Document("$push",new Document("pendingActivity",event)));
+        activity.replay();
+        assertEquals(1,notices().countDocuments());
+        assertTrue(notices().find().first().getBoolean("read"));
+        assertEquals(1,db.getCollection("energy_events").countDocuments());
+        assertEquals(List.of(),rows.find().first().get("pendingActivity"));
+    }
+
+    @Test void consumptionExcludesUnconfirmedAndPrivateData() throws Exception {
+        var row=post("drafts",new Document("start","2026-01"));
+        String path="audits/"+row.getString("id");
+        for (var month : List.of("2026-01","2026-02")) db.getCollection("energy_bills").insertOne(
+                new Document("audit_id",row.get("id")).append("month",month).append("confirmed",month.endsWith("01"))
+                        .append("data",new Document("kwh",month.endsWith("01") ? 234 : 987).append("account","Private")));
+        var result=call("GET",path+"/v1/monthly-consumption","","enabled",false);
+        assertEquals(200,result.statusCode());
+        assertFalse(result.body().contains("Private"));
+        var months=Document.parse(result.body()).getList("months",Document.class);
+        assertEquals(12,months.size());
+        assertEquals(234,months.getFirst().get("kwh"));
+        assertNull(months.get(1).get("kwh"));
+        assertTrue(call("GET",path+"/generation-status","","enabled",false).body().contains("idle"));
     }
 
 }
