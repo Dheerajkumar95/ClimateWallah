@@ -12,11 +12,18 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/internal/pricing")
 final class Quotes {
     record Tier(String id, String label, long max_sqft, long base_paise, Long expert_paise) {}
-    record Quote(boolean energy, boolean expert, boolean paid_mode, boolean complimentary_submission,
-                 boolean complimentary_expert, String payment_status, String paid_service,
+    record Quote(boolean energy, boolean expert, boolean paid_mode, Boolean complimentary_submission,
+                 Boolean complimentary_expert, String payment_status, String paid_service,
                  String target_area, String target_unit, String built_up_area, String built_up_unit,
                  List<Tier> area_tiers, String certification_type, BigDecimal price_multiplier,
-                 BigDecimal gst_rate, long energy_standard_paise, long energy_expert_paise) {}
+                 BigDecimal gst_rate, Long energy_standard_paise, Long energy_expert_paise) {
+        Quote {
+            complimentary_submission=Boolean.TRUE.equals(complimentary_submission);
+            complimentary_expert=Boolean.TRUE.equals(complimentary_expert);
+            energy_standard_paise=Objects.requireNonNullElse(energy_standard_paise,0L);
+            energy_expert_paise=Objects.requireNonNullElse(energy_expert_paise,0L);
+        }
+    }
 
     private static long round(BigDecimal n) {
         if (n.signum()<0 || Math.abs((long)n.scale())>100)
@@ -93,8 +100,13 @@ final class Quotes {
     }
 
     record Plan(String role, Long reviewer_monthly_plan_paise, Long auditor_monthly_plan_paise,
-                Integer reviewer_plan_days, Integer auditor_plan_days, int reviewer_monthly_limit,
-                int auditor_monthly_limit, BigDecimal gst_rate) {}
+                Integer reviewer_plan_days, Integer auditor_plan_days, Integer reviewer_monthly_limit,
+                Integer auditor_monthly_limit, BigDecimal gst_rate) {
+        Plan {
+            reviewer_monthly_limit=Objects.requireNonNullElse(reviewer_monthly_limit,0);
+            auditor_monthly_limit=Objects.requireNonNullElse(auditor_monthly_limit,0);
+        }
+    }
 
     @PostMapping("/professional")
     Map<String,Object> professional(@RequestBody Plan p) {

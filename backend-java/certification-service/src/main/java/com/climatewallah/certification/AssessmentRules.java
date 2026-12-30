@@ -14,7 +14,7 @@ final class AssessmentRules {
     record Criterion(String id, String code, boolean mandatory, double max_points) {}
     record Category(String id, double max_points, List<Criterion> criteria) {}
     record Band(double min, double max, String band) {}
-    record Template(boolean under_configuration, double total_max, List<Category> categories, List<Band> thresholds) {}
+    record Template(Boolean under_configuration, double total_max, List<Category> categories, List<Band> thresholds) {}
     record Request(Template template, Map<String,Map<String,Object>> responses, String points_key,
                    Map<String,Map<String,Object>> decisions) {}
     record Score(boolean under_configuration, double claimed_total, double total_max, String band,
@@ -35,7 +35,7 @@ final class AssessmentRules {
     @PostMapping("/score")
     Score score(@RequestBody Request input) {
         Template template = input.template();
-        if (template == null || template.under_configuration() || template.categories() == null)
+        if (template == null || Boolean.TRUE.equals(template.under_configuration()) || template.categories() == null)
             return new Score(true,0,0,"Pending",Map.of(),null);
         var scores = new LinkedHashMap<String,Double>();
         boolean met = true;
@@ -78,7 +78,13 @@ final class AssessmentRules {
         return codes;
     }
 
-    record Decision(boolean mandatory, int claimed_points, String action, String feedback, int points) {}
+    record Decision(Boolean mandatory, Integer claimed_points, String action, String feedback, Integer points) {
+        Decision {
+            mandatory = Boolean.TRUE.equals(mandatory);
+            claimed_points = Objects.requireNonNullElse(claimed_points,0);
+            points = Objects.requireNonNullElse(points,0);
+        }
+    }
 
     @PostMapping("/decision")
     Map<String,Object> decision(@RequestBody Decision d) {

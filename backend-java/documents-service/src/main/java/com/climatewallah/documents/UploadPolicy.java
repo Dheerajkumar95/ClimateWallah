@@ -12,7 +12,9 @@ final class UploadPolicy {
     private static final Set<String> CHAT=Set.of("pdf","jpg","png","jpeg","webp","docx","xlsx","csv");
     private static final Set<String> EVIDENCE=Set.of("pdf","doc","docx","xls","xlsx","csv","png","jpg","jpeg","webp","dwg","zip");
 
-    record FileInfo(String kind, String filename, long bytes, String label, int existing) {}
+    record FileInfo(String kind, String filename, long bytes, String label, Integer existing) {
+        FileInfo { existing=Objects.requireNonNullElse(existing,0); }
+    }
 
     // Metadata preflight only. Storage still performs content inspection and authorization.
     @PostMapping("/internal/documents/preflight")

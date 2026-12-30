@@ -15,8 +15,13 @@ final class RoomRules {
     private static final Map<String,String> CHANNEL = Map.of("Message","send_chat","Meeting","meetings",
             "Action","actions","Inspection","inspections");
     private static final Set<String> LOCKED = Set.of("forwarded","certified","rejected");
-    record Item(String status, String kind, String body, String due, Set<String> rights, boolean attachment,
-                boolean current_done, boolean done) {}
+    record Item(String status, String kind, String body, String due, Set<String> rights, Boolean attachment,
+                Boolean current_done, Boolean done) {
+        Item {
+            attachment=Boolean.TRUE.equals(attachment);
+            current_done=Boolean.TRUE.equals(current_done);
+        }
+    }
 
     private static Instant schedule(String value, boolean legacy) {
         if (value!=null) {
@@ -54,7 +59,8 @@ final class RoomRules {
     Map<String,Boolean> resolve(@RequestBody Item item) {
         check(item);
         if ("Message".equals(item.kind())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (item.current_done()==item.done() || (item.done() && "Meeting".equals(item.kind())
+        if (item.done()==null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (item.current_done().equals(item.done()) || (item.done() && "Meeting".equals(item.kind())
                 && schedule(item.due(),true).isAfter(Instant.now())))
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         return Map.of("done",item.done());

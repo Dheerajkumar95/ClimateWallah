@@ -17,13 +17,13 @@ final class FilingRules {
             "Declined",List.of("Filed"), "Verified",List.of());
 
     record Event(String status, String reference, LocalDate occurred, String note, String actor, Instant at) {}
-    record Update(List<Event> events, boolean verified, int expected_revision, String status, String reference,
+    record Update(List<Event> events, Boolean verified, int expected_revision, String status, String reference,
                   LocalDate occurred, String note, String actor) {}
 
     @PostMapping("/internal/assessment/filing")
     Event next(@RequestBody Update input) {
         Event last = input.events().isEmpty() ? null : input.events().getLast();
-        String current = input.verified() ? "Verified" : last == null ? "Ready" : last.status();
+        String current = Boolean.TRUE.equals(input.verified()) ? "Verified" : last == null ? "Ready" : last.status();
         if (input.expected_revision()!=input.events().size() || input.status()==null
                 || !NEXT.getOrDefault(current,List.of()).contains(input.status()))
             throw new ResponseStatusException(HttpStatus.CONFLICT);

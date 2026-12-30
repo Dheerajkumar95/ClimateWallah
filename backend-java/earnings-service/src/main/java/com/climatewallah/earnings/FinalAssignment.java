@@ -8,11 +8,19 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @Profile("rehearsal")
 final class FinalAssignment {
-    record Snapshot(String project_id, String status, boolean energy, String assigned, String professional_id,
+    record Snapshot(String project_id, String status, Boolean energy, String assigned, String professional_id,
                     String role, long assignment_version, long claim_version, String forwarded_by,
                     String latest_review_id, String issued_review_id, String issued_by,
-                    boolean paid_mode, boolean complimentary, boolean project_demo, boolean professional_demo,
-                    Long base_paise, boolean gst_registered, BigDecimal gst_rate) {}
+                    boolean paid_mode, Boolean complimentary, Boolean project_demo, Boolean professional_demo,
+                    Long base_paise, Boolean gst_registered, BigDecimal gst_rate) {
+        Snapshot {
+            energy=Boolean.TRUE.equals(energy);
+            complimentary=Boolean.TRUE.equals(complimentary);
+            project_demo=Boolean.TRUE.equals(project_demo);
+            professional_demo=Boolean.TRUE.equals(professional_demo);
+            gst_registered=Boolean.TRUE.equals(gst_registered);
+        }
+    }
 
     @PostMapping("/internal/earnings/eligibility")
     Map<String,Object> evaluate(@RequestBody Snapshot s) {

@@ -61,8 +61,9 @@ def call(base, path, data=None, expected=200):
         with urlopen(req, timeout=10) as response:
             result = json.load(response)
     except HTTPError as error:
+        error.close()
         if error.code != expected:
-            raise AssertionError((path, error.code, error.read()[:300])) from error
+            raise AssertionError((path, error.code, expected)) from error
         return None
     assert expected == 200, (path, expected)
     return result
