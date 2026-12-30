@@ -127,6 +127,7 @@ async def analyze_snapshot(snapshot, provider=gemini, timeout=MODEL_TIMEOUT):
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@app.post("/internal/v1/fingerprint")
 @app.post("/internal/v1/analysis")
 async def analysis(request: Request):
     key = os.getenv("CW_AI_BRIDGE_TOKEN", "")
@@ -142,6 +143,9 @@ async def analysis(request: Request):
         body.extend(chunk)
     try:
         payload = json.loads(body)
+        if request.url.path.endswith("/fingerprint"):
+            fingerprint = input_fingerprint(payload["audit"], payload["bills"], payload["rules"])
+            return JSONResponse({"input_fingerprint": fingerprint}, headers={"Cache-Control": "no-store"})
         return JSONResponse(await analyze_snapshot(payload), headers={"Cache-Control": "no-store"})
     except (TypeError, ValueError, OverflowError, KeyError, AttributeError, RecursionError):
         raise HTTPException(422, "Refresh and validate the audit inputs") from None

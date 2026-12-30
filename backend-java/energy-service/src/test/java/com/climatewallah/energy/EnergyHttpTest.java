@@ -569,4 +569,35 @@ class EnergyHttpTest {
         assertEquals(409,call("PATCH",path,patch.toJson(),"enabled",true).statusCode());
     }
 
+
+    @Test @EnabledIfEnvironmentVariable(named="CW_TEST_AI",matches="true")
+    void reportUsesTwelveConfirmedBillsAndDetectsChanges() throws Exception {
+        var audit=post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01").append("area",240));
+        var id=audit.getString("id");
+        var path="audits/"+id+"/analysis";
+        assertEquals("not_generated",Document.parse(call("GET",path,"","enabled",false).body()).get("status"));
+        assertEquals(404,call("GET",path,"","other",false).statusCode());
+        assertEquals(403,call("POST",path+"/generate","{}","admin",true).statusCode());
+        assertEquals(422,call("POST",path+"/generate",new Document("headroom_fraction",0).toJson(),"enabled",true).statusCode());
+        assertEquals(409,call("POST",path+"/generate","{}","enabled",true).statusCode());
+        var bills=db.getCollection("energy_bills");
+        for (String month:EnergyInput.months("2026-01")) {
+            var data=new Document("month",month).append("account","123").append("provider","Example")
+                    .append("kwh",120).append("payable",800).append("meter","A").append("pf",0.88);
+            bills.insertOne(new Document("id",java.util.UUID.randomUUID().toString()).append("audit_id",id)
+                    .append("month",month).append("confirmed",true).append("data",data));
+        }
+        var report=post(path+"/generate",new Document());
+        assertEquals("ready",report.get("status"));
+        assertFalse(report.containsKey("input_fingerprint"));
+        assertEquals(1440,((Number)report.get("summary",Document.class).get("total_kwh")).intValue());
+        assertEquals("ready",Document.parse(call("GET",path,"","enabled",false).body()).get("status"));
+        bills.updateOne(new Document("audit_id",id),new Document("$set",new Document("data.kwh",130)));
+        assertEquals("stale",Document.parse(call("GET",path,"","enabled",false).body()).get("status"));
+        var lease=new Document("state","generating").append("started_at",java.time.Instant.now().toString());
+        db.getCollection("energy_audits").updateOne(new Document("id",id),new Document("$set",new Document("analysis_generation",lease)));
+        assertEquals(409,call("POST",path+"/generate","{}","enabled",true).statusCode());
+        assertEquals(1,db.getCollection("energy_ai_reports").countDocuments(new Document("audit_id",id)));
+    }
+
 }

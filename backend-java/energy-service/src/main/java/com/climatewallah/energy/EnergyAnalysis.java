@@ -1,0 +1,168 @@
+package com.climatewallah.energy;
+
+import com.climatewallah.energy.EnergyWorkspace.Actor;
+import com.mongodb.client.MongoDatabase;
+import jakarta.servlet.http.*;
+import java.io.*;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import org.bson.Document;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+import static com.mongodb.client.model.Filters.*;
+import static com.mongodb.client.model.Updates.*;
+import static org.springframework.http.HttpStatus.*;
+
+@RestController
+@Profile("energy-preview")
+@RequestMapping("/api/energy")
+final class EnergyAnalysis {
+    private final EnergyWorkspace workspace;
+    private final EnergyActivity activity;
+    private final MongoDatabase db;
+    private final int port;
+    private final String token;
+    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    private final JsonMapper json=JsonMapper.builder().build();
+
+    EnergyAnalysis(EnergyWorkspace workspace,EnergyActivity activity,MongoDatabase db,
+                   @Value("${CW_AI_BRIDGE_PORT:18912}") int port,@Value("${CW_AI_BRIDGE_TOKEN:}") String token) {
+        this.workspace=workspace;
+        this.activity=activity;
+        this.db=db;
+        this.port=port;
+        this.token=token;
+    }
+
+    @ModelAttribute void authorize(HttpServletRequest request,HttpServletResponse response) {
+        workspace.authorize(request,response);
+        response.setHeader("Cache-Control","no-store");
+    }
+
+    private static Document fields(String names) {
+        var projection=new Document("_id",0);
+        for (var key:names.split(" ")) projection.put(key,1);
+        return projection;
+    }
+
+    private Document inputs(String id,Actor actor) {
+        var scope=workspace.audit(id,actor);
+        var audit=db.getCollection("energy_audits").find(and(eq("_id",scope.get("_id")),ne("status","deleted"),
+                eq("client_id",scope.get("client_id")),eq("auditor_id",scope.get("auditor_id"))))
+                .projection(fields("id client_id auditor_id workflow_version name city address area start expected status form workbook is_demo demo_batch_id input_revision analysis_generation analysis_report_id")).first();
+        if (audit==null) throw new ResponseStatusException(CONFLICT);
+        return audit;
+    }
+
+    private Document snapshot(Document audit) {
+        var bills=db.getCollection("energy_bills").find(eq("audit_id",audit.get("id")))
+                .projection(fields("id audit_id month confirmed sha256 data")).limit(301).into(new ArrayList<>());
+        var rules=db.getCollection("energy_tariffs").find(eq("approved",true))
+                .projection(fields("id provider tariff unit start end rate floor absolute_floor historical_required source approved"))
+                .limit(1001).into(new ArrayList<>());
+        if (bills.size()>300 || rules.size()>1000) throw new ResponseStatusException(CONFLICT);
+        var safe=new Document(audit);
+        safe.remove("analysis_generation");
+        safe.remove("analysis_report_id");
+        safe.putIfAbsent("input_revision",0);
+        return new Document("audit",safe).append("bills",bills).append("rules",rules)
+                .append("reference",safe.get("id")).append("revision",safe.get("input_revision"));
+    }
+
+    private Document bridge(String operation,Document payload) {
+        if (token.length()<32 || port<1 || port>65535) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+        byte[] data=json.writeValueAsBytes(payload);
+        if (data.length>2_000_000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/internal/v1/"+operation))
+                .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(35)).POST(HttpRequest.BodyPublishers.ofByteArray(data)).build();
+        try {
+            var response=http.send(request,HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode()==422) throw new ResponseStatusException(CONFLICT,"Validate the audit inputs");
+            if (response.statusCode()!=200) throw new ResponseStatusException(BAD_GATEWAY);
+            var result=Document.parse(response.body());
+            if (!(result.get("input_fingerprint") instanceof String hash) || hash.isBlank())
+                throw new ResponseStatusException(BAD_GATEWAY);
+            return result;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+        } catch (IOException | org.bson.json.JsonParseException e) {
+            throw new ResponseStatusException(BAD_GATEWAY);
+        }
+    }
+
+    private boolean stale(Document report,Document audit) {
+        var fingerprint=bridge("fingerprint",snapshot(audit)).getString("input_fingerprint");
+        return !fingerprint.equals(report.get("input_fingerprint"));
+    }
+
+    @GetMapping("/audits/{id}/analysis")
+    Document state(@PathVariable String id,@RequestAttribute("actor") Actor actor) {
+        var job=workspace.generation(id,actor);
+        if ("generating".equals(job.get("status"))) return job;
+        var audit=inputs(id,actor);
+        var empty=new Document("status","not_generated");
+        if (!(audit.get("analysis_report_id") instanceof String rid)) return empty;
+        var report=db.getCollection("energy_ai_reports").find(and(eq("id",rid),eq("audit_id",id)))
+                .projection(new Document("_id",0)).first();
+        if (report==null) return empty;
+        report.put("status",stale(report,audit)?"stale":"ready");
+        report.remove("input_fingerprint");
+        return report;
+    }
+
+    private static double fraction(Object value,double min) {
+        if (!(value instanceof Number n) || !(n.doubleValue()>=min && n.doubleValue()<=1))
+            throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        return n.doubleValue();
+    }
+
+    @PostMapping("/audits/{id}/analysis/generate")
+    Document generate(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
+        actor.require("client","auditor");
+        if (!Set.of("consent","headroom_fraction","tod_shift_fraction").containsAll(body.keySet())
+                || !(body.getOrDefault("consent",false) instanceof Boolean consent))
+            throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        var audit=inputs(id,actor);
+        if (consent && (actor.batch()!=null || Boolean.TRUE.equals(audit.get("is_demo")) || audit.get("demo_batch_id")!=null))
+            throw new ResponseStatusException(FORBIDDEN);
+        var rid=UUID.randomUUID().toString();
+        var payload=snapshot(audit).append("eventId",rid).append("consent",consent)
+                .append("actor",new Document("id",actor.id()).append("role",actor.role()))
+                .append("headroom_fraction",fraction(body.getOrDefault("headroom_fraction",0.25),0.1))
+                .append("tod_shift_fraction",fraction(body.getOrDefault("tod_shift_fraction",0.2),Double.MIN_VALUE));
+        if ("generating".equals(workspace.generation(id,actor).get("status"))) throw new ResponseStatusException(CONFLICT);
+        var audits=db.getCollection("energy_audits");
+        var scope=and(eq("id",id),ne("status","deleted"),eq("client_id",audit.get("client_id")),eq("auditor_id",audit.get("auditor_id")));
+        var lease=UUID.randomUUID().toString();
+        var job=new Document("token",lease).append("state","generating").append("started_at",Instant.now().toString());
+        var claim=and(scope,eq("analysis_generation",audit.get("analysis_generation")),eq("input_revision",audit.get("input_revision")));
+        if (audits.updateOne(claim,set("analysis_generation",job)).getModifiedCount()!=1) throw new ResponseStatusException(CONFLICT);
+        var mine=and(eq("id",id),eq("analysis_generation.token",lease),eq("analysis_generation.state","generating"));
+        try {
+            var report=bridge("analysis",payload);
+            if (!rid.equals(report.get("id")) || !id.equals(report.get("audit_id")) || !actor.id().equals(report.get("generated_by")))
+                throw new ResponseStatusException(BAD_GATEWAY);
+            var current=inputs(id,actor);
+            boolean changed=stale(report,current);
+            report.put("status",changed?"stale":"ready");
+            for (var key:List.of("is_demo","demo_batch_id")) if (audit.containsKey(key)) report.put(key,audit.get(key));
+            db.getCollection("energy_ai_reports").insertOne(new Document(report));
+            activity.change("energy_audits",and(scope,mine,eq("input_revision",current.get("input_revision"))),
+                    combine(set("analysis_report_id",rid),set("analysis_generation.state","completed"),
+                            set("report_inputs_changed",changed),set("updated_at",Instant.now().toString())),
+                    EnergyActivity.event(current,actor,"Analysis generated",new Document("report_id",rid)
+                            .append("method",report.get("method")).append("stale",changed),null));
+            report.remove("input_fingerprint");
+            return report;
+        } finally {
+            audits.updateOne(mine,set("analysis_generation.state","failed"));
+        }
+    }
+}

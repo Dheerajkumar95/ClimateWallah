@@ -93,6 +93,20 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.headers["cache-control"], "no-store")
 
 
+    async def test_fingerprint_requires_service_auth_and_never_calls_model(self):
+        key = uuid4().hex
+        payload = sample()
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                path = "/internal/v1/fingerprint"
+                self.assertEqual((await client.post(path, json=payload)).status_code, 401)
+                client.headers["Authorization"] = "Bearer " + key
+                response = await client.post(path, json=payload)
+                self.assertEqual(response.json(), {"input_fingerprint": input_fingerprint(payload["audit"], payload["bills"], [])})
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertEqual((await client.post(path, json={})).status_code, 422)
+
+
 class BillBridgeTest(unittest.IsolatedAsyncioTestCase):
     async def test_authorization_and_local_fallback(self):
         key = "b" * 40
