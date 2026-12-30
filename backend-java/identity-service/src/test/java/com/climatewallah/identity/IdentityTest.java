@@ -1,0 +1,133 @@
+package com.climatewallah.identity;
+
+import com.mongodb.client.MongoDatabase;
+import org.bson.Document;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Instant;
+import java.util.*;
+import static com.mongodb.client.model.Updates.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@EnabledIfEnvironmentVariable(named="CW_TEST_MONGO",matches="true")
+class IdentityTest {
+    static final String NAME = "cw_identity_preview_t" + UUID.randomUUID().toString().substring(0,8);
+    static final String SECRET = Tokens.random();
+    @DynamicPropertySource
+    static void config(DynamicPropertyRegistry properties) {
+        properties.add("cw.identity.database", () -> NAME);
+        properties.add("cw.identity.secret", () -> SECRET);
+        properties.add("cw.identity.uri", () -> "mongodb://127.0.0.1:" + System.getenv().getOrDefault("CW_TEST_PORT","27017"));
+    }
+
+    @LocalServerPort int port;
+    @Autowired MongoDatabase db;
+    final HttpClient http = HttpClient.newHttpClient();
+    final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder(4);
+    static final String LOGIN = """
+        {"identifier":"CLI-01","password":"Testing987"}
+        """;
+
+    @BeforeEach void seed() {
+        db.getCollection("users").insertOne(new Document("id","abc").append("role","client")
+                .append("public_id","CLI-01").append("password_hash",bcrypt.encode("Testing987")));
+    }
+
+    @AfterEach void cleanup() {
+        assertEquals(NAME,db.getName());
+        for (String name : db.listCollectionNames()) db.getCollection(name).deleteMany(new Document());
+    }
+
+    HttpResponse<String> call(String path, String body, Map<String,String> cookies, boolean csrf) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/" + path));
+        if (body != null) req.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        var header = new StringJoiner("; ");
+        cookies.forEach((k,v) -> header.add(k + "=" + v));
+        if (!cookies.isEmpty()) req.header("Cookie",header.toString());
+        if (csrf) req.header("X-CSRF-Token",cookies.get("csrf_token"));
+        return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    Map<String,String> extract(HttpResponse<String> response) {
+        Map<String,String> cookies = new HashMap<>();
+        for (String line : response.headers().allValues("Set-Cookie")) {
+            var pair = line.split(";",2)[0].split("=",2);
+            assertTrue(line.contains("Secure") && line.contains("SameSite=Lax"));
+            assertEquals(!pair[0].equals("csrf_token"),line.contains("HttpOnly"));
+            cookies.put(pair[0],pair[1]);
+        }
+        return cookies;
+    }
+
+    Map<String,String> login() throws Exception {
+        var response = call("login",LOGIN,Map.of(),false);
+        assertEquals(200,response.statusCode());
+        assertFalse(response.body().contains("password_hash"));
+        assertEquals(3,extract(response).size());
+        return extract(response);
+    }
+
+    @Test void loginRefreshAndRevocation() throws Exception {
+        var original = login();
+        assertEquals(200,call("me",null,original,false).statusCode());
+        assertEquals(403,call("refresh","",original,false).statusCode());
+        var sessions = db.getCollection("auth_sessions");
+        Date deadline = Date.from(Instant.now().plusSeconds(3600));
+        sessions.updateOne(new Document(),set("expires",deadline));
+        var renewed = call("refresh","",original,true);
+        assertEquals(200,renewed.statusCode());
+        assertEquals(deadline,sessions.find().first().getDate("expires"));
+        var first = extract(renewed);
+        assertNotEquals(original.get("cw_refresh"),first.get("cw_refresh"));
+        var second = call("refresh","",original,true);
+        assertEquals(200,second.statusCode());
+        assertFalse(extract(second).containsKey("cw_refresh"));
+        sessions.updateOne(new Document(),set("grace",new Date(0)));
+        assertEquals(401,call("refresh","",original,true).statusCode());
+        var active = call("refresh?active=true","",first,true);
+        assertEquals(200,active.statusCode());
+        assertTrue(sessions.find().first().getDate("expires").after(deadline));
+        var latest = extract(active);
+        assertEquals(403,call("logout","",latest,false).statusCode());
+        assertEquals(200,call("logout","",latest,true).statusCode());
+        assertEquals(401,call("me",null,original,false).statusCode());
+        assertEquals(401,call("refresh","",latest,true).statusCode());
+    }
+
+    @Test void expirationAndAccountState() throws Exception {
+        var cookies = login();
+        assertEquals(401,call("me",null,Map.of("access_token","bad"),false).statusCode());
+        assertEquals(200,call("refresh-csrf",null,Map.of("cw_refresh",cookies.get("cw_refresh")),false).statusCode());
+        db.getCollection("auth_sessions").updateOne(new Document(),set("expires",new Date(0)));
+        assertEquals(401,call("me",null,cookies,false).statusCode());
+        assertEquals(401,call("refresh","",cookies,true).statusCode());
+        cookies = login();
+        db.getCollection("users").updateOne(new Document(),set("active",false));
+        assertEquals(401,call("me",null,cookies,false).statusCode());
+    }
+
+    @Test void resetConsumesOtpOnce() throws Exception {
+        var cookies = login();
+        var challenges = db.getCollection("pending_password_resets");
+        challenges.insertOne(new Document("user_id","abc").append("attempts",0)
+                .append("expires_at",Instant.now().plusSeconds(300).toString()).append("otp_hash",bcrypt.encode("123456")));
+        String reset = """
+            {"identifier":"CLI-01","otp":"123456","new_password":"Changed123","confirm_password":"Changed123"}
+            """;
+        assertEquals(400,call("password/reset",reset.replace("123456","111111"),Map.of(),false).statusCode());
+        assertEquals(200,call("password/reset",reset,Map.of(),false).statusCode());
+        assertEquals(400,call("password/reset",reset,Map.of(),false).statusCode());
+        assertEquals(401,call("me",null,cookies,false).statusCode());
+        assertEquals(401,call("login",LOGIN,Map.of(),false).statusCode());
+        assertEquals(200,call("login",LOGIN.replace("Testing987","Changed123"),Map.of(),false).statusCode());
+    }
+}
