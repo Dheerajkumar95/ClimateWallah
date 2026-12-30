@@ -28,3 +28,4 @@ jobs:
           cache-dependency-path: "backend-java/**/pom.xml"
       - run: mvn -B -ntp -f backend-java/pom.xml clean verify
       - run: bash backend-java/smoke.sh
+      - run: python3 backend-java/parity.py

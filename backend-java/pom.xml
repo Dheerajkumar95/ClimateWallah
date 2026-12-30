@@ -20,6 +20,13 @@
     <module>platform-web</module>
     <module>identity-service</module>
     <module>certification-service</module>
+    <module>public-service</module>
+    <module>energy-service</module>
+    <module>documents-service</module>
+    <module>payments-service</module>
+    <module>earnings-service</module>
+    <module>collaboration-service</module>
+    <module>insights-service</module>
     <module>gateway</module>
   </modules>
 </project>

@@ -1,0 +1,105 @@
+package com.climatewallah.certification;
+
+import java.util.*;
+import java.time.*;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@Profile("rehearsal")
+@RequestMapping("/internal/assessment")
+final class AssessmentRules {
+    record Criterion(String id, String code, boolean mandatory, double max_points) {}
+    record Category(String id, double max_points, List<Criterion> criteria) {}
+    record Band(double min, double max, String band) {}
+    record Template(boolean under_configuration, double total_max, List<Category> categories, List<Band> thresholds) {}
+    record Request(Template template, Map<String,Map<String,Object>> responses, String points_key,
+                   Map<String,Map<String,Object>> decisions) {}
+    record Score(boolean under_configuration, double claimed_total, double total_max, String band,
+                 Map<String,Double> categories, Boolean mandatory_ok) {}
+
+    private static double number(Object value) {
+        if (value == null) return 0;
+        try {
+            double n = Double.parseDouble(value.toString());
+            return Double.isFinite(n) ? n : 0;
+        } catch (NumberFormatException ignored) { return 0; }
+    }
+
+    private static double rounded(double n) {
+        return new java.math.BigDecimal(n).setScale(1, java.math.RoundingMode.HALF_EVEN).doubleValue();
+    }
+
+    @PostMapping("/score")
+    Score score(@RequestBody Request input) {
+        Template template = input.template();
+        if (template == null || template.under_configuration() || template.categories() == null)
+            return new Score(true,0,0,"Pending",Map.of(),null);
+        var scores = new LinkedHashMap<String,Double>();
+        boolean met = true;
+        double total = 0;
+        for (var category : template.categories()) {
+            double subtotal = 0;
+            for (var row : category.criteria()) {
+                var answer = input.responses() == null ? null : input.responses().get(row.id());
+                if (row.mandatory()) {
+                    met &= answer != null && Boolean.TRUE.equals(answer.get("met"));
+                } else if (answer != null) {
+                    subtotal += Math.max(0, Math.min(row.max_points(), number(answer.get(input.points_key()))));
+                }
+            }
+            subtotal = Math.min(subtotal,category.max_points());
+            scores.put(category.id(), rounded(subtotal));
+            total += subtotal;
+        }
+        total = rounded(Math.min(total, template.total_max()));
+        String band = "Uncertified";
+        if (template.thresholds()!=null) for (var threshold : template.thresholds()) {
+            if (threshold.min() <= total && total <= threshold.max()) {
+                if (threshold.band()!=null && !threshold.band().isEmpty()) band = threshold.band();
+                break;
+            }
+        }
+        return new Score(false,total,template.total_max(),band,scores,met);
+    }
+
+    @PostMapping("/unresolved")
+    List<String> unresolved(@RequestBody Request input) {
+        List<String> codes = new ArrayList<>();
+        for (var category : input.template().categories()) for (var row : category.criteria()) {
+            var answer = input.responses().getOrDefault(row.id(),Map.of());
+            Object status = input.decisions().getOrDefault(row.id(),Map.of()).getOrDefault("status","");
+            if (List.of("Changes requested","Resubmitted").contains(status)
+                    || ((row.mandatory() || number(answer.get("claimed_points")) != 0)
+                    && !List.of("Approved","Partial approval","Rejected").contains(status))) codes.add(row.code());
+        }
+        return codes;
+    }
+
+    record Decision(boolean mandatory, int claimed_points, String action, String feedback, int points) {}
+
+    @PostMapping("/decision")
+    Map<String,Object> decision(@RequestBody Decision d) {
+        var outcomes = Map.of("approve","Approved","reject","Rejected","partial","Partial approval","request","Changes requested");
+        String feedback = Objects.toString(d.feedback(),"").strip();
+        if (d.action()==null || !outcomes.containsKey(d.action()) || (!d.mandatory() && d.claimed_points()<=0)
+                || (!"approve".equals(d.action()) && feedback.isEmpty()) || feedback.length()>2000
+                || ("partial".equals(d.action()) && (d.mandatory() || d.points()<1 || d.points()>=d.claimed_points())))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("status",outcomes.get(d.action()));
+        result.put("feedback",feedback);
+        result.put("at",Instant.now().toString());
+        if (!"request".equals(d.action())) {
+            if (d.mandatory()) result.put("met","approve".equals(d.action()));
+            else result.put("recommended_points",switch(d.action()) {
+                case "approve" -> d.claimed_points();
+                case "partial" -> d.points();
+                default -> 0;
+            });
+        }
+        return result;
+    }
+}
