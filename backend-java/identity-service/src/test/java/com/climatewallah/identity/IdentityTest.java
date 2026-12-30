@@ -20,6 +20,25 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named="CW_TEST_MONGO",matches="true")
 class IdentityTest {
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    static class MailTestConfig {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        TestDelivery testDelivery() { return new TestDelivery(); }
+    }
+
+    static final class TestDelivery implements OtpDelivery {
+        final Map<String,String> codes=new java.util.concurrent.ConcurrentHashMap<>();
+        public void send(String email,String code,String purpose) {
+            if ("failed@example.org".equals(email))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+            codes.put(email,code);
+        }
+    }
+
+    @Autowired TestDelivery mail;
+    @Autowired com.mongodb.client.MongoClient mongo;
+
     static final String NAME = "cw_identity_preview_t" + UUID.randomUUID().toString().substring(0,8);
     static final String SECRET = Tokens.random();
     @DynamicPropertySource
@@ -286,6 +305,85 @@ class IdentityTest {
         assertEquals("compact",saved.get("density"));
         assertEquals(List.of("bills","energy"),saved.get("order"));
         assertEquals(List.of(),saved.get("hidden"));
+    }
+
+
+    private HttpResponse<String> submit(String path,Document body) throws Exception {
+        return call(path,body.toJson(),Map.of(),false);
+    }
+
+    private Document contact(String email) {
+        return new Document("email",email).append("password","TestStrong2026").append("name","New Client")
+                .append("organization","Example").append("phone","1234567890");
+    }
+
+    @Test void registrationOtpIsPrivateSingleUseAndRecoveryRotatesCredentials() throws Exception {
+        String email="newclient@example.org";
+        var form=contact(email).append("role","admin");
+        var registered=submit("client/register",form);
+        assertEquals(202,registered.statusCode(),registered.body());
+        String code=mail.codes.get(email);
+        assertNotNull(code);
+        assertFalse(registered.body().contains(code));
+        var pending=db.getCollection("pending_registrations").find(new Document("email",email)).first();
+        assertFalse(pending.containsKey("password"));
+        assertTrue(bcrypt.matches(code,pending.getString("otp_hash")));
+        var proof=new Document("email",email);
+        assertEquals(429,submit("client/resend-otp",proof).statusCode());
+        assertEquals(400,submit("client/verify-otp",proof.append("otp",code.equals("123456")?"654321":"123456")).statusCode());
+        var verified=submit("client/verify-otp",proof.append("otp",code));
+        assertEquals(200,verified.statusCode(),verified.body());
+        var profile=Document.parse(verified.body());
+        assertEquals("client",profile.get("role"));
+        assertTrue(profile.getString("public_id").startsWith("CLI-"));
+        assertFalse(verified.body().contains("password_hash"));
+        assertEquals(404,submit("client/verify-otp",proof).statusCode());
+        assertEquals(409,submit("client/register",form).statusCode());
+        var cookies=extract(verified);
+        assertEquals(200,call("me",null,cookies,false).statusCode());
+        var recovery=new Document("identifier",email);
+        var result=submit("password/forgot",recovery);
+        assertEquals(200,result.statusCode(),result.body());
+        assertEquals(result.body(),submit("password/forgot",new Document("identifier","unknown@example.org")).body());
+        var reset=recovery.append("otp",mail.codes.get(email)).append("new_password","ChangedSecret999").append("confirm_password","ChangedSecret999");
+        assertEquals(200,submit("password/reset",reset).statusCode());
+        assertEquals(401,call("me",null,cookies,false).statusCode());
+        assertEquals(400,submit("password/reset",reset).statusCode());
+    }
+
+    @Test void expiryAndDeliveryFailureDoNotActivateAccount() throws Exception {
+        var table=db.getCollection("pending_registrations");
+        assertEquals(503,submit("client/register",contact("failed@example.org")).statusCode());
+        assertEquals(0,table.countDocuments());
+        String email="expired@example.org";
+        assertEquals(202,submit("client/register",contact(email)).statusCode());
+        table.updateOne(new Document("email",email),set("expires_at",Instant.EPOCH.toString()));
+        assertEquals(410,submit("client/verify-otp",new Document("email",email).append("otp",mail.codes.get(email))).statusCode());
+        assertEquals(0,db.getCollection("users").countDocuments(new Document("email",email)));
+    }
+
+    @Test void professionalVerificationDoesNotGrantApproval() throws Exception {
+        var catalog=mongo.getDatabase(NAME.replace("cw_identity_","cw_cert_")).getCollection("certification_types");
+        var reviewer=contact("reviewer@example.org").append("project_types",List.of("Office")).append("city","Delhi")
+                .append("rating_systems",List.of("IGBC"));
+        var entry=new Document("code","IGBC").append("active",true);
+        try {
+            assertEquals(400,submit("reviewer/register",reviewer).statusCode());
+            catalog.insertOne(entry);
+            assertEquals(422,submit("reviewer/register",reviewer).statusCode());
+            reviewer.put("project_types",List.of("Commercial"));
+            assertEquals(202,submit("reviewer/register",reviewer).statusCode());
+            var code=mail.codes.get("reviewer@example.org");
+            var verified=submit("reviewer/verify-otp",new Document("email","reviewer@example.org").append("otp",code));
+            assertEquals(200,verified.statusCode(),verified.body());
+            assertEquals("pending_documents",Document.parse(verified.body()).get("reviewer_status"));
+        } finally { catalog.deleteOne(new Document("code","IGBC")); }
+        var applicant=contact("auditor@example.org").append("credential","Professional").append("qualification","Engineer")
+                .append("specialization","Power").append("city","Delhi");
+        assertEquals(202,submit("/api/energy/auditor/apply",applicant).statusCode());
+        var account=submit("/api/energy/auditor/verify",applicant.append("otp",mail.codes.get("auditor@example.org")));
+        assertEquals(200,account.statusCode(),account.body());
+        assertEquals("pending",Document.parse(account.body()).get("auditor_status"));
     }
 
 }
