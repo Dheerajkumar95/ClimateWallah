@@ -57,7 +57,8 @@ final class EnergyWorkspace {
         if (!actor.role().equals("admin")) query.put(actor.role().equals("client") ? "client_id" : "auditor_id",actor.id());
         var audit=db.getCollection("energy_audits").find(query)
                 .projection(new Document("id",1).append("is_demo",1).append("demo_batch_id",1).append("expected",1)
-                        .append("client_id",1).append("auditor_id",1).append("analysis_generation.state",1)
+                        .append("client_id",1).append("auditor_id",1).append("status",1)
+                        .append("draft_authorized",1).append("auditor_edit",1).append("analysis_generation.state",1)
                         .append("analysis_generation.started_at",1))
                 .maxTime(3,TimeUnit.SECONDS).first();
         if (audit==null) throw new ResponseStatusException(NOT_FOUND);

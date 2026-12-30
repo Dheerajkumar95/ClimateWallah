@@ -229,7 +229,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 167 Spring operations after expanding finite collection names. 150 of 382 existing FastAPI method/path pairs match, leaving 232 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 172 Spring operations after expanding finite collection names. 155 of 382 existing FastAPI method/path pairs match, leaving 227 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
@@ -250,3 +250,5 @@ A client can create and list buildings, create a 12-month draft from an owned bu
 The workbook resource is packaged from backend/app/energy/template.xlsx. The schema is generated from the same workbook and the existing Python form_schema.get_schema() during migration. Refresh the snapshot with the schema tool when the workbook or field definitions change. No Python call is required at request time.
 
 The access directory reads only active project team records from the separate identity preview database with the same suffix, overridable via cw.energy.identity-database. Use synthetic team records only. Owner changes use a version check. Invitations expire after seven days. Blocking an account removes it from shared discovery. This migration does not by itself enable delegated form or document editing.
+
+Supporting files in the preview use the energy_files GridFS bucket. The documents API checks section grants, active membership, audit state, and the owning audit on the blob. It accepts PNG, JPEG and PDF uploads of at most 10,000,000 bytes. PDF checks use the existing header rule only. Download originals as attachments. The same access policy guards bill downloads. Document removals mark the row before cleaning up its blob and are retried on startup.

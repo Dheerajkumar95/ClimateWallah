@@ -215,4 +215,29 @@ final class AuditGrants {
         activity.change("energy_audits",guard,combine(new Document("$set",patch),inc("access_version",1),push("access_history",history)),event);
         return new Document("version",version+1);
     }
+
+    Document scoped(String id,Actor actor,String section,boolean edit) {
+        if (!actor.role().equals("client")) {
+            var a=workspace.audit(id,actor);
+            if (edit && (!"auditor".equals(actor.role()) || !Boolean.TRUE.equals(a.get("auditor_edit"))
+                    || !(Set.of("assigned","under_review","changes_requested").contains(a.get("status"))
+                    || "draft".equals(a.get("status")) && Boolean.TRUE.equals(a.get("draft_authorized")))))
+                throw new ResponseStatusException(FORBIDDEN);
+            return a;
+        }
+        var a=audits.find(and(eq("id",id),ne("status","deleted"),or(eq("client_id",actor.id()),eq("audit_members.uid",actor.id()))))
+                .projection(new Document("client_id",1).append("id",1).append("status",1).append("audit_members",1)
+                        .append("auditor_id",1).append("name",1).append("is_demo",1).append("demo_batch_id",1)).first();
+        if (a==null || !compatible(a,actor)) throw new ResponseStatusException(NOT_FOUND);
+        if (actor.id().equals(a.get("client_id"))) return a;
+        var m=member(a,actor.id());
+        if (!active(a,actor,m)) throw new ResponseStatusException(NOT_FOUND);
+        if (!Boolean.TRUE.equals(m.get("accepted"))) throw new ResponseStatusException(FORBIDDEN);
+        var levels=m.get("sections",Document.class);
+        if (section!=null && (levels==null || !levels.containsKey(section) || edit &&
+                (!"edit".equals(levels.get(section)) || !Set.of("draft","changes_requested").contains(a.get("status")))))
+            throw new ResponseStatusException(FORBIDDEN);
+        return a.append("shared",true);
+    }
+
 }

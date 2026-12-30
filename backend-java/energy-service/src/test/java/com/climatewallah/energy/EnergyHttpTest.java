@@ -299,4 +299,40 @@ class EnergyHttpTest {
         assertEquals(401,call("GET","template","",null,false).statusCode());
     }
 
+
+    private HttpResponse<String> multipart(String path,String who,String filename,String content) throws Exception {
+        var body="--cw-test\r\nContent-Disposition: form-data; name=\"label\"\r\n\r\nFloor plan\r\n"
+                +"--cw-test\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\n"
+                +"Content-Type: application/octet-stream\r\n\r\n"+content+"\r\n--cw-test--\r\n";
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/energy/"+path))
+                .header("Content-Type","multipart/form-data; boundary=cw-test")
+                .header("X-CSRF-Token","test").header("Cookie","access_token="+who+"; csrf_token=test")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return http.send(req,HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void gridFsIsolationAndRemoval() throws Exception {
+        seedTeam();
+        String path="audits/a/documents";
+        String pdf="%PDF-1.7\nExample\n%%EOF";
+        assertEquals(400,multipart(path,"enabled","invalid.pdf","not a PDF").statusCode());
+        assertEquals(403,multipart(path,"auditor","plan.pdf",pdf).statusCode());
+        var result=multipart(path,"enabled","plan.pdf",pdf);
+        assertEquals(200,result.statusCode(),result.body());
+        assertFalse(result.body().contains("file_id"));
+        String file=path+"/"+Document.parse(result.body()).get("id");
+        assertEquals(404,call("GET",file+"/file","","other",false).statusCode());
+        assertEquals(pdf,call("GET",file+"/file","","auditor",false).body());
+        assertEquals(200,access("enabled",0,"assign").statusCode());
+        assertEquals(403,call("GET",file+"/file","","other",false).statusCode());
+        assertEquals(200,access("other",1,"accept").statusCode());
+        assertEquals(pdf,call("GET",file+"/file","","other",false).body());
+        assertEquals(403,call("DELETE",file,"","other",true).statusCode());
+        assertEquals(403,call("DELETE",file,"","enabled",false).statusCode());
+        assertEquals(200,call("DELETE",file,"","enabled",true).statusCode());
+        assertEquals(404,call("GET",file+"/file","","enabled",false).statusCode());
+        assertEquals(0,db.getCollection("energy_files.files").countDocuments());
+        assertEquals(0,db.getCollection("energy_files.chunks").countDocuments());
+    }
+
 }
