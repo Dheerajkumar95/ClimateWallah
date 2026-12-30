@@ -526,7 +526,9 @@ class EnergyHttpTest {
         var reason=new Document("reason","Correction required");
         String path="professional-reviews/r/revoke";
         assertEquals(403,send(path,"auditor",reason).statusCode());
+        checkPdf("audits/a/professional-reviews/r/pdf","Professional Review Record");
         assertEquals(200,send(path,"admin",reason).statusCode());
+        assertEquals(410,call("GET","audits/a/professional-reviews/r/pdf","","enabled",false).statusCode());
         assertEquals(409,send(path,"admin",reason).statusCode());
     }
 
@@ -587,13 +589,17 @@ class EnergyHttpTest {
             bills.insertOne(new Document("id",java.util.UUID.randomUUID().toString()).append("audit_id",id)
                     .append("month",month).append("confirmed",true).append("data",data));
         }
+        checkPdf("audits/"+id+"/report","Preliminary Energy Assessment");
         var report=post(path+"/generate",new Document());
+        checkPdf(path+"/pdf","Energy and cost summary");
         assertEquals("ready",report.get("status"));
         assertFalse(report.containsKey("input_fingerprint"));
         assertEquals(1440,((Number)report.get("summary",Document.class).get("total_kwh")).intValue());
         assertEquals("ready",Document.parse(call("GET",path,"","enabled",false).body()).get("status"));
         bills.updateOne(new Document("audit_id",id),new Document("$set",new Document("data.kwh",130)));
         assertEquals("stale",Document.parse(call("GET",path,"","enabled",false).body()).get("status"));
+        assertEquals(409,call("GET",path+"/pdf","","enabled",false).statusCode());
+        assertEquals(409,call("GET","audits/"+id+"/report","","enabled",false).statusCode());
         var lease=new Document("state","generating").append("started_at",java.time.Instant.now().toString());
         db.getCollection("energy_audits").updateOne(new Document("id",id),new Document("$set",new Document("analysis_generation",lease)));
         assertEquals(409,call("POST",path+"/generate","{}","enabled",true).statusCode());
@@ -632,6 +638,29 @@ class EnergyHttpTest {
         }
         db.getCollection("energy_audits").updateOne(new Document("id","a"),new Document("$set",new Document("workflow_version",2)));
         assertEquals(409,http.send(req,HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+
+    private void checkPdf(String path,String title) throws Exception {
+        assertEquals(404,call("GET",path,"","other",false).statusCode());
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/energy/"+path))
+                .header("Cookie","access_token=enabled").GET().build();
+        var result=http.send(request,HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,result.statusCode());
+        assertEquals("no-store",result.headers().firstValue("Cache-Control").orElse(""));
+        try (var pdf=org.apache.pdfbox.Loader.loadPDF(result.body())) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).contains(title));
+        }
+    }
+
+    @Test void mixedAccountsCannotProduceAggregates() {
+        var a=new Document("month","2025-01").append("account","a").append("kwh",12).append("payable",200);
+        var b=new Document("month","2025-02").append("account","b").append("kwh",10).append("payable",210);
+        var summary=EnergyAnalysis.summary(List.of(a,b),List.of("2025-01","2025-02"),11);
+        assertEquals(false,summary.get("complete"));
+        for (var field:List.of("total_kwh","total_payable","epi_screening")) assertNull(summary.get(field));
+        b.put("account","a");
+        assertEquals(2d,EnergyAnalysis.summary(List.of(a,b),List.of("2025-01","2025-02"),11).get("epi_screening"));
     }
 
 }

@@ -11,6 +11,7 @@ import java.util.*;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
@@ -165,4 +166,79 @@ final class EnergyAnalysis {
             audits.updateOne(mine,set("analysis_generation.state","failed"));
         }
     }
+
+    @GetMapping("/audits/{id}/analysis/pdf")
+    ResponseEntity<byte[]> generated(@PathVariable String id,@RequestAttribute("actor") Actor actor) throws IOException {
+        var report=state(id,actor);
+        if (!"ready".equals(report.get("status"))) throw new ResponseStatusException(CONFLICT);
+        try (var pdf=new EnergyPdf()) { return pdf.analysis(report); }
+    }
+
+    @GetMapping("/audits/{id}/professional-reviews/{rid}/pdf")
+    ResponseEntity<byte[]> professional(@PathVariable String id,@PathVariable String rid,@RequestAttribute("actor") Actor actor,
+                                        @Value("${FRONTEND_URL:}") String origin) throws IOException {
+        workspace.audit(id,actor);
+        var record=db.getCollection("energy_reviews").find(and(eq("audit_id",id),eq("id",rid)))
+                .projection(fields("id building status revoked_at created_at auditor_name credential scope observations limitations analysis signature_images signed_at")).first();
+        if (record==null) throw new ResponseStatusException(NOT_FOUND);
+        if ("pending".equals(record.get("status"))) throw new ResponseStatusException(CONFLICT);
+        if (record.get("revoked_at")!=null) throw new ResponseStatusException(GONE);
+        try (var pdf=new EnergyPdf()) { return pdf.review(record,origin); }
+    }
+
+    private static Double total(List<Document> rows,String key) {
+        if (rows.isEmpty()) return null;
+        double sum=0;
+        for (var row:rows) {
+            if (!(row.get(key) instanceof Number n)) return null;
+            sum+=n.doubleValue();
+        }
+        return sum;
+    }
+
+    static Document summary(List<Document> rows,List<String> expected,Object area) {
+        var missing=new TreeSet<>(expected);
+        var accounts=new HashSet<String>();
+        var findings=new ArrayList<String>();
+        for (var row:rows) {
+            var month=row.getString("month");
+            missing.remove(month);
+            if (row.get("account") instanceof String account && !account.isBlank()) accounts.add(account);
+            if (row.get("demand_unit")!=null && row.get("recorded_demand") instanceof Number recorded) {
+                if (row.get("contract_demand") instanceof Number contracted && contracted.doubleValue()>0
+                        && recorded.doubleValue()/contracted.doubleValue()<.75)
+                    findings.add(month+" | Demand review | Recorded demand below 75% of contract demand. Verify annual peak and tariff floor.");
+                if (row.get("billed_demand") instanceof Number billed && billed.doubleValue()>recorded.doubleValue())
+                    findings.add(month+" | Billing floor | Billed demand exceeds recorded demand. Check the minimum demand rule.");
+            }
+            if (row.get("pf") instanceof Number pf && pf.doubleValue()<.9)
+                findings.add(month+" | Power factor | Verify tariff and investigate the electrical system.");
+            if (row.get("wheeling_kwh") instanceof Number wheeling && wheeling.doubleValue()>0)
+                findings.add(month+" | Open access | Request supplier invoice and settlement statement before calculating savings.");
+        }
+        boolean mismatch=accounts.size()>1;
+        if (mismatch) findings.add("Account mismatch. Separate and reconcile before aggregating.");
+        boolean complete=missing.isEmpty() && !mismatch;
+        Double kwh=mismatch?null:total(rows,"kwh");
+        Double epi=complete && rows.size()==expected.size() && kwh!=null && area instanceof Number size && size.doubleValue()>0
+                ? kwh/size.doubleValue() : null;
+        return new Document("confirmed_bills",rows.size()).append("missing_months",new ArrayList<>(missing))
+                .append("total_kwh",kwh).append("total_payable",mismatch?null:total(rows,"payable"))
+                .append("complete",complete).append("epi_screening",epi).append("findings",findings);
+    }
+
+    @GetMapping("/audits/{id}/report")
+    ResponseEntity<byte[]> report(@PathVariable String id,@RequestAttribute("actor") Actor actor) throws IOException {
+        var audit=inputs(id,actor);
+        if (audit.getInteger("workflow_version",1)>=2 || audit.get("analysis_report_id")!=null) return generated(id,actor);
+        var expected=audit.getList("expected",String.class,List.of());
+        var rows=new ArrayList<Document>();
+        db.getCollection("energy_bills").find(and(eq("audit_id",id),eq("confirmed",true),in("month",expected)))
+                .projection(fields("data month")).sort(new Document("month",1)).limit(300)
+                .forEach(b -> {
+                    if (b.get("data") instanceof Document data && b.get("month").equals(data.get("month"))) rows.add(data);
+                });
+        try (var pdf=new EnergyPdf()) { return pdf.preliminary(audit,rows,summary(rows,expected,audit.get("area"))); }
+    }
+
 }

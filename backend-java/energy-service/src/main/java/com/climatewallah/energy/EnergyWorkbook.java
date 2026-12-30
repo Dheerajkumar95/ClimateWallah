@@ -61,12 +61,19 @@ final class EnergyWorkbook {
                     var sheet=uploaded.getSheetAt(i);
                     var original=template.getSheetAt(i);
                     String name=original.getSheetName();
-                    if (!name.equals(sheet.getSheetName()) || sheet.getLastRowNum()>=500) throw new IOException();
+                    if (!name.equals(sheet.getSheetName())) throw new IOException();
                     if (name.startsWith("0_")) continue;
                     var rows=new ArrayList<List<Document>>();
-                    for (int r=0;r<=sheet.getLastRowNum();r++) {
+                    // The supplied workbook styles empty rows through row 1000.
+                    int last=-1;
+                    for (var physical:sheet) {
+                        if (physical.getPhysicalNumberOfCells()==0) continue;
+                        if (physical.getRowNum()>=500 || physical.getLastCellNum()>50) throw new IOException();
+                        last=Math.max(last,physical.getRowNum());
+                    }
+                    for (int r=0;r<=last;r++) {
                         var row=sheet.getRow(r);
-                        if (row!=null && row.getLastCellNum()>50) throw new IOException();
+
                         var base=original.getRow(r);
                         var cells=new ArrayList<Document>();
                         for (int c=0;c<50;c++) {
