@@ -3,6 +3,10 @@ package com.climatewallah.energy;
 import com.mongodb.client.MongoDatabase;
 import jakarta.servlet.http.*;
 import java.time.*;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import javax.imageio.ImageIO;
+import org.springframework.web.multipart.MultipartFile;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -172,4 +176,66 @@ final class EnergyReview {
                 event(audit,actor,"visit completed",new Document("visit_id",vid),"Site visit completed"));
         return new Document("ok",true);
     }
+
+    @GetMapping("/audits/{id}/professional-reviews")
+    List<Document> reviews(@PathVariable String id,@RequestAttribute("actor") Actor actor) {
+        workspace.audit(id,actor);
+        return db.getCollection("energy_reviews").find(and(eq("audit_id",id),ne("status","pending")))
+                .projection(new Document("_id",0).append("bills",0).append("analysis",0).append("building_form",0)
+                        .append("signature_images",0).append("pendingActivity",0))
+                .sort(new Document("created_at",-1)).limit(100).into(new ArrayList<>());
+    }
+
+    private static String image(MultipartFile part) {
+        if (part.getSize()>1_000_000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
+        try (var stream=part.getInputStream(); var input=ImageIO.createImageInputStream(stream)) {
+            var readers=ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IOException();
+            var reader=readers.next();
+            try {
+                reader.setInput(input,true,true);
+                if (!Set.of("jpeg","png","webp").contains(reader.getFormatName().toLowerCase(Locale.ROOT)))
+                    throw new IOException();
+                int w=reader.getWidth(0),h=reader.getHeight(0);
+                if (w<1 || h<1 || (long)w*h>4_000_000) throw new IOException();
+                double scale=Math.min(1d,700d/Math.max(w,h));
+                var result=new BufferedImage(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),BufferedImage.TYPE_INT_RGB);
+                var graphics=result.createGraphics();
+                try {
+                    graphics.drawImage(reader.read(0),0,0,result.getWidth(),result.getHeight(),java.awt.Color.WHITE,null);
+                } finally { graphics.dispose(); }
+                var bytes=new ByteArrayOutputStream();
+                if (!ImageIO.write(result,"jpeg",bytes)) throw new IOException();
+                return Base64.getEncoder().encodeToString(bytes.toByteArray());
+            } finally { reader.dispose(); }
+        } catch (IOException | RuntimeException ex) {
+            throw new ResponseStatusException(BAD_REQUEST,"Invalid signature or seal image");
+        }
+    }
+
+    @PostMapping("/audits/{id}/professional-reviews/{rid}/sign")
+    Document sign(@PathVariable String id,@PathVariable String rid,@RequestAttribute("actor") Actor actor,
+            @RequestParam(defaultValue="false") boolean attested,@RequestParam MultipartFile signature,@RequestParam MultipartFile seal) {
+        actor.require("auditor");
+        var audit=workspace.audit(id,actor);
+        if (!attested) throw new ResponseStatusException(BAD_REQUEST);
+        var filter=and(eq("audit_id",id),eq("id",rid),eq("auditor_id",actor.id()),ne("status","pending"),
+                exists("revoked_at",false),exists("signature_images",false));
+        if (db.getCollection("energy_reviews").countDocuments(filter)==0) throw new ResponseStatusException(CONFLICT);
+        var images=new Document("signature",image(signature)).append("seal",image(seal));
+        activity.change("energy_reviews",filter,combine(set("signature_images",images),set("signed_at",Instant.now().toString())),
+                event(audit,actor,"professional review signed by auditor",new Document("review_id",rid),"Signed professional review available"));
+        return new Document("ok",true);
+    }
+
+    @PostMapping("/audits/{id}/professional-reviews/{rid}/revoke")
+    Document revoke(@PathVariable String id,@PathVariable String rid,@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
+        actor.require("admin");
+        var audit=workspace.audit(id,actor);
+        activity.change("energy_reviews",and(eq("audit_id",id),eq("id",rid),exists("revoked_at",false)),
+                combine(set("revoked_at",Instant.now().toString()),set("revoked_by",actor.id()),set("revocation_reason",text(body,"reason",3,500))),
+                event(audit,actor,"professional review revoked",new Document("review_id",rid),"Professional review revoked"));
+        return new Document("ok",true);
+    }
+
 }

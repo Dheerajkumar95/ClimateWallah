@@ -20,7 +20,7 @@ final class EnergyActivity {
     private final MongoDatabase db;
     private final MongoCollection<Document> inbox;
     private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
-            "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages","energy_bills");
+            "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages","energy_bills","energy_reviews");
 
     EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views) {
         this.db=db;

@@ -491,4 +491,43 @@ class EnergyHttpTest {
         assertEquals(pdf,call("GET",list+"/"+id,"","auditor",false).body());
     }
 
+
+    private int signReview(String who,boolean attest) throws Exception {
+        var png=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(3,3,1),"png",png);
+        var body=new java.io.ByteArrayOutputStream();
+        for (var field:java.util.List.of("signature","seal")) {
+            body.write(("--cw-test\r\nContent-Disposition: form-data; name=\""+field+"\"; filename=\"test.png\"\r\nContent-Type: image/png\r\n\r\n").getBytes());
+            body.write(png.toByteArray());
+            body.write("\r\n".getBytes());
+        }
+        body.write("--cw-test--\r\n".getBytes());
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/energy/audits/a/professional-reviews/r/sign?attested="+attest))
+                .header("Content-Type","multipart/form-data; boundary=cw-test")
+                .header("X-CSRF-Token","test").header("Cookie","access_token="+who+"; csrf_token=test")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        return http.send(req,HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test void professionalReviewIsScopedAndCannotBeSignedOrRevokedTwice() throws Exception {
+        assigned();
+        var records=db.getCollection("energy_reviews");
+        records.insertOne(new Document("id","r").append("audit_id","a").append("status","issued")
+                .append("auditor_id","auditor").append("analysis","sensitive"));
+        records.insertOne(new Document("id","pending-id").append("audit_id","a").append("status","pending"));
+        assertEquals(403,signReview("enabled",true));
+        assertEquals(400,signReview("auditor",false));
+        assertEquals(200,signReview("auditor",true));
+        assertEquals(409,signReview("auditor",true));
+        var list=call("GET","audits/a/professional-reviews","","enabled",false);
+        assertEquals(200,list.statusCode());
+        assertTrue(list.body().contains("signed_at"));
+        assertFalse(list.body().matches("(?s).*(signature_images|sensitive|pending-id).*"));
+        var reason=new Document("reason","Correction required");
+        String path="professional-reviews/r/revoke";
+        assertEquals(403,send(path,"auditor",reason).statusCode());
+        assertEquals(200,send(path,"admin",reason).statusCode());
+        assertEquals(409,send(path,"admin",reason).statusCode());
+    }
+
 }
