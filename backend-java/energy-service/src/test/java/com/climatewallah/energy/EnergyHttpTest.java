@@ -530,4 +530,43 @@ class EnergyHttpTest {
         assertEquals(409,send(path,"admin",reason).statusCode());
     }
 
+
+    @Test void tariffPeriodsAreInclusiveAndAdminOnly() throws Exception {
+        var rule=new Document("provider","Utility").append("tariff","Office").append("unit","kW")
+                .append("start","2025-01").append("end","2025-04").append("floor",0.9).append("rate",42).append("source","Published order");
+        assertEquals(403,call("POST","tariffs",rule.toJson(),"auditor",true).statusCode());
+        assertEquals(200,call("POST","tariffs",rule.toJson(),"admin",true).statusCode());
+        rule.append("start","2025-04").append("provider","UTILITY").append("end","2025-06");
+        assertEquals(409,call("POST","tariffs",rule.toJson(),"admin",true).statusCode());
+        assertEquals(200,call("POST","tariffs",rule.append("start","2025-05").toJson(),"admin",true).statusCode());
+        assertEquals(400,call("POST","tariffs",rule.append("start","2025-07").toJson(),"admin",true).statusCode());
+        assertEquals(2,db.getCollection("energy_tariffs").countDocuments());
+    }
+
+    @Test void onlyOwnerMayChangeLegacyWorkbookInputsAndReopenReview() throws Exception {
+        assigned();
+        var audits=db.getCollection("energy_audits");
+        var key=new Document("id","a");
+        var cells=java.util.List.of(new Document("cell","A1").append("input",false),
+                new Document("cell","A2").append("input",true).append("template_value",true));
+        audits.updateOne(key,new Document("$set",new Document("status","completed")
+                .append("workbook",new Document("Energy",java.util.List.of(cells)))));
+        var patch=new Document("sheet","Energy").append("cell","A1").append("value",123);
+        var path="audits/a/workbook";
+        assertEquals(400,call("PATCH",path,patch.toJson(),"enabled",true).statusCode());
+        patch.put("cell","A2");
+        assertEquals(404,call("PATCH",path,patch.toJson(),"other",true).statusCode());
+        assertEquals(403,call("PATCH",path,patch.toJson(),"auditor",true).statusCode());
+        assertEquals(200,call("PATCH",path,patch.toJson(),"enabled",true).statusCode());
+        var saved=audits.find(key).first();
+        assertEquals("under_review",saved.get("status"));
+        assertEquals(1,saved.get("input_revision"));
+        assertEquals(true,saved.get("report_inputs_changed"));
+        var row=(java.util.List<?>)saved.get("workbook",Document.class).getList("Energy",java.util.List.class).getFirst();
+        assertEquals(123d,((Document)row.get(1)).get("value"));
+        assertEquals(false,((Document)row.get(1)).get("template_value"));
+        audits.updateOne(key,new Document("$set",new Document("workflow_version",2)));
+        assertEquals(409,call("PATCH",path,patch.toJson(),"enabled",true).statusCode());
+    }
+
 }

@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static com.climatewallah.energy.EnergyActivity.event;
 import com.climatewallah.energy.EnergyWorkspace.Actor;
 import static com.mongodb.client.model.Filters.*;
+import org.bson.conversions.Bson;
 import static com.mongodb.client.model.Updates.*;
 import static org.springframework.http.HttpStatus.*;
 
@@ -236,6 +237,85 @@ final class EnergyReview {
                 combine(set("revoked_at",Instant.now().toString()),set("revoked_by",actor.id()),set("revocation_reason",text(body,"reason",3,500))),
                 event(audit,actor,"professional review revoked",new Document("review_id",rid),"Professional review revoked"));
         return new Document("ok",true);
+    }
+
+
+    @PatchMapping("/audits/{id}/workbook")
+    Document workbook(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
+        actor.require("client");
+        var audit=workspace.audit(id,actor);
+        if (audit.getInteger("workflow_version",1)>=2) throw new ResponseStatusException(CONFLICT);
+        if (!(body.get("sheet") instanceof String sheet) || !(body.get("cell") instanceof String cell)
+                || !body.containsKey("value")) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        Object value=body.get("value");
+        if (value instanceof String s && s.length()>2000) throw new ResponseStatusException(BAD_REQUEST);
+        if (value instanceof Number n && Double.isFinite(n.doubleValue())) value=n.doubleValue();
+        else if (value!=null && !(value instanceof String)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        var scope=and(eq("_id",audit.get("_id")),eq("client_id",actor.id()),eq("status",audit.get("status")),
+                eq("auditor_id",audit.get("auditor_id")),eq("workflow_version",audit.get("workflow_version")));
+        var current=db.getCollection("energy_audits").find(scope).projection(new Document("workbook",1)).first();
+        if (current==null) throw new ResponseStatusException(CONFLICT);
+        if (!(current.get("workbook") instanceof Document book) || !(book.get(sheet) instanceof List<?> rows))
+            throw new ResponseStatusException(NOT_FOUND);
+        // Match the original BSON before replacing it. Sheet names never become Mongo paths.
+        var before=new Document(book);
+        var target=rows.stream().filter(List.class::isInstance).flatMap(row -> ((List<?>)row).stream())
+                .filter(Document.class::isInstance).map(Document.class::cast)
+                .filter(d -> cell.equals(d.get("cell")) && Boolean.TRUE.equals(d.get("input"))).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST));
+        var changed=new Document(target).append("value",value).append("template_value",false);
+        var updatedRows=new ArrayList<Object>();
+        for (Object row:rows) {
+            if (row instanceof List<?> cells) updatedRows.add(cells.stream().map(item -> item==target ? changed : item).toList());
+            else updatedRows.add(row);
+        }
+        book.put(sheet,updatedRows);
+
+        var now=Instant.now().toString();
+        Bson mutation=combine(set("workbook",book),inc("input_revision",1),set("updated_at",now),set("report_inputs_changed",true));
+        if ("completed".equals(audit.get("status")) && audit.get("auditor_id")!=null)
+            mutation=combine(mutation,set("status","under_review"),set("review_reopened_at",now));
+        activity.change("energy_audits",and(scope,eq("workbook",before)),mutation,
+                event(audit,actor,"workbook field edited",new Document("sheet",sheet).append("cell",cell),null));
+        return new Document("ok",true);
+    }
+
+    private static double amount(Map<String,Object> body,String key,double max) {
+        if (!(body.get(key) instanceof Number n) || !Double.isFinite(n.doubleValue()) || n.doubleValue()<0 || n.doubleValue()>max)
+            throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        return n.doubleValue();
+    }
+
+    @PostMapping("/tariffs")
+    synchronized Document tariff(@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
+        actor.require("admin");
+        var provider=text(body,"provider",2,120);
+        var tariff=text(body,"tariff",1,120);
+        var unit=text(body,"unit",2,3);
+        if (!Set.of("kW","kVA").contains(unit)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        String start=text(body,"start",7,7),end=text(body,"end",7,7);
+        EnergyInput.months(start);
+        EnergyInput.months(end);
+        if (start.compareTo(end)>0) throw new ResponseStatusException(BAD_REQUEST);
+        Object historical=body.getOrDefault("historical_required",false);
+        if (!(historical instanceof Boolean)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        var rule=new Document("id",UUID.randomUUID().toString()).append("provider",provider).append("tariff",tariff)
+                .append("unit",unit).append("start",start).append("end",end).append("rate",amount(body,"rate",Double.MAX_VALUE))
+                .append("floor",amount(body,"floor",1)).append("historical_required",historical)
+                .append("absolute_floor",body.containsKey("absolute_floor")?amount(body,"absolute_floor",Double.MAX_VALUE):0d)
+                .append("source",text(body,"source",5,1000)).append("approved",true).append("approved_by",actor.id())
+                .append("created_at",Instant.now().toString());
+        var rules=db.getCollection("energy_tariffs");
+        var overlap=and(eq("approved",true),eq("unit",unit),lte("start",end),gte("end",start));
+        try (var cursor=rules.find(overlap).projection(new Document("provider",1).append("tariff",1)).iterator()) {
+            while (cursor.hasNext()) {
+                var old=cursor.next();
+                if (provider.equalsIgnoreCase(old.getString("provider")) && tariff.equalsIgnoreCase(old.getString("tariff")))
+                    throw new ResponseStatusException(CONFLICT);
+            }
+        }
+        rules.insertOne(new Document(rule));
+        return rule;
     }
 
 }
