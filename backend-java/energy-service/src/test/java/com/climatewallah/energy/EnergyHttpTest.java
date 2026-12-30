@@ -600,4 +600,38 @@ class EnergyHttpTest {
         assertEquals(1,db.getCollection("energy_ai_reports").countDocuments(new Document("audit_id",id)));
     }
 
+
+    @Test void workbookImportAndExportKeepTypedInputsAndDoNotExecuteText() throws Exception {
+        assigned();
+        byte[] template;
+        try (var in=getClass().getResourceAsStream("/template.xlsx")) { template=in.readAllBytes(); }
+        var body=new java.io.ByteArrayOutputStream();
+        body.write("--cw-xlsx\r\nContent-Disposition: form-data; name=\"file\"; filename=\"template.xlsx\"\r\nContent-Type: application/octet-stream\r\n\r\n".getBytes());
+        body.write(template);
+        body.write("\r\n--cw-xlsx--\r\n".getBytes());
+        var path="audits/a/workbook";
+        var url="http://127.0.0.1:"+port+"/api/energy/"+path;
+        var req=HttpRequest.newBuilder(URI.create(url))
+                .header("Content-Type","multipart/form-data; boundary=cw-xlsx")
+                .header("X-CSRF-Token","test").header("Cookie","access_token=enabled; csrf_token=test")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        assertEquals(400,multipart(path,"enabled","bad.xlsx","broken").statusCode());
+        var response=http.send(req,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        assertEquals(12,Document.parse(response.body()).get("sheets"));
+        var patch=new Document("sheet","1_Project_Site").append("cell","D6").append("value","=1+2");
+        assertEquals(200,call("PATCH",path,patch.toJson(),"enabled",true).statusCode());
+        assertEquals(404,call("GET",path+"/export","","other",false).statusCode());
+        var download=HttpRequest.newBuilder(URI.create(url+"/export")).header("Cookie","access_token=auditor").GET().build();
+        var result=http.send(download,HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,result.statusCode());
+        try (var book=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(result.body()))) {
+            var item=book.getSheet("1_Project_Site").getRow(5).getCell(3);
+            assertEquals(org.apache.poi.ss.usermodel.CellType.STRING,item.getCellType());
+            assertEquals("=1+2",item.getStringCellValue());
+        }
+        db.getCollection("energy_audits").updateOne(new Document("id","a"),new Document("$set",new Document("workflow_version",2)));
+        assertEquals(409,http.send(req,HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
 }
