@@ -167,19 +167,3 @@ final class PublicMedia {
                 .body(buffer.toByteArray());
     }
 }
-
-@RestController
-@Profile("content-preview & rehearsal")
-@RequestMapping("/api")
-final class MediaDownloads {
-    private final PublicMedia media;
-    MediaDownloads(PublicMedia media) { this.media=media; }
-
-    @GetMapping("/uploads/images/{filename}")
-    ResponseEntity<byte[]> imageFile(@PathVariable String filename) { return media.serve("images",filename); }
-    @GetMapping("/uploads/documents/{filename}")
-    ResponseEntity<byte[]> documentFile(@PathVariable String filename) { return media.serve("documents",filename); }
-    @GetMapping("/uploads/payment/{filename}")
-    ResponseEntity<byte[]> paymentFile(@PathVariable String filename) { return media.serve("payment",filename); }
-
-}
