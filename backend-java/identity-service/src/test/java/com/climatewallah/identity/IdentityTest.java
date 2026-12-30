@@ -237,4 +237,55 @@ class IdentityTest {
         assertEquals(403,call(path,"",cookies,true).statusCode());
     }
 
+
+    @Test void profileImagesAreScopedAndReencoded() throws Exception {
+        var client=login();
+        var path="/api/workspace/profile/avatar";
+        var url=URI.create("http://127.0.0.1:"+port+path);
+        var cookie="access_token="+client.get("access_token")+"; csrf_token="+client.get("csrf_token");
+        var bytes=new java.io.ByteArrayOutputStream();
+        bytes.write("--avatar\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.png\"\r\nContent-Type: image/png\r\n\r\n".getBytes());
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(512,128,2),"png",bytes);
+        bytes.write("\r\n--avatar--\r\n".getBytes());
+        var upload=HttpRequest.newBuilder(url).header("Cookie",cookie).header("Content-Type","multipart/form-data; boundary=avatar")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray()));
+        assertEquals(403,http.send(upload.build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        var response=http.send(upload.header("X-CSRF-Token",client.get("csrf_token")).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        assertTrue(Document.parse(response.body()).getString("avatar_url").startsWith(path+"?version="));
+        var get=HttpRequest.newBuilder(url).header("Cookie",cookie);
+        var image=http.send(get.GET().build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,image.statusCode());
+        var png=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(image.body()));
+        assertEquals(256,png.getWidth());
+        assertEquals(64,png.getHeight());
+        assertEquals(403,http.send(get.DELETE().build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        var removed=http.send(get.header("X-CSRF-Token",client.get("csrf_token")).DELETE().build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,removed.statusCode());
+        assertNull(Document.parse(removed.body()).get("avatar_url"));
+        assertEquals(404,call(path,null,client,false).statusCode());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,()->AvatarImage.clean(new byte[]{1,2,3}));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,()->AvatarImage.clean(new byte[AvatarImage.LIMIT+1]));
+    }
+
+    @Test void dashboardPreferencesAreRoleBound() throws Exception {
+        var client=login();
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/workspace/dashboard/preferences"))
+                .header("Cookie","access_token="+client.get("access_token")+"; csrf_token="+client.get("csrf_token"))
+                .header("Content-Type","application/json");
+        var payload=new Document("density","compact").append("order",List.of("bills","energy"));
+        req.PUT(HttpRequest.BodyPublishers.ofString(payload.toJson()));
+        assertEquals(403,http.send(req.build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        req.header("X-CSRF-Token",client.get("csrf_token"));
+        assertEquals(200,http.send(req.build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        for (var invalid:List.of(List.of("leads"),List.of("energy","energy"),List.of("assigned"))) {
+            req.PUT(HttpRequest.BodyPublishers.ofString(new Document("order",invalid).toJson()));
+            assertEquals(422,http.send(req.build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        }
+        var saved=db.getCollection("users").find(new Document("id","abc")).first().get("dashboard_preferences",Document.class);
+        assertEquals("compact",saved.get("density"));
+        assertEquals(List.of("bills","energy"),saved.get("order"));
+        assertEquals(List.of(),saved.get("hidden"));
+    }
+
 }

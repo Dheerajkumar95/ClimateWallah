@@ -650,6 +650,7 @@
     "DELETE /api/admin/team_members/{item_id}",
     "DELETE /api/energy/audits/{id}",
     "DELETE /api/energy/audits/{id}/documents/{did}",
+    "DELETE /api/workspace/profile/avatar",
     "GET /api/admin/about",
     "GET /api/admin/assessment-results",
     "GET /api/admin/assessment_questions",
@@ -802,6 +803,7 @@
     "POST /api/reviewer/notifications/{notification_id}/read",
     "POST /api/workspace/notifications/read-all",
     "POST /api/workspace/notifications/{notification_id}/read",
+    "POST /api/workspace/profile/avatar",
     "PUT /api/admin/about",
     "PUT /api/admin/assessment_questions/{item_id}",
     "PUT /api/admin/blog_posts/{item_id}",
@@ -823,6 +825,7 @@
     "PUT /api/energy/audits/{id}/form/{section_id}",
     "PUT /api/energy/audits/{id}/room/receipts",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}",
+    "PUT /api/workspace/dashboard/preferences",
     "PUT /api/workspace/profile"
   ],
   "ports": {
@@ -854,6 +857,7 @@
     "DELETE /api/admin/team_members/{item_id}": "public-service/ContentAdmin.java",
     "DELETE /api/energy/audits/{id}": "energy-service/EnergyPortfolio.java",
     "DELETE /api/energy/audits/{id}/documents/{did}": "energy-service/EnergyDocuments.java",
+    "DELETE /api/workspace/profile/avatar": "identity-service/WorkspaceProfile.java",
     "GET /api/admin/about": "public-service/ContentAdmin.java",
     "GET /api/admin/assessment-results": "public-service/OutreachAdmin.java",
     "GET /api/admin/assessment_questions": "public-service/ContentAdmin.java",
@@ -1007,6 +1011,7 @@
     "POST /api/reviewer/notifications/{notification_id}/read": "insights-service/Notifications.java",
     "POST /api/workspace/notifications/read-all": "insights-service/Notifications.java",
     "POST /api/workspace/notifications/{notification_id}/read": "insights-service/Notifications.java",
+    "POST /api/workspace/profile/avatar": "identity-service/WorkspaceProfile.java",
     "POST /internal/assessment/decision": "certification-service/AssessmentRules.java",
     "POST /internal/assessment/filing": "certification-service/FilingRules.java",
     "POST /internal/assessment/score": "certification-service/AssessmentRules.java",
@@ -1045,6 +1050,7 @@
     "PUT /api/energy/audits/{id}/form/{section_id}": "energy-service/EnergyForms.java",
     "PUT /api/energy/audits/{id}/room/receipts": "energy-service/EnergyRoom.java",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}": "energy-service/EnergyRoom.java",
+    "PUT /api/workspace/dashboard/preferences": "identity-service/WorkspaceProfile.java",
     "PUT /api/workspace/profile": "identity-service/WorkspaceProfile.java"
   },
   "workspace_reads": [
