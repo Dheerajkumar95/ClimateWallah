@@ -24,6 +24,8 @@ class EnergyStore {
             if (coll.equals("actions") || coll.equals("events") || coll.equals("scenarios"))
                 rows.createIndex(new Document("audit_id",1).append("created_at",-1));
         }
+        db.getCollection("energy_bills").createIndex(new Document("audit_id",1).append("confirmed",1).append("month",1));
+        db.getCollection("energy_tariffs").createIndex(new Document("approved",1).append("start",1).append("end",1));
         return db;
     }
 }

@@ -50,7 +50,7 @@ final class EnergyWorkspace {
         var query=new Document("id",id).append("status",new Document("$ne","deleted"));
         if (!actor.role().equals("admin")) query.put(actor.role().equals("client") ? "client_id" : "auditor_id",actor.id());
         var audit=db.getCollection("energy_audits").find(query)
-                .projection(new Document("id",1).append("is_demo",1).append("demo_batch_id",1))
+                .projection(new Document("id",1).append("is_demo",1).append("demo_batch_id",1).append("expected",1))
                 .maxTime(3,TimeUnit.SECONDS).first();
         if (audit==null) throw new ResponseStatusException(NOT_FOUND);
         return audit;
@@ -159,4 +159,47 @@ final class EnergyWorkspace {
         log(audit,actor,"action status updated");
         return Map.of("ok",true);
     }
+
+    @GetMapping("/tariffs")
+    List<Document> tariffs(@RequestAttribute("actor") Actor actor) {
+        actor.require("admin","auditor");
+        return db.getCollection("energy_tariffs").find().projection(new Document("_id",0))
+                .sort(new Document("created_at",-1)).limit(300).maxTime(3,TimeUnit.SECONDS).into(new ArrayList<>());
+    }
+
+    @PostMapping("/audits/{id}/scenarios")
+    Document saveScenario(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
+        var audit=audit(id,actor);
+        if (!(body.get("title") instanceof String title) || title.length()<2 || title.length()>150
+                || !(body.get("kind") instanceof String kind) || !Set.of("tod","open_access","equipment","demand").contains(kind)
+                || !(body.get("inputs") instanceof Map<?,?> raw) || raw.size()>8)
+            throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        var inputs=new Document();
+        for (var field : raw.entrySet()) {
+            Object value=field.getValue();
+            if (!(field.getKey() instanceof String key) || !key.matches("[a-z_]{1,100}")
+                    || !(value instanceof Number n && Double.isFinite(n.doubleValue()) || value instanceof String s && s.length()<=100))
+                throw new ResponseStatusException(BAD_REQUEST);
+            inputs.put(key,value);
+        }
+        Document result;
+        if ("demand".equals(kind)) {
+            var expected=audit.getList("expected",String.class);
+            if (!(inputs.get("month") instanceof String month) || expected==null || !expected.contains(month))
+                throw new ResponseStatusException(BAD_REQUEST);
+            var bills=db.getCollection("energy_bills").find(and(eq("audit_id",id),eq("confirmed",true),in("month",expected)))
+                    .projection(new Document("month",1).append("confirmed",1).append("data",1))
+                    .limit(13).maxTime(3,TimeUnit.SECONDS).into(new ArrayList<>());
+            var rules=db.getCollection("energy_tariffs").find(and(eq("approved",true),lte("start",month),gte("end",month)))
+                    .limit(1001).maxTime(3,TimeUnit.SECONDS).into(new ArrayList<>());
+            if (rules.size()>1000) throw new ResponseStatusException(BAD_REQUEST);
+            result=Savings.demand(inputs,expected,bills,rules);
+        } else result=Savings.calculate(kind,inputs);
+        var row=new Document("kind",kind).append("inputs",inputs).append("title",title).append("result",result)
+                .append("audit_id",id).append("actor_id",actor.id());
+        insert("energy_scenarios",row,batch(audit));
+        log(audit,actor,"scenario saved");
+        return row;
+    }
+
 }

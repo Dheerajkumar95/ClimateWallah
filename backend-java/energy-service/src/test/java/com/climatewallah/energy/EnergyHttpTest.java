@@ -111,4 +111,34 @@ class EnergyHttpTest {
         audits.updateOne(query,new Document("$set",new Document("status","deleted")));
         assertEquals(404,call("GET",base+"actions","","admin",false).statusCode());
     }
+
+    @Test void scenarioHistoryIsScoped() throws Exception {
+        var audit=post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01"));
+        String path="audits/"+audit.get("id")+"/scenarios";
+        var data=new Document("kind","tod").append("title","Night load").append("inputs",
+                new Document("source_units",100).append("shift_units",33).append("source_rate",8.755).append("target_rate",4.25));
+        assertEquals(404,call("POST",path,data.toJson(),"other",true).statusCode());
+        assertEquals("scenario_only",post(path,data).get("result",Document.class).get("status"));
+        assertTrue(call("GET",path,"","enabled",false).body().contains("Night load"));
+        assertEquals(404,call("GET",path,"","other",false).statusCode());
+        assertEquals(403,call("GET","tariffs","","enabled",false).statusCode());
+        assertEquals(200,call("GET","tariffs","","auditor",false).statusCode());
+    }
+
+    @Test void verificationExcludesPrivateFields() throws Exception {
+        String id=UUID.randomUUID().toString();
+        var reviews=db.getCollection("energy_reviews");
+        reviews.insertOne(new Document("id",id).append("status","pending").append("signature_images",List.of("private"))
+                .append("client_id","secret"));
+        assertEquals(404,call("GET","verify/"+id,"",null,false).statusCode());
+        reviews.updateOne(new Document("id",id),new Document("$set",new Document("status","issued")));
+        var response=call("GET","verify/"+id,"",null,false);
+        assertEquals(200,response.statusCode());
+        assertFalse(response.body().contains("secret"));
+        assertFalse(response.body().contains("signature_images"));
+        assertTrue(Document.parse(response.body()).getBoolean("signature_attached"));
+        reviews.updateOne(new Document("id",id),new Document("$set",new Document("revoked_at","2026-05-01")));
+        assertTrue(call("GET","verify/"+id,"",null,false).body().contains("revoked"));
+    }
+
 }
