@@ -40,7 +40,7 @@ final class Sessions {
                 .path(name.equals("cw_refresh") ? "/api" : "/").build().toString());
     }
 
-    private static void check(Document s, HttpServletRequest req) {
+    static void check(Document s, HttpServletRequest req) {
         String expected = s.getString("csrf");
         if (!expected.equals(cookie(req,"csrf_token")) || !expected.equals(req.getHeader("X-CSRF-Token"))) {
             throw new ResponseStatusException(FORBIDDEN);

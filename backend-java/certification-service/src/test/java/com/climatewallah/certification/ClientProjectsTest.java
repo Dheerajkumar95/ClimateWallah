@@ -54,6 +54,17 @@ class ClientProjectsTest {
             try {
                 db.getCollection("certification_projects").insertMany(List.of(fixture(),
                         fixture().append("client_id","two"), fixture().append("status","deleted")));
+                var catalog = new CertificationCatalog(db);
+                db.getCollection("certification_types").insertMany(List.of(
+                        new Document("code","WELL").append("active",true),
+                        new Document("code","OLD").append("active",false)));
+                for (String status : List.of("published","published","draft"))
+                    db.getCollection("certification_checklists").insertOne(new Document("status",status)
+                            .append("certification_code","WELL").append("project_type",status.equals("draft")?"Private":"Office"));
+                assertEquals(1,catalog.list().size());
+                assertEquals(true,catalog.type("well").get("coming_soon"));
+                assertEquals(List.of("Office"),catalog.type("well").get("configured_project_types"));
+                assertThrows(ResponseStatusException.class,()->catalog.type("OLD"));
                 var api = new ClientProjects(db,auth.getAddress().getPort());
                 var response = new MockHttpServletResponse();
                 assertEquals(1,api.list("valid",response).size());

@@ -1,0 +1,104 @@
+package com.climatewallah.catalog;
+
+import com.mongodb.client.MongoDatabase;
+import org.bson.Document;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.*;
+import java.net.URI;
+import java.net.http.*;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles({"rehearsal","content-preview"})
+@EnabledIfEnvironmentVariable(named="CW_TEST_MONGO",matches="true")
+class ContentAdminTest {
+    static final String NAME="cw_public_preview_t"+UUID.randomUUID().toString().substring(0,8);
+    @DynamicPropertySource static void config(DynamicPropertyRegistry props) {
+        props.add("cw.catalog.identity-port",()->identity.getAddress().getPort());
+        props.add("cw.catalog.database",()->NAME);
+        props.add("cw.catalog.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
+    }
+
+    @LocalServerPort int port;
+    @Autowired MongoDatabase db;
+    final HttpClient http=HttpClient.newHttpClient();
+
+
+    static final com.sun.net.httpserver.HttpServer identity = startIdentity();
+
+    static com.sun.net.httpserver.HttpServer startIdentity() {
+        try {
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+            server.createContext("/internal/content/authorize", exchange -> {
+                var headers = exchange.getRequestHeaders();
+                boolean ok = "Bearer enabled".equals(headers.getFirst("Authorization"))
+                        && ("write=false".equals(exchange.getRequestURI().getQuery())
+                        || ("csrf_token=test".equals(headers.getFirst("Cookie"))
+                        && "test".equals(headers.getFirst("X-CSRF-Token"))));
+                byte[] bytes = new Document("email","editor@example.test").toJson().getBytes();
+                exchange.sendResponseHeaders(ok ? 200 : 403,bytes.length);
+                try (var out = exchange.getResponseBody()) { out.write(bytes); }
+            });
+            server.start();
+            return server;
+        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+
+    @AfterAll static void stop() { identity.stop(0); }
+    @AfterEach void cleanup() { assertEquals(NAME,db.getName()); db.drop(); }
+
+    HttpResponse<String> call(String method,String path,String body,String token,boolean csrf) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
+                .header("Content-Type","application/json").header("X-Role","admin")
+                .method(method,HttpRequest.BodyPublishers.ofString(body));
+        if (token!=null) req.header("Cookie","access_token="+token+"; csrf_token=test");
+        if (csrf) req.header("X-CSRF-Token","test");
+        return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    HttpResponse<String> edit(String method,String path,String data) throws Exception {
+        return call(method,"admin/"+path,data,"enabled",true);
+    }
+
+    @Test void contentRoundTrip() throws Exception {
+        assertEquals(401,call("GET","admin/services","",null,false).statusCode());
+        assertEquals(403,call("GET","admin/services","","client",false).statusCode());
+        assertEquals(403,call("POST","admin/services","{}","enabled",false).statusCode());
+        for (String name : ContentAdmin.COLLECTIONS) assertEquals(200,edit("GET",name,"").statusCode(),name);
+        String data = new Document("title","Green Works").append("active",true).append("id","fake").toJson();
+        var first = Document.parse(edit("POST","services",data).body());
+        assertEquals("editor@example.test",first.get("created_by"));
+        assertNotEquals("fake",first.get("id"));
+        assertEquals("green-works-2",Document.parse(edit("POST","services",data).body()).get("slug"));
+        var path = "services/"+first.get("id");
+        assertEquals(200,edit("GET",path,"").statusCode());
+        assertEquals(200,edit("PUT",path,new Document("title","Plan").toJson()).statusCode());
+        assertTrue(edit("GET","services?search=Plan","").body().contains("Plan"));
+        assertEquals(200,edit("PATCH","services/reorder/apply",new Document("ids",List.of(first.get("id"))).toJson()).statusCode());
+        assertEquals(400,edit("PATCH","users/reorder/apply","{}").statusCode());
+        assertEquals(200,edit("DELETE",path,"").statusCode());
+        assertEquals(404,edit("GET",path,"").statusCode());
+        assertEquals(200,edit("PUT","about",data).statusCode());
+        assertTrue(edit("GET","about","").body().contains("Green Works"));
+    }
+
+    @Test void staffAreSeparateFromInvites() throws Exception {
+        var staff = new Document("name","Member").append("active",true);
+        assertEquals(200,edit("POST","team_members",staff.toJson()).statusCode());
+        staff.append("email","private@example.test");
+        assertEquals(400,edit("POST","team_members",staff.toJson()).statusCode());
+        db.getCollection("team_members").insertOne(staff);
+        assertEquals(1,db.getCollection("public_staff").countDocuments());
+        for (var page : List.of("home","team")) {
+            var result = call("GET","public/"+page,"",null,false);
+            assertEquals(200,result.statusCode());
+            assertTrue(result.body().contains("Member"));
+            assertFalse(result.body().contains("@"));
+        }
+    }
+}

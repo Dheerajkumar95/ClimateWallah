@@ -19,7 +19,7 @@ final class CatalogCache implements AutoCloseable {
     private volatile long retryAt;
 
     CatalogCache(@Value("${cw.catalog.redis:}") String uri, @Value("${cw.catalog.database}") String db) {
-        key = "cw:catalog:v1:" + db + ":active-services";
+        key = "cw:catalog:v2:" + db + ":active-services";
         if (uri.isBlank()) {
             client = null;
         } else {
@@ -67,7 +67,13 @@ final class CatalogCache implements AutoCloseable {
     }
 
     void invalidate() {
-        if (client != null) connected().sync().del(key);
+        if (client == null) return;
+        try {
+            connected().sync().del(key);
+        } catch (RedisException unavailable) {
+            // The database write has committed. Bypass old cache entries until expiry.
+            retryAt = System.currentTimeMillis() + 31000;
+        }
     }
 
     @Override public void close() {

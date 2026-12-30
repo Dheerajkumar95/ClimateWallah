@@ -1,0 +1,32 @@
+package com.climatewallah.identity;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Local introspection for website administration. Never registered on the public edge. */
+@RestController
+final class ContentAccess {
+    private final Accounts accounts;
+    private final Sessions sessions;
+
+    ContentAccess(Accounts accounts, Sessions sessions) {
+        this.accounts = accounts;
+        this.sessions = sessions;
+    }
+
+    @PostMapping("/internal/content/authorize")
+    Map<String,String> authorize(@RequestParam boolean write, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        var session = sessions.access(request);
+        var account = accounts.current(session);
+        if (!"admin".equals(account.get("role")) || !Boolean.FALSE.equals(account.getOrDefault("delegated",false))
+                || !(account.get("email") instanceof String email) || email.isBlank())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (write) Sessions.check(session, request);
+        return Map.of("email",email);
+    }
+}

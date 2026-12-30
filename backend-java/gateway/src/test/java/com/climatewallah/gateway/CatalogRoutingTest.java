@@ -27,6 +27,8 @@ class CatalogRoutingTest {
         });
         catalog.start();
         props.add("cw.edge.catalog", () -> "http://127.0.0.1:"+catalog.getAddress().getPort());
+        props.add("cw.edge.certification-catalog", () -> "true");
+        props.add("cw.edge.certification", () -> "http://127.0.0.1:"+catalog.getAddress().getPort());
         props.add("cw.edge.legacy", () -> "http://127.0.0.1:1");
     }
 
@@ -35,7 +37,8 @@ class CatalogRoutingTest {
     @Test void catalogTakesPrecedenceAndLeavesIdentityPrivate() throws Exception {
         var client = HttpClient.newHttpClient();
         for (String path : new String[]{"/api/public/projects?featured=true", "/api/public/services",
-                "/api/public/blogs/green-1","/api/public/settings","/api/admin/auth/me"}) {
+                "/api/public/blogs/green-1","/api/public/home","/api/public/events",
+                "/api/public/certification-types","/api/public/certification-types/IGBC","/api/public/settings","/api/admin/auth/me"}) {
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
                     .header("Cookie","private=value").timeout(Duration.ofSeconds(8)).GET().build();
             var result = client.send(request,HttpResponse.BodyHandlers.ofString());

@@ -37,7 +37,7 @@ final class PublicCatalog {
     PublicCatalog(MongoDatabase db, CatalogCache cache) { this.db=db; this.cache=cache; }
 
     private FindIterable<Document> find(String name, Bson query) {
-        return db.getCollection(name).find(query).projection(new Document("_id",0)).maxTime(3,TimeUnit.SECONDS);
+        return db.getCollection(name).find(query).projection(new Document("_id",0).append("created_by",0).append("updated_by",0)).maxTime(3,TimeUnit.SECONDS);
     }
 
     private List<Document> active(String name) {
@@ -151,6 +151,50 @@ final class PublicCatalog {
         });
         return projects ? Map.of("items",items,"categories",categories,"locations",locations)
                 : Map.of("items",items,"categories",categories);
+    }
+
+
+    @GetMapping("/team")
+    List<Document> team() {
+        return find("public_staff",eq("active",true))
+                .projection(new Document("_id",0).append("id",1).append("name",1).append("designation",1)
+                        .append("credentials",1).append("biography",1).append("profile_image",1)
+                        .append("linkedin_url",1).append("display_order",1).append("active",1))
+                .sort(new Document("display_order",1)).limit(100).into(new ArrayList<>());
+    }
+
+    @GetMapping("/events")
+    Map<String,List<Document>> events() {
+        var past = new ArrayList<Document>();
+        var upcoming = new ArrayList<Document>();
+        var now = java.time.Instant.now().toString();
+        find("events",eq("active",true)).sort(new Document("event_date",-1)).limit(200)
+                .forEach(event -> (Objects.toString(event.get("event_date"),"").compareTo(now)>=0
+                        ? upcoming : past).add(event));
+        Collections.reverse(upcoming);
+        return Map.of("upcoming",upcoming,"past",past);
+    }
+
+    @GetMapping("/capability-profile")
+    Document capability() { return singleton("documents","capability"); }
+
+    @GetMapping("/home")
+    Map<String,Object> home() {
+        var published = eq("status","published");
+        var order = new Document("display_order",1);
+        var projects = find("projects",and(published,eq("featured",true))).sort(order).limit(6).into(new ArrayList<>());
+        if (projects.isEmpty()) find("projects",published).sort(order).limit(6).into(projects);
+        var blogs = find("blog_posts",published).sort(new Document("created_at",-1)).limit(3).into(new ArrayList<>());
+        var settings = singleton("website_settings","settings");
+        var result = new LinkedHashMap<String,Object>();
+        result.put("home",singleton("homepage","homepage"));
+        result.put("services",services());
+        result.put("projects",projects);
+        result.put("blogs",blogs);
+        result.put("team",team());
+        for (String field : List.of("credentials","credential_logos","collaborations"))
+            result.put(field,settings.getOrDefault(field,List.of()));
+        return result;
     }
 
 }

@@ -156,4 +156,19 @@ class IdentityTest {
         assertEquals(401, call(prefix+"me", null, cookies, false).statusCode());
     }
 
+
+    @Test void contentAuthorizationRechecksAccountAndCsrf() throws Exception {
+        String path = "/internal/content/authorize?write=";
+        assertEquals(403,call(path+"false","",login(),false).statusCode());
+        var admins = db.getCollection("admins");
+        admins.insertOne(new Document("id","cms").append("login_id","writer")
+                .append("email","writer@example.org").append("password_hash",bcrypt.encode("Testing987")));
+        var cookies = extract(call("/api/admin/auth/login",LOGIN.replace("CLI-01","writer"),Map.of(),false));
+        assertEquals(200,call(path+"false","",cookies,false).statusCode());
+        assertEquals(403,call(path+"true","",cookies,false).statusCode());
+        assertEquals(200,call(path+"true","",cookies,true).statusCode());
+        admins.updateOne(new Document("id","cms"),new Document("$set",new Document("delegated",true)));
+        assertEquals(403,call(path+"true","",cookies,true).statusCode());
+    }
+
 }

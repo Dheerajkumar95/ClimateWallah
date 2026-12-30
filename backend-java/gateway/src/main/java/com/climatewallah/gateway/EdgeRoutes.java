@@ -41,10 +41,16 @@ class EdgeRoutes {
     }
 
     @Bean
-    RouteLocator upstreams(RouteLocatorBuilder builder, Origins origins) {
+    RouteLocator upstreams(RouteLocatorBuilder builder, Origins origins,
+            @org.springframework.beans.factory.annotation.Value("${cw.edge.certification-catalog:false}") boolean certificationCatalog) {
         var routes = builder.routes()
                 .route("certification-health", r -> r.predicate(ex -> read(ex, Set.of("/api/health")))
                         .uri(origins.certification()));
+        if (certificationCatalog) {
+            routes.route("certification-types", r -> r.predicate(ex -> ex.getRequest().getMethod() == HttpMethod.GET
+                    && ex.getRequest().getURI().getRawPath().matches("/api/public/certification-types(?:/[A-Za-z0-9_-]{1,64})?"))
+                    .uri(origins.certification()));
+        }
         if (origins.catalog() != null) {
             routes.route("java-catalog", r -> r.predicate(EdgeRoutes::catalogRead).uri(origins.catalog()));
         } else if (origins.legacy() != null) {
@@ -60,7 +66,7 @@ class EdgeRoutes {
     }
 
     private static final Set<String> CATALOG_LISTS = Set.of("services", "partners", "industries",
-            "methodology", "about", "resources", "assessment-questions", "blogs", "projects");
+            "home", "events", "capability-profile", "methodology", "about", "resources", "assessment-questions", "blogs", "projects");
     private static final Set<String> CATALOG_DETAILS = Set.of("services", "industries", "legal", "blogs", "projects");
 
     static boolean allowedCatalogPath(String path) {
