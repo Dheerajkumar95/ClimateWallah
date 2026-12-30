@@ -72,6 +72,8 @@ final class EnergyActivity {
         db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
         if (event.get("notice") instanceof Document notice)
             inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options);
+        for (var alert : event.getList("alerts",Document.class,List.of()))
+            inbox.updateOne(eq("_id",alert.get("id")),new Document("$setOnInsert",alert),options);
         rows.updateOne(eq("pendingActivity.id",id),pull("pendingActivity",new Document("id",id)));
     }
 

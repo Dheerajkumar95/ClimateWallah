@@ -73,6 +73,7 @@ class EnergyHttpTest {
     @AfterEach void cleanup() {
         assertEquals(NAME,db.getName());
         notices().deleteMany(new Document());
+        members().deleteMany(new Document());
         for (var name : db.listCollectionNames()) db.getCollection(name).deleteMany(new Document());
     }
 
@@ -233,6 +234,69 @@ class EnergyHttpTest {
         assertEquals(234,months.getFirst().get("kwh"));
         assertNull(months.get(1).get("kwh"));
         assertTrue(call("GET",path+"/generation-status","","enabled",false).body().contains("idle"));
+    }
+
+
+    private com.mongodb.client.MongoCollection<Document> members() {
+        return client.getDatabase(NAME.replace("cw_energy_preview_","cw_identity_preview_")).getCollection("team_members");
+    }
+
+    private HttpResponse<String> access(String who,int version,String action) throws Exception {
+        var data=new Document("action",action).append("version",version);
+        if (action.equals("assign") || action.equals("remove")) data.append("ids",List.of("other")).append("chat",true);
+        return call("PUT","audits/a/access",data.toJson(),who,true);
+    }
+
+    private void seedTeam() {
+        assigned();
+        members().insertOne(new Document("uid","other").append("owner","one").append("id","member")
+                .append("name","Teammate").append("status","active").append("private","internal-only"));
+    }
+
+    @Test void invitationLifecycle() throws Exception {
+        seedTeam();
+        var directory=call("GET","audits/a/access","","enabled",false);
+        assertEquals(200,directory.statusCode(),directory.body());
+        assertFalse(directory.body().contains("internal-only"));
+        assertEquals(12,Document.parse(directory.body()).getList("sections",Document.class).size());
+        assertEquals(404,call("GET","audits/a/access","","other",false).statusCode());
+        var invited=access("enabled",0,"assign");
+        assertEquals(200,invited.statusCode(),invited.body());
+        assertEquals(409,access("enabled",0,"assign").statusCode());
+        assertTrue(call("GET","shared","","other",false).body().contains("pending"));
+        assertEquals(200,access("other",1,"accept").statusCode());
+        assertEquals(409,access("other",2,"accept").statusCode());
+        assertEquals(200,access("enabled",2,"assign").statusCode());
+        assertTrue(call("GET","shared","","other",false).body().contains("\"pending\":false"));
+        assertEquals(2,notices().countDocuments(new Document("user_id","other")));
+        members().updateOne(new Document("uid","other"),new Document("$set",new Document("status","blocked")));
+        assertEquals("[]",call("GET","shared","","other",false).body());
+        assertEquals(200,access("enabled",3,"remove").statusCode());
+        assertEquals(200,access("enabled",4,"auditor").statusCode());
+    }
+
+    @Test void expiredInvitationAndInvalidRights() throws Exception {
+        seedTeam();
+        var bad=new Document("version",0).append("action","assign").append("level","custom").append("ids",List.of("other"))
+                .append("sections",new Document("remove_documents","edit"));
+        assertEquals(422,call("PUT","audits/a/access",bad.toJson(),"enabled",true).statusCode());
+        assertEquals(200,access("enabled",0,"assign").statusCode());
+        db.getCollection("energy_audits").updateOne(new Document("id","a"),
+                new Document("$set",new Document("audit_members.0.expires","2020-01-01T00:00:00Z")));
+        assertEquals(409,access("other",1,"accept").statusCode());
+        assertEquals("[]",call("GET","shared","","other",false).body());
+        assertEquals(200,access("enabled",1,"assign").statusCode());
+        assertEquals(200,access("other",2,"decline").statusCode());
+    }
+
+    @Test void templateAndSchema() throws Exception {
+        var schema=call("GET","form-schema","","enabled",false);
+        assertEquals(200,schema.statusCode());
+        assertEquals(12,Document.parse(schema.body()).getList("sections",Document.class).size());
+        var response=call("GET","template","","enabled",false);
+        assertEquals(200,response.statusCode());
+        assertTrue(response.body().startsWith("PK"));
+        assertEquals(401,call("GET","template","",null,false).statusCode());
     }
 
 }

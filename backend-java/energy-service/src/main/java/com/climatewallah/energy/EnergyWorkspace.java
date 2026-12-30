@@ -24,7 +24,10 @@ final class EnergyWorkspace {
 
     private final EnergyActivity activity;
 
-    EnergyWorkspace(MongoDatabase db,EnergyActivity activity,@Value("${cw.energy.identity-port:18081}") int port) {
+    private final EnergySchema schema;
+
+    EnergyWorkspace(EnergySchema schema,MongoDatabase db,EnergyActivity activity,@Value("${cw.energy.identity-port:18081}") int port) {
+        this.schema=schema;
         this.db=db;
         this.activity=activity;
         sessions=new SessionClient(port,SessionClient.Target.ENERGY);
@@ -245,6 +248,15 @@ final class EnergyWorkspace {
         response.setHeader("Content-Disposition","attachment; filename=\"monthly-consumption.json\"");
         return new Document("schema","climatewallah.consumption.v1").append("unit","kWh").append("audit",id)
                 .append("months",expected.stream().map(m -> new Document("month",m).append("kwh",values.get(m))).toList());
+    }
+
+
+    @GetMapping("/form-schema")
+    org.springframework.http.ResponseEntity<String> formSchema() { return schema.schema(); }
+
+    @GetMapping("/template")
+    org.springframework.http.ResponseEntity<org.springframework.core.io.ClassPathResource> template() {
+        return schema.workbook();
     }
 
 }
