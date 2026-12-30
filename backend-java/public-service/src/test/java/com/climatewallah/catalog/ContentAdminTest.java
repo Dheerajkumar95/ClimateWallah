@@ -129,4 +129,29 @@ class ContentAdminTest {
             assertEquals(0,Document.parse(edit("GET",name,"").body()).getInteger("total"));
     }
 
+
+    @Test void greenhouseCalculationsRetainSourceAndRestrictHistory() throws Exception {
+        var base="tools/ghg/";
+        var factors=Document.parse(call("GET",base+"factors","",null,false).body());
+        assertEquals(3,factors.getList("scopes",Document.class).size());
+        var input=new Document("email","User@Example.com").append("entries",new Document("diesel_l",1)
+                .append("electricity_india_kwh","100").append("water_supply_m3",2).append("unknown",1000)
+                .append("paper_t","NaN").append("waste_landfill_t",-10));
+        var result=call("POST",base+"calculate",input.toJson(),null,false);
+        assertEquals(200,result.statusCode(),result.body());
+        var saved=Document.parse(result.body());
+        assertEquals(73.866,saved.getDouble("total_kg"),1e-9);
+        assertEquals(0.0739,saved.getDouble("total_t"),1e-9);
+        assertEquals("user@example.com",saved.getString("email"));
+        assertEquals(factors.get("source"),saved.get("source"));
+        var history=base+"admin/calculations";
+        assertEquals(401,call("GET",history,"",null,false).statusCode());
+        assertEquals(422,call("GET",history+"?page=0","","enabled",false).statusCode());
+        var list=Document.parse(call("GET",history,"","enabled",false).body());
+        assertEquals(1,list.get("total"));
+        var first=list.getList("items",Document.class).getFirst();
+        assertEquals(saved.get("id"),first.get("id"));
+        assertFalse(first.containsKey("_id"));
+    }
+
 }
