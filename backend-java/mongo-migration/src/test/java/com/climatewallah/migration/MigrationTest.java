@@ -41,12 +41,21 @@ class MigrationTest {
                 assertThrows(IllegalStateException.class, () -> Migration.execute(client, db.getName(), run, COPY));
                 db.getCollection("uploads_fs.chunks").insertOne(new Document("files_id", 1)
                         .append("n", 0).append("data", new Binary(new byte[]{1,2,3})));
+                var chunks = db.getCollection("uploads_fs.chunks");
+                for (var bad : List.of(new Document("n", 1), new Document("files_id", 2),
+                        new Document("data", new Binary(new byte[]{1,2})))) {
+                    chunks.updateOne(new Document(), new Document("$set", bad));
+                    assertThrows(IllegalStateException.class, () -> Migration.execute(client, db.getName(), run, COPY));
+                    assertNull(target.listCollectionNames().first());
+                    chunks.updateOne(new Document(), new Document("$set", new Document("files_id",1)
+                            .append("n",0).append("data",new Binary(new byte[]{1,2,3}))));
+                }
                 Migration.execute(client, db.getName(), run, COPY);
                 Migration.execute(client, db.getName(), run, VERIFY);
                 assertThrows(IllegalStateException.class, () -> Migration.execute(client, db.getName(), run, COPY));
                 var copy = target.getCollection("certification_projects");
                 assertEquals(300, copy.countDocuments());
-                assertEquals(4, copy.listIndexes().into(new ArrayList<>()).size());
+                assertEquals(5, copy.listIndexes().into(new ArrayList<>()).size());
                 assertEquals(1, docs.getCollection("uploads_fs.chunks").countDocuments());
                 copy.updateOne(new Document("id", "p1"), new Document("$set", new Document("details.count", 1)));
                 assertThrows(IllegalStateException.class, () -> Migration.execute(client, db.getName(), run, VERIFY));

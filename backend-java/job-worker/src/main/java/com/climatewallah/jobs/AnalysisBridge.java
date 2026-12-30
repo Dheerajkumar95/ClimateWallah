@@ -41,6 +41,7 @@ final class AnalysisBridge {
     private Bson current(Job job) {
         return and(eq("_id",job.reference().toString()),eq("revision",job.revision()),
                 eq("analysisEvent",job.eventId().toString()),eq("analysisState","QUEUED"),
+                eq("analysisRevision",job.revision()),
                 ne("input.audit.status","deleted"));
     }
 
@@ -50,6 +51,10 @@ final class AnalysisBridge {
         if (row==null) return;
         var snapshot=row.get("input",Document.class);
         var guard=and(current(job),eq("input",snapshot));
+        if (!eligible(snapshot, job)) {
+            requests.updateOne(guard, set("analysisState","INPUT_REJECTED"));
+            return;
+        }
         var body=new Document(snapshot).append("eventId",job.eventId().toString())
                 .append("reference",job.reference().toString()).append("revision",job.revision());
         var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(35))
@@ -72,4 +77,20 @@ final class AnalysisBridge {
         // Changes to assignment, consent or bills while Python was running invalidate this result.
         requests.updateOne(guard,combine(set("report",result),set("analysisState","READY")));
     }
+
+    static boolean eligible(Document input, Job job) {
+        if (input == null || !(input.get("audit") instanceof Document audit)
+                || !(input.get("actor") instanceof Document actor)
+                || !(input.get("consent") instanceof Boolean)
+                || !Boolean.TRUE.equals(actor.getOrDefault("active", true))
+                || !(actor.get("id") instanceof String id) || id.isBlank()
+                || !job.reference().toString().equals(audit.get("id"))
+                || "deleted".equals(audit.get("status"))) return false;
+        var revision = audit.get("input_revision");
+        if (!(revision instanceof Integer || revision instanceof Long)
+                || ((Number)revision).longValue() != job.revision()) return false;
+        return ("client".equals(actor.get("role")) && id.equals(audit.get("client_id")))
+                || ("auditor".equals(actor.get("role")) && id.equals(audit.get("auditor_id")));
+    }
+
 }

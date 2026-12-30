@@ -105,4 +105,52 @@ final class PublicCatalog {
                 .limit(3).into(new ArrayList<>());
         return Map.of("post",post,"related",related);
     }
+
+    @GetMapping("/projects/{slug}")
+    Document project(@PathVariable String slug) {
+        return detail("projects", and(eq("slug", slug), eq("status", "published")));
+    }
+
+    @GetMapping("/projects")
+    Map<String,Object> projects(@RequestParam(required=false) String category,
+                                @RequestParam(required=false) String location,
+                                @RequestParam(required=false) String search,
+                                @RequestParam(required=false) Boolean featured) {
+        return published(true, category, location, search, featured);
+    }
+
+    @GetMapping("/blogs")
+    Map<String,Object> blogs(@RequestParam(required=false) String category,
+                             @RequestParam(required=false) String search,
+                             @RequestParam(required=false) Boolean featured) {
+        return published(false, category, null, search, featured);
+    }
+
+    private Map<String,Object> published(boolean projects, String category, String location,
+                                         String search, Boolean featured) {
+        String collection = projects ? "projects" : "blog_posts";
+        var filters = new ArrayList<Bson>();
+        filters.add(eq("status", "published"));
+        if (category != null && !category.isEmpty() && !"All".equals(category)) filters.add(eq("category", category));
+        if (location != null && !location.isEmpty() && !"All".equals(location)) filters.add(eq("location", location));
+        if (featured != null) filters.add(eq("featured", featured));
+        if (search != null && !search.isEmpty()) {
+            if (search.length() > 160) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+            String literal = java.util.regex.Pattern.quote(search);
+            filters.add(projects ? or(regex("title", literal, "i"), regex("location", literal, "i"),
+                    regex("certification", literal, "i")) : or(regex("title", literal, "i"), regex("excerpt", literal, "i")));
+        }
+        var order = projects ? new Document("display_order", 1) : new Document("created_at", -1);
+        var items = find(collection, and(filters)).sort(order).limit(500).into(new ArrayList<>());
+        var categories = new TreeSet<String>();
+        var locations = new TreeSet<String>();
+        find(collection, eq("status","published")).projection(new Document("_id",0)
+                .append("category",1).append("location",1)).limit(500).forEach(row -> {
+            if (row.get("category") instanceof String c && !c.isEmpty()) categories.add(c);
+            if (projects && row.get("location") instanceof String l && !l.isEmpty()) locations.add(l);
+        });
+        return projects ? Map.of("items",items,"categories",categories,"locations",locations)
+                : Map.of("items",items,"categories",categories);
+    }
+
 }

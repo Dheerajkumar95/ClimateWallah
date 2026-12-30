@@ -48,7 +48,7 @@ class IdentityTest {
     }
 
     HttpResponse<String> call(String path, String body, Map<String,String> cookies, boolean csrf) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/" + path));
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + (path.startsWith("/") ? path : "/api/auth/" + path)));
         if (body != null) req.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body));
         var header = new StringJoiner("; ");
         cookies.forEach((k,v) -> header.add(k + "=" + v));
@@ -78,7 +78,11 @@ class IdentityTest {
 
     @Test void loginRefreshAndRevocation() throws Exception {
         var original = login();
-        assertEquals(200,call("me",null,original,false).statusCode());
+        var profile = call("me",null,original,false);
+        assertEquals(200, profile.statusCode());
+        long access = profile.headers().firstValueAsLong("X-Access-Until").orElseThrow();
+        assertTrue(access > Instant.now().getEpochSecond());
+        assertTrue(profile.headers().firstValueAsLong("X-Idle-Until").orElseThrow() > access);
         assertEquals(403,call("refresh","",original,false).statusCode());
         var sessions = db.getCollection("auth_sessions");
         Date deadline = Date.from(Instant.now().plusSeconds(3600));
@@ -130,4 +134,26 @@ class IdentityTest {
         assertEquals(401,call("login",LOGIN,Map.of(),false).statusCode());
         assertEquals(200,call("login",LOGIN.replace("Testing987","Changed123"),Map.of(),false).statusCode());
     }
+
+    @Test void dedicatedAdminRoutesRespectAccountType() throws Exception {
+        var prefix = "/api/admin/auth/";
+        assertEquals(401, call(prefix+"login", LOGIN, Map.of(), false).statusCode());
+        assertEquals(0, db.getCollection("auth_sessions").countDocuments());
+        var client = login();
+        assertEquals(403, call(prefix+"me", null, client, false).statusCode());
+        assertEquals(403, call(prefix+"logout", "", client, true).statusCode());
+        assertEquals(200, call("me", null, client, false).statusCode());
+        db.getCollection("admins").insertOne(new Document("id","admin-1").append("login_id","operator")
+                .append("delegated",true).append("password_hash",bcrypt.encode("Testing987")));
+        var response = call(prefix+"login", LOGIN.replace("CLI-01","operator"), Map.of(), false);
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("operator"));
+        assertFalse(response.body().contains("password_hash"));
+        var cookies = extract(response);
+        assertEquals(200, call(prefix+"me", null, cookies, false).statusCode());
+        assertEquals(403, call(prefix+"logout", "", cookies, false).statusCode());
+        assertEquals(200, call(prefix+"logout", "", cookies, true).statusCode());
+        assertEquals(401, call(prefix+"me", null, cookies, false).statusCode());
+    }
+
 }

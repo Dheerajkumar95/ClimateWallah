@@ -115,7 +115,7 @@ Do not expose these ports or forward untrusted inputs to them. Production stays 
 
 | Module | Port | Preview scope |
 | --- | --- | --- |
-| public-service | 18082 | 12 read-only catalog routes under /api/public |
+| public-service | 18082 | 15 read-only catalog routes under /api/public |
 | certification-service | 18083 | Snapshot scoring, unresolved criteria, decision and external filing validation |
 | energy-service | 18084 | Months, tariff demand floors, analysis of normalized electricity bills |
 | documents-service | 18085 | Attachment metadata and size limits, default 15 MiB certification limit |
@@ -212,3 +212,15 @@ leaves verified calculations available. The Java HTTP timeout is 35 seconds, bel
 Result writes are guarded, but a transport retry could repeat provider charges. Production needs provider
 reconciliation, service identity beyond a single host, live access revalidation and the real audit/report
 persistence and UI adapters. No live routes, AI settings, billing, PDF downloads or customer data are changed.
+
+## Phase 02 integration checkpoint
+
+All changes here are isolated. There is no change to FastAPI, frontend endpoints or production deployment.
+
+* With a sanitized rehearsal catalog, set CW_CATALOG_URL to its loopback origin to opt into the gateway allowlist. It takes precedence over legacy reads. Only explicit public GETs are admitted. Settings, team records, identity and private resources stay outside this edge. Without the setting the previous two legacy reads remain available. Projects and blogs search for literal text, limited to 160 characters, unlike legacy regex search. Facets include published records independently of filters.
+* Migration checks GridFS metadata, chunk positions, sizes and orphan records before creating stage collections. The client list has a compound staging index for client, descending creation time and descending BSON ID. Public staff and invitation records still need a reviewed split. Do not import live users.
+* The dedicated /api/admin/auth/login, /me and /logout operations use the same session store as unified login. The dedicated login does not fall back to a client account. The two profile endpoints emit absolute expiry hints in epoch seconds. Configure only a synthetic identity preview.
+* The certification-service project-preview profile is independent of rehearsal. Supply CW_PROJECTS_URI for an isolated Mongo instance, CW_PROJECTS_DATABASE matching cw_cert_preview_<run> or cw_cert_stage_<run> and CW_PROJECTS_IDENTITY_PORT (default 18081). It reads the access_token cookie, checks it against local identity on each request and scopes GET /api/client/projects by current client ID. No caller-supplied tenant or role is used. Only snapshot-scored projects are supported. A missing template snapshot returns 409 for the list until legacy scoring is ported. This route is not exposed through the anonymous gateway.
+* Redis service hits require active rows and no internal IDs. Inbox lease selection has a deterministic tie breaker. AI delivery checks snapshot account, assignment, revision and consent type before contacting Python. Real grant revalidation against live services and reconciliation of paid calls remain open.
+
+The original Phase 01 report describes its pinned baseline. After this checkpoint the generated inventory contains 41 Spring mappings including 27 legacy signature matches. Of 382 legacy signatures, 355 have no exact match. This count excludes gateway forwarding and does not imply response parity. Future reviews must cover writes, complete account onboarding, mixed records, role-specific workspaces, documents, payment effects and end-to-end integration before any cutover.

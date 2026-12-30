@@ -134,7 +134,15 @@ class GatewayTest {
     void onlyAcceptsPlainServiceOrigins() {
         for (String uri : new String[]{"file:///tmp", "http://user:pass@host", "http://host/api",
                 "https://host?query", "http://host#part", "http://host:65536"}) {
-            assertThrows(IllegalArgumentException.class, () -> new EdgeRoutes.Origins(URI.create(uri), null));
+            assertThrows(IllegalArgumentException.class, () -> new EdgeRoutes.Origins(URI.create(uri), null, null));
         }
     }
+
+    @Test void catalogPathsAreExplicit() {
+        for (String suffix : new String[]{"services", "projects", "industries/cement", "blogs/green-1"})
+            assertTrue(EdgeRoutes.allowedCatalogPath("/api/public/" + suffix));
+        for (String suffix : new String[]{"settings", "team", "projects/", "about/x", "blogs/a/b", "services/.."})
+            assertFalse(EdgeRoutes.allowedCatalogPath("/api/public/" + suffix));
+    }
+
 }
