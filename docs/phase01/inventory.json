@@ -762,6 +762,7 @@
     "POST /api/energy/audits",
     "POST /api/energy/audits/{id}/actions",
     "POST /api/energy/audits/{id}/assets",
+    "POST /api/energy/audits/{id}/bills",
     "POST /api/energy/audits/{id}/documents",
     "POST /api/energy/audits/{id}/messages",
     "POST /api/energy/audits/{id}/requests",
@@ -795,6 +796,8 @@
     "PUT /api/admin/team_members/{item_id}",
     "PUT /api/admin/website_settings",
     "PUT /api/energy/audits/{id}/access",
+    "PUT /api/energy/audits/{id}/bills/{bid}",
+    "PUT /api/energy/audits/{id}/bills/{bid}/file",
     "PUT /api/energy/audits/{id}/room/receipts",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}",
     "PUT /api/workspace/profile"
@@ -941,6 +944,7 @@
     "POST /api/energy/audits": "energy-service/EnergyWorkspace.java",
     "POST /api/energy/audits/{id}/actions": "energy-service/EnergyWorkspace.java",
     "POST /api/energy/audits/{id}/assets": "energy-service/EnergyWorkspace.java",
+    "POST /api/energy/audits/{id}/bills": "energy-service/EnergyBills.java",
     "POST /api/energy/audits/{id}/documents": "energy-service/EnergyDocuments.java",
     "POST /api/energy/audits/{id}/messages": "energy-service/EnergyRoom.java",
     "POST /api/energy/audits/{id}/requests": "energy-service/EnergyReview.java",
@@ -990,6 +994,8 @@
     "PUT /api/admin/team_members/{item_id}": "public-service/ContentAdmin.java",
     "PUT /api/admin/website_settings": "public-service/ContentAdmin.java",
     "PUT /api/energy/audits/{id}/access": "energy-service/AuditGrants.java",
+    "PUT /api/energy/audits/{id}/bills/{bid}": "energy-service/EnergyBills.java",
+    "PUT /api/energy/audits/{id}/bills/{bid}/file": "energy-service/EnergyBills.java",
     "PUT /api/energy/audits/{id}/room/receipts": "energy-service/EnergyRoom.java",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}": "energy-service/EnergyRoom.java",
     "PUT /api/workspace/profile": "identity-service/WorkspaceProfile.java"

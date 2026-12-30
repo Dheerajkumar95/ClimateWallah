@@ -301,13 +301,17 @@ class EnergyHttpTest {
 
 
     private HttpResponse<String> multipart(String path,String who,String filename,String content) throws Exception {
+        return multipart("POST",path,who,filename,content);
+    }
+
+    private HttpResponse<String> multipart(String verb,String path,String who,String filename,String content) throws Exception {
         var body="--cw-test\r\nContent-Disposition: form-data; name=\"label\"\r\n\r\nFloor plan\r\n"
                 +"--cw-test\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\n"
                 +"Content-Type: application/octet-stream\r\n\r\n"+content+"\r\n--cw-test--\r\n";
         var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/energy/"+path))
                 .header("Content-Type","multipart/form-data; boundary=cw-test")
                 .header("X-CSRF-Token","test").header("Cookie","access_token="+who+"; csrf_token=test")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                .method(verb,HttpRequest.BodyPublishers.ofString(body)).build();
         return http.send(req,HttpResponse.BodyHandlers.ofString());
     }
 
@@ -383,6 +387,43 @@ class EnergyHttpTest {
         assertEquals(422,call("GET",path+"/preview","","enabled",false).statusCode());
         assertEquals(422,multipart(base,"enabled","invalid.pdf","bad").statusCode());
         assertFalse(call("GET","audits/a/room/feed","","enabled",false).body().contains("file_id"));
+    }
+
+
+    @Test void billRevisionAndReplacement() throws Exception {
+        var audit=post("drafts",new Document("start","2026-01"));
+        String base="audits/"+audit.get("id")+"/bills";
+        String path=base+"?month=2026-01";
+        String pdf="%PDF-1.7\nfirst\n%%EOF";
+        assertEquals(404,multipart(path,"other","meter.pdf",pdf).statusCode());
+        assertEquals(400,multipart(base+"?month=2024-01","enabled","meter.pdf",pdf).statusCode());
+        var response=multipart(path,"enabled","meter.pdf",pdf);
+        assertEquals(200,response.statusCode(),response.body());
+        var bill=Document.parse(response.body());
+        assertFalse(bill.getBoolean("confirmed"));
+        assertFalse(bill.containsKey("file_id"));
+        assertEquals(409,multipart(path,"enabled","meter.pdf",pdf).statusCode());
+        String item=base+"/"+bill.get("id");
+        var data=new Document("month","2026-01").append("provider","Grid").append("kwh",0).append("payable",0);
+        var change=new Document("data",data).append("revision",0).append("sha256",bill.get("sha256"));
+        assertEquals(400,call("PUT",item,change.toJson(),"enabled",true).statusCode());
+        data.put("account","one");
+        assertEquals(200,call("PUT",item,change.toJson(),"enabled",true).statusCode());
+        assertEquals(409,call("PUT",item,change.toJson(),"enabled",true).statusCode());
+        assertEquals(pdf,call("GET",item+"/file","","enabled",false).body());
+        assertEquals(409,multipart("PUT",item+"/file","enabled","meter.pdf",pdf).statusCode());
+        var replacement=multipart("PUT",item+"/file","enabled","new.pdf",pdf.replace("first","second"));
+        assertEquals(200,replacement.statusCode(),replacement.body());
+        var latest=Document.parse(replacement.body());
+        assertFalse(latest.getBoolean("confirmed"));
+        assertEquals(2,latest.get("revision"));
+        assertFalse(latest.containsKey("replacement_history"));
+        change.put("revision",2);
+        assertEquals(409,call("PUT",item,change.toJson(),"enabled",true).statusCode());
+        assertEquals(2,db.getCollection("energy_files.files").countDocuments());
+        var saved=db.getCollection("energy_audits").find(new Document("id",audit.get("id"))).first();
+        assertTrue(saved.getBoolean("bill_period_locked"));
+        assertEquals(3,saved.get("input_revision"));
     }
 
 }

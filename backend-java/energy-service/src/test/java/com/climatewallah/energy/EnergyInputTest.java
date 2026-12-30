@@ -30,4 +30,15 @@ class EnergyInputTest {
         assertThrows(ResponseStatusException.class,()->RoomFiles.render(out.toByteArray(),"file.pdf",2));
     }
 
+
+    @Test void normalizationKeepsUnknownSeparateFromZero() {
+        var data=BillData.normalize(Map.of("kwh","0","tod",List.of(Map.of("adjustment","-1.25"))));
+        assertEquals(0.0,data.get("kwh"));
+        assertNull(data.get("kvah"));
+        assertThrows(ResponseStatusException.class,()->BillData.normalize(Map.of("pf",1.5)));
+        assertThrows(ResponseStatusException.class,()->BillData.normalize(Map.of("tod",List.of(Map.of("units",-2)))));
+        assertThrows(ResponseStatusException.class,()->BillData.normalize(Map.of("demand_unit","kWh")));
+        assertThrows(ResponseStatusException.class,()->BillData.normalize(Map.of("payable","Infinity")));
+    }
+
 }

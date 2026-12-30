@@ -228,7 +228,7 @@ final class AuditGrants {
             return a;
         }
         var a=audits.find(and(eq("id",id),ne("status","deleted"),or(eq("client_id",actor.id()),eq("audit_members.uid",actor.id()))))
-                .projection(new Document("client_id",1).append("id",1).append("status",1).append("audit_members",1)
+                .projection(new Document("client_id",1).append("id",1).append("status",1).append("audit_members",1).append("workflow_version",1).append("expected",1).append("start",1)
                         .append("auditor_id",1).append("name",1).append("is_demo",1).append("demo_batch_id",1)).first();
         if (a==null || !compatible(a,actor)) throw new ResponseStatusException(NOT_FOUND);
         if (actor.id().equals(a.get("client_id"))) return a;

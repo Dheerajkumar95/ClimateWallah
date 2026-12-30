@@ -91,3 +91,20 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                 response = await client.post(path, json=sample())
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers["cache-control"], "no-store")
+
+
+class BillBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_authorization_and_local_fallback(self):
+        key = "b" * 40
+        headers = {"Content-Type": "application/pdf"}
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"), \
+                patch("app.energy.local_extract.extract_local", return_value={"provider": "Example"}) as local:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/bill"
+                self.assertEqual(401, (await client.post(route, headers=headers, content=b"%PDF-test")).status_code)
+                headers["Authorization"] = "Bearer " + key
+                self.assertEqual(400, (await client.post(route, headers=headers, content=b"bad")).status_code)
+                result = await client.post(route, headers=headers, content=b"%PDF-test")
+                self.assertEqual(result.json()["data"], {"provider": "Example"})
+                self.assertEqual(result.headers["cache-control"], "no-store")
+                local.assert_called_once()

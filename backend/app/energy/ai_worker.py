@@ -145,3 +145,39 @@ async def analysis(request: Request):
         return JSONResponse(await analyze_snapshot(payload), headers={"Cache-Control": "no-store"})
     except (TypeError, ValueError, OverflowError, KeyError, AttributeError, RecursionError):
         raise HTTPException(422, "Refresh and validate the audit inputs") from None
+
+
+@app.post("/internal/v1/bill")
+async def extract_bill(request: Request):
+    """Trusted Java caller checks owner consent. The remote provider is off by default."""
+    key = os.getenv("CW_AI_BRIDGE_TOKEN", "")
+    if len(key) < 32 or not hmac.compare_digest(request.headers.get("authorization", "").encode(),
+                                               ("Bearer " + key).encode()):
+        raise HTTPException(401, "Service authentication required")
+    if request.headers.get("content-type", "").split(";")[0] != "application/pdf":
+        raise HTTPException(415, "Expected PDF")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 10_000_000:
+            raise HTTPException(413, "File too large")
+        raw.extend(chunk)
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "Expected PDF")
+    result = None
+    status = "manual entry required"
+    if request.headers.get("x-owner-consent") == "true" and os.getenv("CW_AI_ENABLE_GEMINI") == "true":
+        try:
+            from .extract import extract_pdf
+            result = await asyncio.wait_for(extract_pdf(bytes(raw)), MODEL_TIMEOUT)
+            status = "review extraction" if result else "AI not configured"
+        except Exception:
+            status = "AI extraction failed — manual entry required"
+    if not result:
+        try:
+            from .local_extract import extract_local
+            result = await asyncio.to_thread(extract_local, bytes(raw))
+            if result.get("provider"):
+                status = "Local extraction — review required"
+        except Exception:
+            result = normalize({})
+    return JSONResponse({"data": result, "status": status}, headers={"Cache-Control": "no-store"})

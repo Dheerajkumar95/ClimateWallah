@@ -20,7 +20,7 @@ final class EnergyActivity {
     private final MongoDatabase db;
     private final MongoCollection<Document> inbox;
     private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
-            "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages");
+            "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages","energy_bills");
 
     EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views) {
         this.db=db;
@@ -70,6 +70,18 @@ final class EnergyActivity {
         String id=event.getString("id");
         var options=new UpdateOptions().upsert(true);
         if (event.containsKey("record")) db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
+        if (Boolean.TRUE.equals(event.get("invalidate"))) {
+            var record=event.get("record",Document.class);
+            var auditId=record.get("audit_id");
+            var audits=db.getCollection("energy_audits");
+            var condition=and(eq("id",auditId),ne("status","deleted"),ne("appliedBillEvents",id));
+            var stamp=Instant.now().toString();
+            var updates=combine(inc("input_revision",1),set("report_inputs_changed",true),
+                    set("updated_at",stamp),addToSet("appliedBillEvents",id));
+            long reopened=audits.updateOne(and(condition,eq("status","completed"),ne("auditor_id",null)),
+                    combine(updates,set("status","under_review"),set("review_reopened_at",stamp))).getModifiedCount();
+            if (reopened==0) audits.updateOne(condition,updates);
+        }
         if (event.get("notice") instanceof Document notice)
             inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options);
         for (var alert : event.getList("alerts",Document.class,List.of()))
