@@ -1,7 +1,7 @@
 import React from "react";
 import {Leaf,Check} from "lucide-react";
 import {Link} from "react-router-dom";
-export default function ProfessionalHeader({role,step}){
+export default function ProfessionalHeader({role,step}:{role:"Reviewer"|"Auditor";step:number}){
  return <>
         <Link to="/portal/login" className="mb-6 inline-flex items-center gap-2 text-sm text-[var(--cw-muted)] hover:text-[var(--cw-ink)]">Back to sign in</Link>
         <div className="mb-7 flex items-center gap-3">

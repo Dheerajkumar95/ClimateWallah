@@ -1,6 +1,6 @@
 import React from "react";
 
-export function PageHeader({ title, subtitle, action }) {
+export function PageHeader({ title, subtitle, action }:{title:React.ReactNode;subtitle?:React.ReactNode;action?:React.ReactNode}) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4 mb-7 cw-page-header">
       <div>
@@ -12,11 +12,11 @@ export function PageHeader({ title, subtitle, action }) {
   );
 }
 
-export function Card({ children, className = "" }) {
+export function Card({ children, className = "" }:React.PropsWithChildren<{className?:string}>) {
   return <div className={`cw-raised cw-panel p-5 ${className}`}>{children}</div>;
 }
 
-const STATUS_STYLE = {
+const STATUS_STYLE:Record<string,string> = {
   draft: "bg-charcoal/10 text-charcoal/70",
   submitted: "bg-blue-100 text-blue-700",
   assigned: "bg-amber-100 text-amber-700",
@@ -28,7 +28,7 @@ const STATUS_STYLE = {
   rejected: "bg-red-100 text-red-700",
 };
 
-export function StatusBadge({ status }) {
+export function StatusBadge({ status }:{status:string}) {
   const label = (status || "draft").replace(/_/g, " ");
   return (
     <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[status] || STATUS_STYLE.draft}`} data-testid="status-badge">
@@ -37,7 +37,7 @@ export function StatusBadge({ status }) {
   );
 }
 
-const BAND_STYLE = {
+const BAND_STYLE:Record<string,string> = {
   Platinum: "bg-slate-200 text-slate-800",
   Gold: "bg-yellow-100 text-yellow-800",
   Silver: "bg-gray-200 text-gray-700",
@@ -46,11 +46,11 @@ const BAND_STYLE = {
   Pending: "bg-charcoal/10 text-charcoal/50",
 };
 
-export function BandBadge({ band }) {
+export function BandBadge({ band }:{band:string}) {
   return <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND_STYLE[band] || BAND_STYLE.Pending}`}>{band || "Pending"}</span>;
 }
 
-export function ProgressBar({ value, max }) {
+export function ProgressBar({ value, max }:{value:number;max:number}) {
   const pct = max ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
     <div className="cw-progress-track h-2 rounded-full overflow-hidden">

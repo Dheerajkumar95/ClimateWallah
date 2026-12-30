@@ -239,7 +239,7 @@ function App() {
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="energy" element={<EnergyWorkspace role="client" />} />
                 <Route path="projects" element={<MyProjects />} />
-                <Route path="team" element={<ClientDirectory />} />
+                <Route path="team" element={<ClientDirectory join={false} />} />
                 <Route path="shared/:id" element={<Shared />} />
                 <Route path="projects/new" element={<CertificationTypeSelection />} />
                 <Route path="projects/new/:certificationCode" element={<CreateProject />} />

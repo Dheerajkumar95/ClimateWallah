@@ -1,18 +1,19 @@
+import type {Bill,Comparison} from "./meter.mjs";
 import React,{useState,useMemo} from "react";
 import {API} from "@/lib/api";
 import {compareMeterCsv} from "./meter.mjs";
 
-const fmt=n=>n===null?"—":n.toLocaleString("en-IN",{maximumFractionDigits:3});
-export default function MeterComparison({audit}){
+const fmt=(n:number|null)=>n===null?"—":n.toLocaleString("en-IN",{maximumFractionDigits:3});
+export default function MeterComparison({audit}:{audit:{id:string;expected:string[];bills?:Bill[]}}){
   const [text,set]=useState(""),[error,fail]=useState(""),[busy,lock]=useState(false);
-  const {rows,issue}=useMemo(()=>{
+  const {rows,issue}=useMemo<{rows?:Comparison[];issue?:string}>(()=>{
     if(!text)return {};
     try{return {rows:compareMeterCsv(text,audit.expected,audit.bills||[])};}
-    catch(e){return {issue:e.message};}
+    catch(e){return {issue:e instanceof Error ? e.message : "Invalid CSV"};}
   },[text,audit.expected,audit.bills]);
   if(!audit.expected?.length)return null;
-  async function select(e){
-    const file=e.target.files[0];e.target.value="";
+  async function select(e:React.ChangeEvent<HTMLInputElement>){
+    const file=e.target.files?.[0];e.target.value="";
     if(!file)return;
     lock(true);fail("");set("");
     try{
@@ -20,9 +21,9 @@ export default function MeterComparison({audit}){
       const value=await file.text();
       if(!value.trim())throw new Error("Choose a CSV with monthly totals.");
       set(value);
-    }catch(err){fail(err.message);}finally{lock(false);}
+    }catch(err){fail(err instanceof Error ? err.message : "Unable to read CSV");}finally{lock(false);}
   }
-  const comparable=rows?.filter(r=>r.delta!==null)||[];
+  const comparable=rows?.filter((r):r is Comparison & {delta:number}=>r.delta!==null)||[];
   return <details className="cw-room">
     <summary>Meter and bill comparison</summary>
     <p className="my-3">Use monthly totals from your BMS or meter for the same connection and billing periods. Your CSV stays on this device. Saved bills are unchanged.</p>

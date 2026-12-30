@@ -1,10 +1,11 @@
+import type {Role} from "@/lib/principal";
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { roleHome } from "@/lib/sessionPolicy.mjs";
 import { Loader2 } from "lucide-react";
 import { usePortalAuth } from "./PortalAuthContext";
 
-export function PortalProtectedRoute({ children, roles }) {
+export function PortalProtectedRoute({ children, roles }:React.PropsWithChildren<{roles?:Role[]}>) {
   const { user } = usePortalAuth();
   const location = useLocation();
 

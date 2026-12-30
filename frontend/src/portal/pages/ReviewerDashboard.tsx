@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, ClipboardList, ArrowRight, ShieldCheck, AlertTriangle, CreditCard } from "lucide-react";
-import { api } from "@/lib/api";
+import {read, type Project, type ReviewerAccount} from "@/lib/workspace";
 import { usePortalAuth } from "../PortalAuthContext";
 import { PageHeader, Card, StatusBadge, BandBadge } from "./ui";
 
 export default function ReviewerDashboard() {
   const { user } = usePortalAuth();
-  const [items, setItems] = useState(null);
-  const [account, setAccount] = useState(null);
+  const [items, setItems] = useState<Project[]|null>(null);
+  const [account, setAccount] = useState<ReviewerAccount|null>(null);
 
   useEffect(() => {
     Promise.all([
-      api.get("/reviewer/assignments").catch(() => ({ data: [] })),
-      api.get("/reviewer/account").catch(() => ({ data: null })),
+      read("/reviewer/assignments").catch(() => ({ data: [] })),
+      read("/reviewer/account").catch(() => ({ data: null })),
     ]).then(([assignments, profile]) => { setItems(assignments.data); setAccount(profile.data); });
   }, []);
 
@@ -21,7 +21,7 @@ export default function ReviewerDashboard() {
 
   return (
     <div data-testid="reviewer-dashboard">
-      <PageHeader title={`Review queue`} subtitle={`Signed in as ${user?.name}. Projects assigned to you appear below.`} />
+      <PageHeader title={`Review queue`} subtitle={`Signed in as ${user && user.name}. Projects assigned to you appear below.`} />
       {account && account.profile?.reviewer_status !== "approved" && (
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" /><div><div className="font-semibold capitalize">Profile {(account.profile?.reviewer_status || "pending").replace(/_/g, " ")}</div><div>Admin verification is required before projects can be assigned. <Link to="/reviewer/account" className="font-semibold underline">View application status</Link></div></div></div>
       )}
