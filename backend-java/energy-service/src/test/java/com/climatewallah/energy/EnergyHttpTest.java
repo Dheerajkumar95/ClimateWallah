@@ -663,4 +663,53 @@ class EnergyHttpTest {
         assertEquals(2d,EnergyAnalysis.summary(List.of(a,b),List.of("2025-01","2025-02"),11).get("epi_screening"));
     }
 
+
+    @Test void typedFormsAreVersionedAndBillValuesStayAuthoritative() throws Exception {
+        var audit=post("drafts",new Document("start","2026-01"));
+        var path="audits/"+audit.getString("id")+"/form";
+        var project=path+"/1_Project_Site";
+        var raw=new Document("D6","New HQ").append("D39",250).append("D40",50).append("D42",200);
+        var payload=new Document("revision",0).append("cells",raw);
+        assertEquals(404,call("GET",path,"","other",false).statusCode());
+        var saved=call("PUT",project,payload.toJson(),"enabled",true);
+        assertEquals(200,saved.statusCode(),saved.body());
+        var form=Document.parse(saved.body());
+        assertEquals(1,form.get("revision"));
+        var computed=form.get("calculated",Document.class).get("1_Project_Site",Document.class);
+        assertEquals(300d,((Number)computed.get("D41")).doubleValue());
+        assertEquals(0.8,((Number)computed.get("D44")).doubleValue());
+        assertEquals(409,call("PUT",project,payload.toJson(),"enabled",true).statusCode());
+        payload.put("revision",1);
+        raw.put("D42",300);
+        assertEquals(400,call("PUT",project,payload.toJson(),"enabled",true).statusCode());
+        payload.put("cells",new Document("C5",999));
+        assertEquals(400,call("PUT",path+"/11_Energy_Bills",payload.toJson(),"enabled",true).statusCode());
+        payload.put("cells",new Document());
+        payload.put("complete",true);
+        assertEquals(409,call("PUT",path+"/11_Energy_Bills",payload.toJson(),"enabled",true).statusCode());
+        assertEquals(400,call("PUT",project,payload.toJson(),"enabled",true).statusCode());
+        payload.put("complete",false);
+        payload.put("start","2025-05");
+        db.getCollection("energy_audits").updateOne(new Document("id",audit.get("id")),new Document("$set",new Document("bill_period_locked",true)));
+        assertEquals(409,call("PUT",project,payload.toJson(),"enabled",true).statusCode());
+        assertEquals(1,Document.parse(call("GET",path,"","enabled",false).body()).get("revision"));
+    }
+
+    @Test void mixedSectionPermissionsFilterFormAndCalculatedValues() throws Exception {
+        seedTeam();
+        var member=new Document("uid","other").append("team_id","member").append("accepted",true)
+                .append("sections",new Document("8_Lighting","edit").append("7_HVAC","view"));
+        db.getCollection("energy_audits").updateOne(new Document("id","a"),new Document("$set",
+                new Document("status","draft").append("audit_members",List.of(member)).append("name","Private site")));
+        var path="audits/a/form";
+        var response=call("GET",path,"","other",false);
+        assertEquals(200,response.statusCode(),response.body());
+        assertFalse(response.body().contains("Private site"));
+        assertEquals(Set.of("8_Lighting","7_HVAC"),Document.parse(response.body()).get("calculated",Document.class).keySet());
+        var data=new Document("revision",0).append("notes","Lighting survey");
+        assertEquals(403,call("PUT",path+"/7_HVAC",data.toJson(),"other",true).statusCode());
+        assertEquals(403,call("PUT",path+"/1_Project_Site",data.toJson(),"other",true).statusCode());
+        assertEquals(200,call("PUT",path+"/8_Lighting",data.toJson(),"other",true).statusCode());
+    }
+
 }

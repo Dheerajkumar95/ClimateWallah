@@ -703,6 +703,7 @@
     "GET /api/energy/audits/{id}/documents",
     "GET /api/energy/audits/{id}/documents/{did}/file",
     "GET /api/energy/audits/{id}/draft-work",
+    "GET /api/energy/audits/{id}/form",
     "GET /api/energy/audits/{id}/generation-status",
     "GET /api/energy/audits/{id}/professional-reviews",
     "GET /api/energy/audits/{id}/professional-reviews/{rid}/pdf",
@@ -818,6 +819,7 @@
     "PUT /api/energy/audits/{id}/access",
     "PUT /api/energy/audits/{id}/bills/{bid}",
     "PUT /api/energy/audits/{id}/bills/{bid}/file",
+    "PUT /api/energy/audits/{id}/form/{section_id}",
     "PUT /api/energy/audits/{id}/room/receipts",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}",
     "PUT /api/workspace/profile"
@@ -904,6 +906,7 @@
     "GET /api/energy/audits/{id}/documents": "energy-service/EnergyDocuments.java",
     "GET /api/energy/audits/{id}/documents/{did}/file": "energy-service/EnergyDocuments.java",
     "GET /api/energy/audits/{id}/draft-work": "energy-service/EnergyWorkspace.java",
+    "GET /api/energy/audits/{id}/form": "energy-service/EnergyForms.java",
     "GET /api/energy/audits/{id}/generation-status": "energy-service/EnergyWorkspace.java",
     "GET /api/energy/audits/{id}/professional-reviews": "energy-service/EnergyReview.java",
     "GET /api/energy/audits/{id}/professional-reviews/{rid}/pdf": "energy-service/EnergyAnalysis.java",
@@ -1037,6 +1040,7 @@
     "PUT /api/energy/audits/{id}/access": "energy-service/AuditGrants.java",
     "PUT /api/energy/audits/{id}/bills/{bid}": "energy-service/EnergyBills.java",
     "PUT /api/energy/audits/{id}/bills/{bid}/file": "energy-service/EnergyBills.java",
+    "PUT /api/energy/audits/{id}/form/{section_id}": "energy-service/EnergyForms.java",
     "PUT /api/energy/audits/{id}/room/receipts": "energy-service/EnergyRoom.java",
     "PUT /api/energy/audits/{id}/room/tasks/{mid}": "energy-service/EnergyRoom.java",
     "PUT /api/workspace/profile": "identity-service/WorkspaceProfile.java"

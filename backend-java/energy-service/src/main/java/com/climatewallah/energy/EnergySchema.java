@@ -15,13 +15,18 @@ import org.springframework.stereotype.Component;
 final class EnergySchema {
     private final String json;
     private final List<Document> sections;
+    private final Map<String,Document> definitions=new LinkedHashMap<>();
+
+    Document definition(String key) { return definitions.get(key); }
 
     EnergySchema() throws IOException {
         try (var raw=new ClassPathResource("energy-schema.gz.b64").getInputStream();
              var gzip=new GZIPInputStream(Base64.getMimeDecoder().wrap(raw))) {
             json=new String(gzip.readAllBytes(),StandardCharsets.UTF_8);
         }
-        sections=Document.parse(json).getList("sections",Document.class).stream()
+        for (var section:Document.parse(json).getList("sections",Document.class))
+            definitions.put(section.getString("id"),section);
+        sections=definitions.values().stream()
                 .map(s -> new Document("id",s.get("id")).append("title",s.get("title"))).toList();
     }
 
