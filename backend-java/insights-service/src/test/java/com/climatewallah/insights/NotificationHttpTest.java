@@ -82,4 +82,53 @@ class NotificationHttpTest {
             assertEquals(0,Document.parse(call("GET",path,"","enabled",false).body()).getInteger("unread_count"));
         } finally { rows.drop(); }
     }
+
+    @Autowired com.mongodb.client.MongoClient mongo;
+
+    @Test void financialYearDashboardSeparatesCustomersAndCountsDuplicateEvidenceOnce() throws Exception {
+        var identityDb=mongo.getDatabase(NAME.replace("cw_views_","cw_identity_"));
+        var energy=mongo.getDatabase(NAME.replace("cw_views_","cw_energy_"));
+        var cert=mongo.getDatabase(NAME.replace("cw_views_","cw_cert_"));
+        try {
+            identityDb.getCollection("users").insertOne(new Document("role","client").append("id","one")
+                    .append("dashboard_preferences",new Document("density","compact")));
+            for (String id:List.of("a","b","foreign")) {
+                String owner=id.equals("foreign")?"other":"one";
+                energy.getCollection("energy_audits").insertOne(new Document("id",id).append("name",id).append("client_id",owner)
+                        .append("building_id",owner).append("expected",List.of("2026-01","2026-02")));
+                energy.getCollection("energy_bills").insertOne(new Document("audit_id",id).append("month","2026-01")
+                        .append("confirmed",true).append("sha256","same").append("data",new Document("kwh",50)
+                            .append("account","private-meter").append("month","2026-01").append("supply_voltage","11 kV")));
+            }
+            energy.getCollection("energy_buildings").insertOne(new Document("id","one").append("client_id","one"));
+            cert.getCollection("certification_projects").insertOne(new Document("id","green building").append("client_id","one")
+                    .append("status","certified").append("created_at","2026-03-20"));
+            String path="workspace/dashboard?period=financial&year=2025";
+            var response=call("GET",path,"","enabled",false);
+            assertEquals(200,response.statusCode(),response.body());
+            assertFalse(response.body().contains("foreign"));
+            assertFalse(response.body().contains("private-meter"));
+            assertTrue(response.body().contains("/portal/projects/green%20building"));
+            var result=Document.parse(response.body());
+            assertEquals("compact",result.get("preferences",Document.class).get("density"));
+            var stats=result.get("stats",Document.class);
+            assertEquals(2,stats.get("audits"));
+            assertEquals(4,stats.get("expected_bills"));
+            assertEquals(2,stats.get("confirmed_bills"));
+            assertEquals(1,stats.get("completed_projects"));
+            assertEquals(50d,((Number)stats.get("total_kwh")).doubleValue());
+            assertNull(stats.get("total_payable"));
+            assertEquals(1,result.get("quality",Document.class).get("duplicate_bills_excluded"));
+            var point=result.getList("monthly",Document.class).get(9);
+            assertEquals(11000d,((Number)point.get("voltage_max")).doubleValue());
+            assertEquals(404,call("GET",path+"&building_id=another","","enabled",false).statusCode());
+            assertEquals(422,call("GET","workspace/dashboard?year=0","","enabled",false).statusCode());
+        } finally {
+            for (var db:List.of(identityDb,energy,cert)) {
+                assertTrue(db.getName().endsWith(NAME.substring("cw_views_".length())));
+                for (var collection:db.listCollectionNames()) db.getCollection(collection).deleteMany(new Document());
+            }
+        }
+    }
+
 }
