@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: cw-energy
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+server:
+  address: 127.0.0.1
+  port: 18084
+  shutdown: graceful
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+logging:
+  pattern:
+    level: "%5p [request=%X{requestId:-none}]"

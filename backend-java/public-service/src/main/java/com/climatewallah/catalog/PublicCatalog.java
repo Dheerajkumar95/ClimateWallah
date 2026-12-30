@@ -1,0 +1,107 @@
+package com.climatewallah.catalog;
+
+import com.mongodb.client.*;
+import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import static com.mongodb.client.model.Filters.*;
+
+@Configuration(proxyBeanMethods=false)
+@Profile("rehearsal")
+class CatalogStore {
+    @Bean(destroyMethod="close")
+    MongoClient catalogClient(@Value("${cw.catalog.uri}") String uri) {
+        return MongoClients.create(uri);
+    }
+
+    @Bean
+    MongoDatabase catalogDatabase(MongoClient client, @Value("${cw.catalog.database}") String name) {
+        if (!name.matches("cw_public_(stage|preview)_[a-z0-9_]{1,24}"))
+            throw new IllegalArgumentException("Use a disposable staging database");
+        return client.getDatabase(name);
+    }
+}
+
+@RestController
+@Profile("rehearsal")
+@RequestMapping("/api/public")
+final class PublicCatalog {
+    private final MongoDatabase db;
+    PublicCatalog(MongoDatabase db) { this.db=db; }
+
+    private FindIterable<Document> find(String name, Bson query) {
+        return db.getCollection(name).find(query).projection(new Document("_id",0)).maxTime(3,TimeUnit.SECONDS);
+    }
+
+    private List<Document> active(String name) {
+        return find(name,eq("active",true)).sort(new Document("display_order",1)).limit(100).into(new ArrayList<>());
+    }
+
+    private Document singleton(String collection,String id) {
+        return Objects.requireNonNullElseGet(find(collection,eq("id",id)).first(),Document::new);
+    }
+
+    private Document detail(String collection,Bson query) {
+        var value=find(collection,query).first();
+        if (value==null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return value;
+    }
+
+    @GetMapping("/services") List<Document> services() { return active("services"); }
+    @GetMapping("/partners") List<Document> partners() { return active("partners"); }
+    @GetMapping("/industries") List<Document> industries() { return active("industries"); }
+    @GetMapping("/methodology") List<Document> methodology() { return active("methodology_steps"); }
+    @GetMapping("/about") Document about() { return singleton("about","about"); }
+
+    @GetMapping("/settings")
+    Map<String,Document> settings() {
+        return Map.of("settings",singleton("website_settings","settings"),"seo",singleton("seo_settings","seo"));
+    }
+
+    @GetMapping("/services/{slug}")
+    Document service(@PathVariable String slug) { return detail("services",and(eq("active",true),eq("slug",slug))); }
+
+    @GetMapping("/industries/{slug}")
+    Document industry(@PathVariable String slug) { return detail("industries",and(eq("active",true),eq("slug",slug))); }
+
+    @GetMapping("/legal/{slug}")
+    Document legal(@PathVariable String slug) { return detail("legal_pages",eq("slug",slug)); }
+
+    @GetMapping("/assessment-questions")
+    List<Document> questions() {
+        var rows=active("assessment_questions");
+        for (var row : rows) {
+            row.remove("weight");
+            for (var option : row.getList("options",Document.class,List.of())) option.remove("score");
+        }
+        return rows;
+    }
+
+    @GetMapping("/resources")
+    Map<String,Object> resources(@RequestParam(required=false) String category) {
+        Bson filter=eq("status","published");
+        if (category!=null && !category.isEmpty() && !category.equals("All")) filter=and(filter,eq("category",category));
+        var items=find("resources",filter).sort(new Document("display_order",1)).limit(500).into(new ArrayList<>());
+        Set<String> categories=new TreeSet<>();
+        find("resources",eq("status","published")).projection(new Document("_id",0).append("category",1))
+                .limit(500).forEach(d -> {
+                    String value=d.getString("category");
+                    if (value!=null && !value.isEmpty()) categories.add(value);
+                });
+        return Map.of("items",items,"categories",categories);
+    }
+
+    @GetMapping("/blogs/{slug}")
+    Map<String,Object> blog(@PathVariable String slug) {
+        var post=detail("blog_posts",and(eq("slug",slug),eq("status","published")));
+        var related=find("blog_posts",and(eq("status","published"),ne("slug",slug),eq("category",post.get("category"))))
+                .limit(3).into(new ArrayList<>());
+        return Map.of("post",post,"related",related);
+    }
+}

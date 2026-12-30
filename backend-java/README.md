@@ -105,3 +105,33 @@ an isolated HTTPS origin for Secure cookies. No production gateway or UI routing
   Before cutover integrate policy with domain handlers, validate full UI payload parity, configure the
   trusted proxy and validate revocation across every instance. This preview is not a production switch.
 * With CW_TEST_MONGO=true the existing Java CI runs HTTP tests against a random preview database.
+
+## Section 10 · Business rules rehearsal
+
+The rehearsal profile is disabled by default. Only run on a disposable, trusted test host on loopback.
+The internal calculators accept synthetic snapshots and contain no authority to change a project,
+collect money, send messages or release files. They have no authentication boundary of their own.
+Do not expose these ports or forward untrusted inputs to them. Production stays on FastAPI.
+
+| Module | Port | Preview scope |
+| --- | --- | --- |
+| public-service | 18082 | 12 read-only catalog routes under /api/public |
+| certification-service | 18083 | Snapshot scoring, unresolved criteria, decision and external filing validation |
+| energy-service | 18084 | Months, tariff demand floors, analysis of normalized electricity bills |
+| documents-service | 18085 | Attachment metadata and size limits, default 15 MiB certification limit |
+| payments-service | 18086 | Standard and expert quotes, plan prices, tax and complimentary coverage |
+| earnings-service | 18087 | Final assignment eligibility and gross compensation |
+| collaboration-service | 18088 | Room channels, scheduled completion and duplicate status guards |
+| insights-service | 18089 | Six-month outcomes, cycle time and score deviations in India time |
+
+Use the existing Java verification commands and then run python3 backend-java/parity.py from the repository root.
+The script loads named Python functions from the same trusted checkout without starting the old application.
+It runs packaged services sequentially on random loopback ports and uses synthetic cases. Catalog tests run
+in Maven with CW_TEST_MONGO=true. To run the catalog manually set CW_CATALOG_URI to a read-only disposable
+instance, CW_CATALOG_DATABASE to cw_public_preview_<name> or cw_public_stage_<run>, and use the rehearsal profile.
+Only use sanitized public fixtures. Secret-bearing settings must never be supplied.
+
+These are partial business ports. Keep the existing routes until authentication and membership checks,
+revision-guarded writes, multi-service side effects, full request/response contracts, content inspection,
+AI/report generation, payment capture/refund/payout and end-to-end comparisons pass. In particular a
+quote or eligibility calculation is never a payment or payout authorization. No production switch is included.
