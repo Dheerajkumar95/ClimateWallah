@@ -18,7 +18,9 @@ final class ContentGuard {
     }
 
     String authorize(HttpServletRequest request, HttpServletResponse response) {
-        var email = client.authorize(request,response).path("email");
+        var data=client.authorize(request,response);
+        var email=data.path("email");
+        if (data.path("preferences").isObject()) request.setAttribute("preferences",data.path("preferences"));
         if (!email.isString() || email.asString().isBlank()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         return email.asString();
     }

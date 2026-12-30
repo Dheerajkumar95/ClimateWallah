@@ -19,7 +19,7 @@ final class ContentAccess {
     }
 
     @PostMapping("/internal/content/authorize")
-    Map<String,String> authorize(@RequestParam boolean write, HttpServletRequest request, HttpServletResponse response) {
+    Map<String,Object> authorize(@RequestParam boolean write, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control","private, no-store");
         var session = sessions.access(request);
         var account = accounts.current(session);
@@ -27,7 +27,15 @@ final class ContentAccess {
                 || !(account.get("email") instanceof String email) || email.isBlank())
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (write) Sessions.check(session, request);
-        return Map.of("email",email);
+        var result=new java.util.HashMap<String,Object>();
+        result.put("email",email);
+        if (account.get("dashboard_preferences") instanceof org.bson.Document prefs) {
+            try { result.put("preferences",WorkspaceProfile.preferences("admin",prefs)); }
+            catch (ResponseStatusException invalid) {
+                result.put("preferences",WorkspaceProfile.preferences("admin",Map.of()));
+            }
+        }
+        return result;
     }
 
     @PostMapping("/internal/notifications/authorize")

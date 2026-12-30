@@ -154,4 +154,42 @@ class ContentAdminTest {
         assertFalse(first.containsKey("_id"));
     }
 
+
+    @Test void adminDashboardExportsAndLegalPagesAreGuarded() throws Exception {
+        db.getCollection("enquiries").insertOne(new Document("id","q").append("status","New")
+                .append("name","A, B").append("message","=SUM(1,2)").append("internal","do-not-export"));
+        db.getCollection("resources").insertOne(new Document("title","Energy").append("download_count",5));
+        db.getCollection("team_members").insertOne(new Document("id","invite"));
+        db.getCollection("legal_pages").insertOne(new Document("slug","terms").append("title","Terms"));
+        for (String route:List.of("dashboard","leads/export","enquiries/export","enquiries/q","legal","capability-profile"))
+            assertEquals(401,call("GET","admin/"+route,"",null,false).statusCode());
+        var dashboard=Document.parse(edit("GET","dashboard","").body());
+        assertEquals(1,dashboard.get("new_enquiries"));
+        assertEquals(0,dashboard.get("total_team"));
+        assertEquals(5,dashboard.get("resource_downloads"));
+        assertEquals("Read",Document.parse(edit("GET","enquiries/q","").body()).get("status"));
+        assertEquals(404,edit("GET","enquiries/unknown","").statusCode());
+        var export=edit("GET","enquiries/export","");
+        assertEquals(200,export.statusCode());
+        assertTrue(export.body().contains("'=SUM(1,2)"),export.body());
+        assertTrue(export.body().contains("\"A, B\""));
+        assertFalse(export.body().contains("do-not-export"));
+        var update=new Document("title","New terms").append("slug","other").toJson();
+        assertEquals(403,call("PUT","admin/legal/terms",update,"enabled",false).statusCode());
+        assertEquals("terms",Document.parse(edit("PUT","legal/terms",update).body()).get("slug"));
+        assertTrue(edit("GET","legal","").body().contains("New terms"));
+        assertEquals(422,edit("PUT","legal/terms",new Document("title.value","hidden").toJson()).statusCode());
+    }
+
+    @Test void discoveryUsesOnlyPublishedSlugs() throws Exception {
+        db.getCollection("blog_posts").insertMany(List.of(
+                new Document("slug","public story").append("status","published"),
+                new Document("slug","secret").append("status","draft")));
+        var sitemap=call("GET","sitemap.xml","",null,false);
+        assertEquals(200,sitemap.statusCode());
+        assertTrue(sitemap.body().contains("/blog/public%20story"));
+        assertFalse(sitemap.body().contains("secret"));
+        assertTrue(call("GET","robots.txt","",null,false).body().contains("Disallow: /admin"));
+    }
+
 }
