@@ -229,8 +229,12 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 123 Spring operations after expanding finite collection names. 107 of 382 existing FastAPI method/path pairs match, leaving 275 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 127 Spring operations after expanding finite collection names. 111 of 382 existing FastAPI method/path pairs match, leaving 271 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
 Use the insights service with profile `notification-preview`, a loopback identity service (`cw.views.identity-port`, default 18081), `cw.views.uri` and a disposable `cw_views_preview_*` database in `cw.views.database`. Indexes support per-user lookup, date order and unread counts. The ten notification endpoints use identity-bound user IDs and require session CSRF on writes. Delegated admins can use their own workspace inbox only. This preview handles reading and marking records. Delivery and email remain separate.
+
+### Identity preview
+
+Workspace profile reads and edits expose only approved fields. Profile photos are read by both role and user ID. Upload and deletion still use the existing application. Admin password changes check the current password and session CSRF and revoke sessions tied to the previous credential. Sign in again after password rotation.

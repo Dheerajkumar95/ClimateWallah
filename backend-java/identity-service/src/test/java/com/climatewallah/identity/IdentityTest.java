@@ -175,4 +175,49 @@ class IdentityTest {
         assertEquals(403,call(path+"true","",cookies,true).statusCode());
     }
 
+
+    @Test void profileIsScopedAndRejectsPrivilegeChanges() throws Exception {
+        var client = login();
+        var path = "/api/workspace/profile";
+        assertEquals(401,call(path,null,Map.of(),false).statusCode());
+        String cookie = "access_token="+client.get("access_token")+"; csrf_token="+client.get("csrf_token");
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
+                .header("Cookie",cookie).header("Content-Type","application/json");
+        var edit = HttpRequest.BodyPublishers.ofString(new Document("name","  Anita  ").toJson());
+        assertEquals(403,http.send(req.PUT(edit).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        req.header("X-CSRF-Token",client.get("csrf_token"));
+        for (String key : List.of("role","email","public_id","password_hash","phone")) {
+            var payload = new Document(key,"admin").toJson();
+            assertEquals(422,http.send(req.PUT(HttpRequest.BodyPublishers.ofString(payload)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+        }
+        var result = http.send(req.PUT(edit).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,result.statusCode());
+        assertEquals("Anita",Document.parse(result.body()).getString("name"));
+        var saved = call(path,null,client,false);
+        assertFalse(saved.body().contains("password_hash"));
+        assertEquals("Anita",Document.parse(saved.body()).getString("name"));
+        db.getCollection("profile_avatars").insertOne(new Document("user_id","abc").append("role","reviewer")
+                .append("data",new org.bson.types.Binary(new byte[]{1})));
+        assertEquals(404,call(path+"/avatar",null,client,false).statusCode());
+    }
+
+    @Test void passwordRotationRevokesAdminSession() throws Exception {
+        String prefix = "/api/admin/auth/";
+        db.getCollection("admins").insertOne(new Document("id","ops").append("login_id","operator")
+                .append("password_hash",bcrypt.encode("Testing987")));
+        String loginBody = LOGIN.replace("CLI-01","operator");
+        var cookies = extract(call(prefix+"login",loginBody,Map.of(),false));
+        var change = new Document("current_password","Testing987").append("new_password","NewSecret456")
+                .append("confirm_password","NewSecret456");
+        String path = prefix+"change-password";
+        assertEquals(403,call(path,change.toJson(),login(),true).statusCode());
+        assertEquals(403,call(path,change.toJson(),cookies,false).statusCode());
+        assertEquals(400,call(path,change.toJson().replace("Testing987","incorrect"),cookies,true).statusCode());
+        assertEquals(200,call(path,change.toJson(),cookies,true).statusCode());
+        assertEquals(401,call(prefix+"me",null,cookies,false).statusCode());
+        assertEquals(401,call(prefix+"login",loginBody,Map.of(),false).statusCode());
+        assertEquals(200,call(prefix+"login",loginBody.replace("Testing987","NewSecret456"),Map.of(),false).statusCode());
+    }
+
 }

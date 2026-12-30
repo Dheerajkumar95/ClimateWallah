@@ -44,4 +44,23 @@ final class AdminSessionController {
         sessions.logout(request, response, true);
         return Map.of("ok", true);
     }
+
+    record Change(String current_password,String new_password,String confirm_password) {}
+
+    @PostMapping(value="/change-password", consumes="application/json")
+    Map<String,String> change(@RequestBody Change body,HttpServletRequest request) {
+        var session = sessions.access(request);
+        Sessions.check(session,request);
+        var account = accounts.current(session);
+        if (!"admin".equals(account.get("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        String next = body.new_password();
+        if (body.current_password()==null || next==null || next.length()<8 || next.length()>72
+                || next.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72
+                || !next.matches("(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).+"))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        if (!next.equals(body.confirm_password())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        accounts.changeAdminPassword(account,body.current_password(),next);
+        return Map.of("message","Password changed successfully");
+    }
+
 }

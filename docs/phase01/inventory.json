@@ -703,8 +703,11 @@
     "GET /api/public/team",
     "GET /api/reviewer/notifications",
     "GET /api/workspace/notifications",
+    "GET /api/workspace/profile",
+    "GET /api/workspace/profile/avatar",
     "PATCH /api/admin/{coll}/reorder/apply",
     "POST /api/admin/assessment_questions",
+    "POST /api/admin/auth/change-password",
     "POST /api/admin/auth/login",
     "POST /api/admin/auth/logout",
     "POST /api/admin/blog_posts",
@@ -740,7 +743,8 @@
     "PUT /api/admin/seo_settings",
     "PUT /api/admin/services/{item_id}",
     "PUT /api/admin/team_members/{item_id}",
-    "PUT /api/admin/website_settings"
+    "PUT /api/admin/website_settings",
+    "PUT /api/workspace/profile"
   ],
   "ports": {
     "certification-service": 18083,
@@ -824,9 +828,12 @@
     "GET /api/public/team": "public-service/PublicCatalog.java",
     "GET /api/reviewer/notifications": "insights-service/Notifications.java",
     "GET /api/workspace/notifications": "insights-service/Notifications.java",
+    "GET /api/workspace/profile": "identity-service/WorkspaceProfile.java",
+    "GET /api/workspace/profile/avatar": "identity-service/WorkspaceProfile.java",
     "GET /internal/energy/months": "energy-service/BillAnalysis.java",
     "PATCH /api/admin/{coll}/reorder/apply": "public-service/ContentAdmin.java",
     "POST /api/admin/assessment_questions": "public-service/ContentAdmin.java",
+    "POST /api/admin/auth/change-password": "identity-service/AdminSessionController.java",
     "POST /api/admin/auth/login": "identity-service/AdminSessionController.java",
     "POST /api/admin/auth/logout": "identity-service/AdminSessionController.java",
     "POST /api/admin/blog_posts": "public-service/ContentAdmin.java",
@@ -877,7 +884,8 @@
     "PUT /api/admin/seo_settings": "public-service/ContentAdmin.java",
     "PUT /api/admin/services/{item_id}": "public-service/ContentAdmin.java",
     "PUT /api/admin/team_members/{item_id}": "public-service/ContentAdmin.java",
-    "PUT /api/admin/website_settings": "public-service/ContentAdmin.java"
+    "PUT /api/admin/website_settings": "public-service/ContentAdmin.java",
+    "PUT /api/workspace/profile": "identity-service/WorkspaceProfile.java"
   },
   "workspace_reads": [
     "/client/projects",

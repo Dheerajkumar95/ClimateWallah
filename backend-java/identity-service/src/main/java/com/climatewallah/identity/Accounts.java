@@ -90,4 +90,17 @@ final class Accounts {
         if (result.getModifiedCount() != 1) throw new ResponseStatusException(CONFLICT);
         db.getCollection("auth_sessions").deleteMany(and(eq("uid", uid), eq("role", account.getString("role"))));
     }
+
+    void changeAdminPassword(Document admin,String current,String replacement) {
+        if (!"admin".equals(admin.get("role"))) throw new ResponseStatusException(FORBIDDEN);
+        String old = admin.getString("password_hash");
+        if (current.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72 || !passwords.matches(current,old))
+            throw new ResponseStatusException(BAD_REQUEST);
+        var updated = db.getCollection("admins").updateOne(and(eq("_id",admin.get("_id")),eq("password_hash",old)),
+                combine(set("password_hash",passwords.encode(replacement)),set("updated_at",clock.instant().toString())));
+        if (updated.getMatchedCount()==0) throw new ResponseStatusException(CONFLICT);
+        db.getCollection("auth_sessions").deleteMany(and(eq("role","admin"),eq("uid",admin.get("id")),
+                eq("credential",Tokens.digest(old))));
+    }
+
 }
