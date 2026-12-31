@@ -60,6 +60,7 @@ final class EnergyBills {
                 eq("sha256",old.get("sha256")),old.containsKey("revision")?eq("revision",old.get("revision")):exists("revision",false));
     }
 
+    private static final String DUPLICATE="Bill or month already exists";
     @PostMapping("/audits/{id}/bills")
     Document upload(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestParam String month,
                     @RequestParam(defaultValue="false") boolean consent,@RequestParam MultipartFile file) throws Exception {
@@ -79,19 +80,22 @@ final class EnergyBills {
         if (consent && (actor.batch()!=null || workspace.batch(audit)!=null || !actor.id().equals(audit.get("client_id"))))
             throw new ResponseStatusException(FORBIDDEN);
         EnergyInput.months(month);
-        if (file.getSize()>10000000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
+        if (file.getSize()>10000000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413),"Bill exceeds 10 MB");
         byte[] raw=file.getBytes();
-        if (!"application/pdf".equals(EnergyDocuments.type(raw))) throw new ResponseStatusException(BAD_REQUEST);
+        if (raw.length<6 || !new String(raw,0,5,java.nio.charset.StandardCharsets.ISO_8859_1).equals("%PDF-")) throw new ResponseStatusException(BAD_REQUEST,old==null?"Only PDF files supported":"Only PDF bills are supported");
         String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw));
         if (bills.find(and(eq("audit_id",id),old==null?or(eq("month",month),eq("sha256",hash)):eq("sha256",hash))).first()!=null)
-            throw new ResponseStatusException(CONFLICT);
+            throw new ResponseStatusException(CONFLICT,old==null?DUPLICATE:hash.equals(old.get("sha256"))
+                    ?"This is already the uploaded bill. Confirm or edit its extracted values instead."
+                    :"This bill is already uploaded for another month");
         if (old==null) {
             var expected=audit.getList("expected",String.class,List.of());
             if (!expected.contains(month) && db.getCollection("energy_requests").find(and(eq("audit_id",id),eq("months",month))).first()==null)
-                throw new ResponseStatusException(BAD_REQUEST);
+                throw new ResponseStatusException(BAD_REQUEST,"Month is outside audit or requested period");
             var reserved=db.getCollection("energy_audits").updateOne(and(eq("id",id),eq("expected",expected),
                     eq("start",audit.get("start")),ne("status","deleted")),set("bill_period_locked",true));
-            if (reserved.getMatchedCount()==0) throw new ResponseStatusException(CONFLICT);
+            if (reserved.getMatchedCount()==0) throw new ResponseStatusException(CONFLICT,
+                    "The audit period changed while this upload was starting. Reload the monthly bill list.");
         }
         var fields=extraction.extract(raw,month,consent);
         grants.scoped(id,actor,SECTION,true);
@@ -125,7 +129,7 @@ final class EnergyBills {
         } catch (RuntimeException error) {
             if (bills.countDocuments(or(eq("file_id",fid.toHexString()),eq("replacement_history.file_id",fid.toHexString())))==0)
                 files.delete(fid);
-            if (error instanceof MongoWriteException write && write.getCode()==11000) throw new ResponseStatusException(CONFLICT);
+            if (error instanceof MongoWriteException write && write.getCode()==11000) throw new ResponseStatusException(CONFLICT,DUPLICATE);
             throw error;
         }
         var result=bill(id,bid);
@@ -140,14 +144,17 @@ final class EnergyBills {
         var old=bill(id,bid);
         boolean guided=((Number)audit.getOrDefault("workflow_version",1)).intValue()>=2;
         if ((guided || body.get("sha256")!=null) && !Objects.equals(old.get("sha256"),body.get("sha256")))
-            throw new ResponseStatusException(CONFLICT);
+            throw new ResponseStatusException(CONFLICT,"The uploaded bill changed. Reload its current extracted values before confirming.");
         if ((guided || body.get("revision")!=null) && (!(body.get("revision") instanceof Integer revision)
-                || revision!=((Number)old.getOrDefault("revision",0)).intValue())) throw new ResponseStatusException(CONFLICT);
+                || revision!=((Number)old.getOrDefault("revision",0)).intValue())) throw new ResponseStatusException(CONFLICT,
+                "This bill was edited in another window. Reload and review the latest saved values before confirming.");
         if (!(body.get("data") instanceof Map<?,?> raw)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var data=BillData.normalize(raw);
-        if (!old.get("month").equals(data.get("month")) || Objects.toString(data.get("provider"),"").isBlank()
-                || guided && (Objects.toString(data.get("account"),"").isBlank() || data.get("kwh")==null || data.get("payable")==null))
-            throw new ResponseStatusException(BAD_REQUEST);
+        if (!old.get("month").equals(data.get("month")) || Objects.toString(data.get("provider"),"").isBlank())
+            throw new ResponseStatusException(BAD_REQUEST,"Confirm provider and matching consumption month");
+        if (guided && (Objects.toString(data.get("account"),"").isBlank() || data.get("kwh")==null || data.get("payable")==null))
+            throw new ResponseStatusException(BAD_REQUEST,
+                    "Confirm the consumer account, energy (kWh) and bill amount; use zero only when the bill explicitly shows zero");
         var details=new Document("month",data.get("month")).append("bill_id",bid).append("before",old.get("data")).append("after",data);
         boolean changed=!Boolean.TRUE.equals(old.get("confirmed")) || !data.equals(old.get("data"));
         activity.change("energy_bills",current(old),combine(set("data",data),set("confirmed",true),set("confirmed_by",actor.id()),

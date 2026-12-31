@@ -252,6 +252,22 @@ final class ProjectFiles {
         } catch(IOException|RuntimeException ex) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY); }
     }
 
+    private String person(Object id) {
+        var user=id==null?null:store.users.find(eq("id",id)).first();
+        return user==null?"-":Objects.toString(user.get("name"),"-");
+    }
+    /** What the client claimed, what the reviewer recommended and how much of the evidence is approved. */
+    private static String scorecard(Document p,Document row) {
+        String id=row.getString("id");
+        var claim=doc(doc(p,"responses"),id);
+        var advice=doc(doc(p,"reviewer_recommendations"),id);
+        var evidence=rows(doc(p,"evidence"),id);
+        boolean met=yes(row,"mandatory");
+        return "Client  "+(met?yes(claim,"met")?"Met":"Not met":claim.getOrDefault("claimed_points",0))
+                +"  /  Reviewer  "+(met?yes(advice,"met")?"Met":"Not met":advice.getOrDefault("recommended_points",0)+" of "+row.get("max_points"))
+                +"  /  Evidence  "+(evidence.isEmpty()?"None":evidence.stream().filter(f->"approved".equals(f.get("status"))).count()+" of "+evidence.size()+" approved");
+    }
+
     @GetMapping("/uploads/certificates/{filename}")
     ResponseEntity<byte[]> report(@PathVariable String filename,@RequestAttribute("actor") Actor a) throws IOException {
         String suffix=List.of("-certificate.pdf","-docket.pdf","-review-report.pdf").stream()
@@ -260,11 +276,17 @@ final class ProjectFiles {
         var p=store.load(filename.substring(0,filename.length()-suffix.length()),a,"client","reviewer","admin");
         var record=doc(p,"official_record");
         require(!record.isEmpty() && ("certified".equals(record.get("decision")) || suffix.equals("-review-report.pdf")),NOT_FOUND);
+        boolean review=suffix.equals("-review-report.pdf");
         var lines=new ArrayList<String>();
         lines.add("ClimateWallah  /  Internal assessment");
         lines.add(suffix.equals("-certificate.pdf")?"Internal certificate":suffix.equals("-docket.pdf")?"Score docket":"Project review report");
         lines.add("Project  "+p.get("name"));
         lines.add("Programme  "+p.get("certification_type")+"  /  "+p.get("project_type"));
+        if (review) {
+            lines.add("Occupancy  "+Objects.toString(p.get("occupancy_type"),"-"));
+            lines.add("Client  "+person(p.get("client_id")));
+            lines.add("Reviewer  "+person(p.get("reviewer_id")));
+        }
         lines.add("Decision  "+record.get("decision")+"  /  "+record.get("band"));
         lines.add("Score  "+record.get("final_total")+" / "+record.get("total_max"));
         for (String k:List.of("certificate_number","issued_date","valid_until","finalized_at","notes"))
@@ -277,15 +299,29 @@ final class ProjectFiles {
                 var value=doc(doc(p,"final_responses"),row.getString("id"));
                 lines.add(row.get("code")+"  "+row.get("name")+"  /  "+(yes(row,"mandatory")?
                         yes(value,"met")?"Met":"Not met":value.getOrDefault("final_points",0)+" of "+row.get("max_points")));
-                if (suffix.equals("-review-report.pdf") && value.get("feedback")!=null) lines.add("Feedback  "+value.get("feedback"));
+                if (review) lines.add(scorecard(p,row));
+                if (review && value.get("feedback")!=null) lines.add("Feedback  "+value.get("feedback"));
             }
+        }
+        if (review) {
+            lines.add("");
+            lines.add("Recommended score  "+score(p,doc(p,"reviewer_recommendations"),"recommended_points").get("claimed_total")+" / "+record.get("total_max"));
+            lines.add("Reviewer observations");
+            String comment=Objects.toString(p.get("reviewer_comment"),"").strip();
+            lines.addAll((comment.isEmpty()?"No reviewer comments were recorded.":comment).lines().toList());
         }
         try (var pdf=new PDDocument();var stream=new ByteArrayOutputStream()) {
             var font=new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA);
             var wrapped=new ArrayList<String>();
             for (var line:lines) {
                 String safe=Objects.toString(line,"").replaceAll("[^ -~]","?");
-                do { int end=Math.min(70,safe.length()); wrapped.add(safe.substring(0,end)); safe=safe.substring(end); }
+                do {
+                    int end=Math.min(70,safe.length());
+                    int space=end<safe.length()?safe.lastIndexOf(' ',end):-1;
+                    if (space>0) end=space;
+                    wrapped.add(safe.substring(0,end));
+                    safe=space>0?safe.substring(end).stripLeading():safe.substring(end);
+                }
                 while(!safe.isEmpty());
             }
             for (int i=0;i<wrapped.size();i+=39) {

@@ -180,7 +180,7 @@ final class Payouts extends Secured {
             try{
                 b.payouts.updateOne(and(eq("id",payout_id),eq("status","awaiting_manual_transfer")),
                         combine(set("status","processed"),set("paid_by",a.id()),set("paid_at",now()),set("utr",ref),set("manual_reference",ref),
-                                set("transfer_notes",str(d,"notes",0,1000)),set("updated_at",now())));
+                                set("transfer_notes",d.get("notes")==null?null:str(d,"notes",0,1000)),set("updated_at",now())));
             }catch(com.mongodb.MongoWriteException e){throw new ResponseStatusException(CONFLICT);}
         }
         p=found(b.payouts.find(eq("id",payout_id)).first());

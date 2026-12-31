@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Play all journeys in a real browser against FastAPI and Java, side by side. Needs packaged services, the production
+# build of the frontend, a local MongoDB on loopback and the Python packages listed in README.md.
+# Usage: verify.sh [folder for results and screenshots] [group ...]
+set -euo pipefail
+cd "$(dirname "$0")"
+out=${1:-$(mktemp -d)}
+mkdir -p "$out"
+shift || true
+groups=("$@")
+if ((${#groups[@]} == 0)); then groups=(control pages people projects energy finance); fi
+export PYTHONDONTWRITEBYTECODE=1
+failed=0
+for group in "${groups[@]}"; do
+  echo "== $group"
+  python3 main.py "$group" --out "$out/$group.json" --shots "$out/shots" --logs "$out/logs-$group" || failed=1
+done
+exit "$failed"

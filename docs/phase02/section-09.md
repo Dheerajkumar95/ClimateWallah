@@ -16,7 +16,7 @@ These operations were compared for refusals only. Do not route them to Java befo
 
 | Operation | Why no success case | Needed check |
 |---|---|---|
-| Client, reviewer and auditor registration, resend of codes, `POST /api/energy/auditor/apply` | FastAPI refuses to register while email is off. The code confirmation and the password reset are compared with prepared codes. | A mail sandbox on both sides |
+| Client, reviewer and auditor registration, resend of codes, `POST /api/energy/auditor/apply` | FastAPI refuses to register while email is off. The code confirmation and the password reset are compared with prepared codes. | Played in a browser with a loopback mailbox on both sides in [Section 10](section-10.md). A real mail provider is still open |
 | Project copilot, document screening, asset photo scan, `ai-settings` save and test | External AI is off | A provider sandbox and an approved key |
 | `GET /api/energy/audits/{id}/generation-status` | FastAPI answers 404 for an idle audit because of a defect. Java answers `idle`, as the code intends. | Product decision |
 | `GET /api/uploads/payment/{filename}` | No writer and no frontend caller exist | Remove or define the use |
@@ -61,4 +61,4 @@ The comparison copies every FastAPI index into the Java databases, as a migratio
 
 * The gateway forwards the reviewed read operations only. Every other operation needs an explicit route, limits and a rollback plan.
 * Load, failover and memory of all services together are not measured.
-* A visual comparison of the generated PDF files and a browser run of the frontend against the Java services are not part of this section.
+* A visual comparison of the generated PDF files is not part of this section. The browser run of the frontend against the Java services is in [Section 10](section-10.md).

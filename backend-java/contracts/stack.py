@@ -114,7 +114,9 @@ def multipart(fields, files):
 
 
 class Stack:
-    def __init__(self, logs=None):
+    def __init__(self, logs=None, origins=('https://example.test',) * 2, mail=None):
+        # The browser tests give each side its own web address and a mailbox on loopback. Without them mail stays off.
+        self.origins, self.mail = origins, mail
         self.run = 'ct' + secrets.token_hex(5)
         self.client = pymongo.MongoClient(MONGO, serverSelectionTimeoutMS=5000, appname='contract-harness')
         self.old = self.client['cw_ci_contract_' + self.run]
@@ -153,11 +155,12 @@ class Stack:
         blocked = {k: 'http://127.0.0.1:9' for k in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')}
         try:
             secret = secrets.token_urlsafe(64)
+            mail = dict(self.mail.settings('fastapi'), EMAIL_ENABLED='true', SSL_CERT_FILE=self.mail.certificate) if self.mail else dict(EMAIL_ENABLED='false')
             self.start('fastapi', [sys.executable, '-m', 'uvicorn', 'legacy_app:app', '--host', '127.0.0.1', '--port', '0'],
                        BACKEND, dict(keep, **blocked, NO_PROXY='127.0.0.1,localhost', MONGO_URL=MONGO, DB_NAME=self.old.name, JWT_SECRET=secret,
-                                     COOKIE_SECURE='true', EMAIL_ENABLED='false', ENERGY_EMAIL_NOTIFICATIONS='false', PYTHONDONTWRITEBYTECODE='1',
+                                     COOKIE_SECURE='true', **mail, ENERGY_EMAIL_NOTIFICATIONS='false', PYTHONDONTWRITEBYTECODE='1',
                                      ADMIN_INITIAL_PASSWORD=PASSWORD, RAZORPAYX_WEBHOOK_SECRET=PAYOUT_SECRET,
-                                     CW_CONTRACT_GATEWAY_PORT=str(self.gateway.port), PYTHONPATH=os.pathsep.join((str(BACKEND), str(Path(__file__).parent))), FRONTEND_URL='https://example.test'))
+                                     CW_CONTRACT_GATEWAY_PORT=str(self.gateway.port), PYTHONPATH=os.pathsep.join((str(BACKEND), str(Path(__file__).parent))), FRONTEND_URL=self.origins[0]))
             self.wait('fastapi', r'running on http://127[.]0[.]0[.]1:(\d+)')
             self.info = install(self.old)
             for name in self.old.list_collection_names():
@@ -178,10 +181,11 @@ class Stack:
             key = base64.b64encode(secrets.token_bytes(32)).decode()
             db = {o: self.base(o).name for o in ('identity', 'public', 'cert', 'energy', 'pay', 'views')}
             self.java('identity', '', f'--cw.identity.uri={MONGO}', '--cw.identity.database=' + db['identity'],
-                      '--cw.identity.secret=' + secret, '--cw.identity.root=' + self.info['root'])
+                      '--cw.identity.secret=' + secret, '--cw.identity.root=' + self.info['root'],
+                      jvm=self.mail.trust if self.mail else (), **(dict(self.mail.settings('java'), CW_OTP_PREVIEW_RECIPIENT=','.join(self.mail.people)) if self.mail else {}))
             self.wait('identity', r'Tomcat started on port (\d+)')
             who = str(self.ports['identity'])
-            env = dict(CW_PAY_PREVIEW_KEY=key, FRONTEND_URL='https://example.test')
+            env = dict(CW_PAY_PREVIEW_KEY=key, FRONTEND_URL=self.origins[1])
             token = secrets.token_urlsafe(32)
             self.start('worker', [sys.executable, '-m', 'uvicorn', 'app.energy.ai_worker:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log'],
                        BACKEND, dict(keep, **blocked, CW_AI_BRIDGE_TOKEN=token, CW_AI_ENABLE_GEMINI='false', MONGO_URL=MONGO, DB_NAME=db['energy'],
@@ -219,10 +223,10 @@ class Stack:
         self.spring = Side('java', locate)
         return self
 
-    def java(self, name, profile, *args, **env):
+    def java(self, name, profile, *args, jvm=(), **env):
         jar, = (JAVA / (name + '-service') / 'target').glob('*-SNAPSHOT.jar')
         keep = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'LANG', 'JAVA_HOME', 'TMPDIR', 'JAVA_TOOL_OPTIONS')}
-        self.start(name, ['java', '-Xmx256m', '-XX:TieredStopAtLevel=1', '-jar', str(jar), '--server.address=127.0.0.1', '--server.port=0',
+        self.start(name, ['java', '-Xmx256m', '-XX:TieredStopAtLevel=1', *jvm, '-jar', str(jar), '--server.address=127.0.0.1', '--server.port=0',
                           '--spring.profiles.active=' + profile, *args], JAVA, dict(keep, **env))
 
     def __exit__(self, *_):

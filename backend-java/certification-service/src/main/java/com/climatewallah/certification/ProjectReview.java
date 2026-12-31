@@ -2,6 +2,7 @@ package com.climatewallah.certification;
 
 import java.util.*;
 import jakarta.servlet.http.*;
+import com.climatewallah.platform.web.ServiceFee;
 import org.bson.Document;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.*;
@@ -30,34 +31,19 @@ final class ProjectReview {
         return p;
     }
 
-    private static double area(Document p) {
-        var info=doc(p,"building_info");
-        for (String key:List.of("target","built_up")) {
-            try {
-                double value=Double.parseDouble(String.valueOf(info.get(key+"_area")));
-                if (!Double.isFinite(value) || value<=0) continue;
-                String unit=Objects.toString(info.get(key+"_unit"),"sq.m").toLowerCase(Locale.ROOT).replace(" ","");
-                return Math.round(value*(Set.of("sq.m","sqm","m2","m²","").contains(unit)?10.7639104167:1));
-            } catch (NumberFormatException ignored) { }
-        }
-        return 0;
-    }
     boolean complimentary(Document p,Actor a,boolean expert) {
         var payment=doc(p,"review_payment");
         boolean paid="paid".equals(payment.get("status"));
-        if(paid&&expert)require("expert".equals(doc(payment,"quote").get("service","expert")),CONFLICT);
+        if(paid&&expert)require("expert".equals(doc(payment,"quote").get("service","expert")),CONFLICT,
+                "Standard review already paid. Contact support before changing service.");
         if (!yes(store.policy(),"paid_mode") || (!paid && !expert && free(p))) return true;
         if (paid) return false;
         if ("client".equals(a.role()) && "climatewallah-showcase-v04".equals(a.batch()) && a.batch().equals(p.get("demo_batch_id"))
                 && yes(p,"is_demo") && "demo_waived".equals(payment.get("status")) && "demonstration".equals(payment.get("provider"))
                 && payment.get("amount_paise") instanceof Number n && n.doubleValue()==0) return true;
-        double size=area(p);
-        require(size>0,PAYMENT_REQUIRED);
-        for (var tier:rows(store.policy(),"area_tiers")) if (tier.get("max_sqft") instanceof Number max && size<=max.doubleValue()) {
-            require(tier.getOrDefault(expert?"expert_paise":"base_paise",tier.get("base_paise")) instanceof Number price && price.doubleValue()==0,PAYMENT_REQUIRED);
-            return false;
-        }
-        throw new ResponseStatusException(PAYMENT_REQUIRED);
+        var type=store.db.getCollection("certification_types").find(eq("code",p.get("certification_type","IGBC"))).first();
+        ServiceFee.require(ServiceFee.quote(store.policy(),type,p,false,expert),a.id().equals(p.get("client_id")));
+        return false;
     }
 
     @PostMapping("/client/projects/{project_id}/submit")

@@ -95,6 +95,9 @@ class IdentityTest {
         return extract(response);
     }
 
+    /** The FastAPI forms show the same sentence. */
+    private static final String WEAK="Password must be at least 8 characters with upper, lower and numeric characters.";
+
     @Test void loginRefreshAndRevocation() throws Exception {
         var original = login();
         var profile = call("me",null,original,false);
@@ -233,6 +236,9 @@ class IdentityTest {
         assertEquals(401,call(path,change.toJson(),login(),true).statusCode());
         assertEquals(403,call(path,change.toJson(),cookies,false).statusCode());
         assertEquals(400,call(path,change.toJson().replace("Testing987","incorrect"),cookies,true).statusCode());
+        var weak = call(path,change.toJson().replace("NewSecret456","short"),cookies,true);
+        assertEquals(422,weak.statusCode());
+        assertEquals(WEAK,Document.parse(weak.body()).get("detail"));
         assertEquals(200,call(path,change.toJson(),cookies,true).statusCode());
         assertEquals(401,call(prefix+"me",null,cookies,false).statusCode());
         assertEquals(401,call(prefix+"login",loginBody,Map.of(),false).statusCode());
@@ -346,6 +352,12 @@ class IdentityTest {
         assertEquals(200,result.statusCode(),result.body());
         assertEquals(result.body(),submit("password/forgot",new Document("identifier","unknown@example.org")).body());
         var reset=recovery.append("otp",mail.codes.get(email)).append("new_password","ChangedSecret999").append("confirm_password","ChangedSecret999");
+        var weak=submit("password/reset",new Document(reset).append("new_password","nodigits").append("confirm_password","nodigits"));
+        assertEquals(422,weak.statusCode());
+        assertEquals(WEAK,Document.parse(weak.body()).get("detail"));
+        weak=submit("client/register",contact("weak@example.org").append("password","short"));
+        assertEquals(422,weak.statusCode());
+        assertEquals(WEAK,Document.parse(weak.body()).get("detail"));
         assertEquals(200,submit("password/reset",reset).statusCode());
         assertEquals(401,call("me",null,cookies,false).statusCode());
         assertEquals(400,submit("password/reset",reset).statusCode());
