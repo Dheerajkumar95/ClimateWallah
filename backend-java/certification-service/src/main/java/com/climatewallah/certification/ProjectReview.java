@@ -41,10 +41,11 @@ final class ProjectReview {
         }
         return 0;
     }
-    private boolean complimentary(Document p,Actor a) {
+    boolean complimentary(Document p,Actor a,boolean expert) {
         var payment=doc(p,"review_payment");
         boolean paid="paid".equals(payment.get("status"));
-        if (!yes(store.policy(),"paid_mode") || (!paid && free(p))) return true;
+        if(paid&&expert)require("expert".equals(doc(payment,"quote").get("service","expert")),CONFLICT);
+        if (!yes(store.policy(),"paid_mode") || (!paid && !expert && free(p))) return true;
         if (paid) return false;
         if ("client".equals(a.role()) && "climatewallah-showcase-v04".equals(a.batch()) && a.batch().equals(p.get("demo_batch_id"))
                 && yes(p,"is_demo") && "demo_waived".equals(payment.get("status")) && "demonstration".equals(payment.get("provider"))
@@ -52,7 +53,7 @@ final class ProjectReview {
         double size=area(p);
         require(size>0,PAYMENT_REQUIRED);
         for (var tier:rows(store.policy(),"area_tiers")) if (tier.get("max_sqft") instanceof Number max && size<=max.doubleValue()) {
-            require(tier.get("base_paise") instanceof Number price && price.doubleValue()==0,PAYMENT_REQUIRED);
+            require(tier.getOrDefault(expert?"expert_paise":"base_paise",tier.get("base_paise")) instanceof Number price && price.doubleValue()==0,PAYMENT_REQUIRED);
             return false;
         }
         throw new ResponseStatusException(PAYMENT_REQUIRED);
@@ -60,7 +61,10 @@ final class ProjectReview {
 
     @PostMapping("/client/projects/{project_id}/submit")
     Document submit(@PathVariable String project_id,@RequestAttribute("actor") Actor a) {
-        return submitChecked(store.load(project_id,a,"client"),a);
+        a.only("client");
+        var r=Room.open(store,project_id,a);
+        require(r.owner()||r.rights().contains("submit"),FORBIDDEN);
+        return submitChecked(r.p(),a);
     }
 
     @PostMapping("/reviewer/projects/{project_id}/submit-draft")
@@ -81,7 +85,7 @@ final class ProjectReview {
         String status=assigned?"under_review":"submitted",at=now();
         var snapshot=pick(p,"responses evidence media").append("version",version).append("score",score).append("submitted_at",at);
         var set=new Document("submitted_at",at).append("submitted_by",a.id()).append("version",version).append("status",status)
-                .append("draft_submit",false).append("draft_stage","").append("complimentary_submission",complimentary(p,a));
+                .append("draft_submit",false).append("draft_stage","").append("complimentary_submission",complimentary(p,a,false));
         if (yes(p,"draft_authorized")) set.append("assisted",false).append("draft_authorized",false);
         store.save(p,set,new Document("snapshots",snapshot).append("timeline",event(p,a,"Submitted",status)));
         if (assigned) store.notifyUser(p.getString(a.role().equals("client")?"reviewer_id":"client_id"),"Project submitted for review",p);
@@ -211,7 +215,10 @@ final class ProjectReview {
 
     @PostMapping("/collaboration/{pid}/correction/{key}")
     Document correct(@PathVariable String pid,@PathVariable String key,@RequestAttribute("actor") Actor a,@RequestBody Map<String,Object> data) {
-        var p=store.load(pid,a,"client");
+        a.only("client");
+        var room=Room.open(store,pid,a);
+        require(room.permitted(key,"edit"),FORBIDDEN);
+        var p=room.p();
         var b=body(data);
         var decisions=new Document(doc(p,"decisions"));
         var old=doc(decisions,key);
@@ -222,6 +229,7 @@ final class ProjectReview {
         require(yes(row,"mandatory")?yes(answer,"met"):claimed(answer,"claimed_points"),UNPROCESSABLE_ENTITY);
         var responses=new Document(doc(p,"responses"));
         var previous=doc(responses,key);
+        RoomWork.claim(room,key,answer);
         responses.put(key,answer);
         decisions.put(key,new Document(old).append("status","Resubmitted").append("reply",text(b,"reply",1,1500))
                 .append("author",a.name()).append("at",now()).append("previous",previous));

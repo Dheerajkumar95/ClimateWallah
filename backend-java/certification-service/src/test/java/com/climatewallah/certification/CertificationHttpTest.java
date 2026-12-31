@@ -290,4 +290,62 @@ class CertificationHttpTest {
         assertEquals(404,download(file,"other").statusCode());
         assertFalse(call("GET",path+"messages","client","",200).body().contains("key"));
     }
+    @Test void scopedContributionsAndDownloads() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/",team=teamInvite();
+        call("POST",team+"accept","other","",200);
+        var file=Document.parse(upload(id,"stage=Certification").body());
+        var grant=new Document("uid","other").append("level","custom").append("permissions",List.of("claim"));
+        var data=new Document("version",version(id)).append("assignments",List.of(grant));
+        call("PUT",path+"access","client",data.toJson(),422);
+        grant.append("permissions",List.of("assessment","edit","documents","upload","replace"));
+        call("PUT",path+"access","client",data.toJson(),200);
+        call("POST",path+"accept","other","",200);
+        var detail=Document.parse(call("GET","collaboration/"+id+"?view=checklist","other","",200).body());
+        assertEquals(1,rows(detail,"sections").size());
+        call("GET",path+"feed","other","",403);
+        call("GET",path+"readiness","other","",403);
+        call("GET",path+"v1/passport","other","",403);
+        call("GET",path+"project-files","other","",403);
+        assertEquals(403,download(file.getString("url").substring(5),"other").statusCode());
+        String upload=path+"contribute/file?key=gnb4-ssp-mr-1";
+        assertEquals(403,photo(upload+"&replace_id="+file.get("id"),"other").statusCode());
+        assertEquals(200,photo(upload,"other").statusCode());
+        var change=new Document("key","gnb4-ssp-credit-1").append("response",new Document("claimed_points",1));
+        call("PUT",path+"contribute","other",change.toJson(),403);
+        change.append("key","gnb4-ssp-mr-1").append("response",new Document("met",true));
+        call("PUT",path+"contribute","other",change.toJson(),200);
+        call("POST","client/projects/"+id+"/submit","other","",403);
+        call("GET",path+"readiness","client","",200);
+        call("GET",path+"v1/passport","client","",200);
+        call("GET",path+"project-files","client","",200);
+        assertEquals(1,rows(Document.parse(call("GET","collaboration/v1/portfolio","client","",200).body()),"items").size());
+        assertTrue(rows(Document.parse(call("GET","collaboration/v1/portfolio","other","",200).body()),"items").isEmpty());
+    }
+    @Test void draftAndReviewerConsent() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/";
+        var request=new Document("action","request_expert");
+        call("PUT",path+"draft-work","client",request.toJson(),422);
+        call("PUT",path+"draft-work","client",request.append("confirmed",true).toJson(),200);
+        call("PUT",path+"assistance?enabled=false","client","",409);
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("reviewer_id","reviewer").append("assisted",true)));
+        var ask=new Document("action","awaiting_information").append("note","Please confirm");
+        call("PUT",path+"draft-work","reviewer",ask.toJson(),200);
+        call("PUT",path+"draft-work","client",ask.append("action","reply").toJson(),200);
+        var v=version(id);
+        String endpoint=path+"reviewer-claim?key=gnb4-ssp-mr-1&response=%7B%22met%22%3Atrue%7D&reason=Verified&version="+v+"&confirmed=";
+        call("POST",endpoint+"false","reviewer","",422);
+        call("POST",endpoint+"true","reviewer","",200);
+        call("POST",endpoint+"true","reviewer","",409);
+        call("GET",path+"draft-work","reviewer","",200);
+        call("PUT",path+"draft-work","client",new Document("action","allow_submit").append("assignment_version",2).toJson(),409);
+    }
+    @Test void activityPaginatesAndRedacts() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/";
+        var data=new Document("name","New").append("city","Pune");
+        for(int i=0;i<11;i++)call("PUT",path+"info","client",data.append("version",version(id)).toJson(),200);
+        var page=Document.parse(call("GET",path+"activity","client","",200).body());
+        assertEquals(10,rows(page,"items").size());
+        assertTrue(yes(page,"more"));
+        assertFalse(yes(Document.parse(call("GET",path+"activity?offset=10","client","",200).body()),"more"));
+    }
 }

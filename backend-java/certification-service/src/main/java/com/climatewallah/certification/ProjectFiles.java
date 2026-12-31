@@ -74,6 +74,11 @@ final class ProjectFiles {
                     @RequestParam(defaultValue="") String document) throws IOException {
         var p=store.load(project_id,a,"client");
         editable(p);
+        return persist(p,a,file,scope,criterion_id,replace_id,stage,document,new Document(),null,null);
+    }
+    Document persist(Document p,Actor a,MultipartFile file,String scope,String criterion_id,String replace_id,String stage,
+                     String document,Document fields,Document event,String source) throws IOException {
+        String project_id=p.getString("id");
         require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY);
         var records=new ArrayList<>(files(p,criterion_id));
         var old=replace_id==null?null:find(records,replace_id);
@@ -100,13 +105,17 @@ final class ProjectFiles {
                 .append("url","/api/uploads/evidence/"+project_id+"/"+filename).append("status","pending").append("review",null)
                 .append("screening",new Document("status","manual_review"));
         if (criterion_id!=null) row.append("criterion_id",criterion_id).append("stage",stage).append("document",document);
+        if(source!=null)row.put("source_file",source);
         if (old==null) records.add(row); else records.set(records.indexOf(old),row);
         var meta=new Document("project_id",project_id).append("id",id);
         var fid=bucket().uploadFromStream(filename,new ByteArrayInputStream(raw),
                 new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(meta));
         try {
-            store.save(p,field(p,criterion_id,records),ProjectReview.history(criterion_id,a,"Evidence",
-                    old==null?null:new Document("file",old.get("original_name")),new Document("file",name).append("id",id)));
+            fields.putAll(field(p,criterion_id,records));
+            if(event==null)event=doc(ProjectReview.history(criterion_id,a,source!=null?"Reused evidence":old==null?"Evidence":"Evidence replaced",
+                    old==null?null:new Document("file",old.get("original_name")),new Document("file",name).append("id",id)),"score_history");
+            event.append("file_id",id).append("file",name);
+            store.save(p,fields,new Document("score_history",event));
         } catch (ResponseStatusException ex) { bucket().delete(fid); throw ex; }
         if (old!=null) discardDraft(p,old);
         return row;
@@ -146,7 +155,7 @@ final class ProjectFiles {
         return new Document("updated",true).append("review",review);
     }
 
-    private byte[] read(Document p,Document record) {
+    byte[] read(Document p,Document record) {
         var file=bucket().find(and(eq("metadata.project_id",p.get("id")),eq("metadata.id",record.get("id")),
                 eq("filename",record.get("filename")))).first();
         require(file!=null && file.getLength()<=LIMIT,NOT_FOUND);
@@ -165,9 +174,12 @@ final class ProjectFiles {
     }
     @GetMapping("/uploads/evidence/{project_id}/{filename}")
     ResponseEntity<byte[]> get(@PathVariable String project_id,@PathVariable String filename,@RequestAttribute("actor") Actor a) {
-        var p=store.load(project_id,a,"client","admin","reviewer");
-        var files=evidence(p);
-        files.addAll(rows(p,"media"));
+        var room=Room.open(store,project_id,a);
+        room.need("download");
+        var p=room.p();
+        var files=new ArrayList<Document>();
+        for(String key:doc(p,"evidence").keySet())if(room.permitted(key,"download"))files.addAll(rows(doc(p,"evidence"),key));
+        if(room.member()==null)files.addAll(rows(p,"media"));
         require(filename.matches("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+"),NOT_FOUND);
         for (var f:files) if (filename.equals(f.get("filename"))) return attachment(read(p,f),mime(filename),filename);
         throw new ResponseStatusException(NOT_FOUND);
@@ -175,9 +187,11 @@ final class ProjectFiles {
     @GetMapping("/uploads/evidence/preview/{pid}/{source}/{fid}")
     Document preview(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestParam(defaultValue="1") int page,
                      @RequestAttribute("actor") Actor a) {
-        var p=store.load(pid,a,"client","admin","reviewer");
+        var room=Room.open(store,pid,a);
+        var p=room.p();
         require(source.equals("evidence"),NOT_FOUND);
         var file=find(evidence(p),fid);
+        require(room.member()==null||room.permitted(file.get("criterion_id",""),"documents"),FORBIDDEN);
         var bytes=read(p,file);
         int pages=1;
         java.awt.image.BufferedImage image;
