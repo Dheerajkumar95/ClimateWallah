@@ -188,18 +188,26 @@ final class CertificationSettings {
         require(file.getSize()<=15*1024*1024 && Objects.toString(file.getOriginalFilename(),"").toLowerCase(Locale.ROOT).endsWith(".pdf"),UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit.");
         var data=file.getBytes();
         try(var pdf=org.apache.pdfbox.Loader.loadPDF(data)) { require(pdf.getNumberOfPages()>0,UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit."); }
+        // The administrator may attach a protected document of the authority. Its reader is asked for the password.
+        catch(org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException locked) { }
         catch(java.io.IOException e) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit."); }
         String id=uid().replace("-","");
         com.mongodb.client.gridfs.GridFSBuckets.create(store.db,"checklist_guides").uploadFromStream(id,new java.io.ByteArrayInputStream(data),
                 new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(new Document("uploaded_by",a.id())));
         return new Document("guide_id",id);
     }
+    /** A project keeps its guidelines after the checklist has changed, also for the people the owner works with. */
+    private boolean shared(String guide,Actor a) {
+        for (var p:store.projects.find(and(ne("status","deleted"),eq("template_snapshot.categories.criteria.guide_id",guide),
+                elemMatch("members",and(eq("id",a.id()),eq("accepted",true)))))) if (Room.live(store,p,Room.findMember(p,a.id()))) return true;
+        return false;
+    }
     @GetMapping("/checklist-guides/{guide_id}")
     org.springframework.http.ResponseEntity<byte[]> guide(@PathVariable String guide_id,@RequestAttribute("actor") Actor a) {
         a.only("admin","reviewer","client");
         require(guide_id.matches("[a-f0-9]{32}"),NOT_FOUND);
         if (!a.role().equals("admin")) require(templates().find(eq("published_template.categories.criteria.guide_id",guide_id)).first()!=null ||
-                store.projects.find(and(eq(a.role()+"_id",a.id()),ne("status","deleted"),eq("template_snapshot.categories.criteria.guide_id",guide_id))).first()!=null,NOT_FOUND);
+                store.projects.find(and(eq(a.role()+"_id",a.id()),ne("status","deleted"),eq("template_snapshot.categories.criteria.guide_id",guide_id))).first()!=null || shared(guide_id,a),NOT_FOUND);
         var bucket=com.mongodb.client.gridfs.GridFSBuckets.create(store.db,"checklist_guides");
         var file=bucket.find(eq("filename",guide_id)).first();
         require(file!=null && file.getLength()<=15*1024*1024,NOT_FOUND);

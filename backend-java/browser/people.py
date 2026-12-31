@@ -322,5 +322,25 @@ def administrators(w):
     assert ops
 
 
-PLAN = {'client onboarding': (client, {}), 'reviewer onboarding': (reviewer, {}), 'auditor onboarding': (auditor, {}), 'administrator access': (administrators, {}),
+def enquiries(w):
+    """The desk receives a letter for every enquiry and booking of a visitor."""
+    page = w.go('visitor', '/contact')
+    for key, value in dict(name='Asha & Sons <Works>', email='Asha@example.org', phone='9876543210', company='R&D', subject='Audit', message='Two lines\nabout an audit').items():
+        page.get_by_test_id('contact-' + key).fill(value)
+    page.get_by_test_id('contact-service').select_option(index=1)
+    w.tap('visitor', 'contact-submit')
+    page.get_by_test_id('contact-success').wait_for()
+    w.step('enquiry sent', 'visitor')
+    page = w.go('visitor', '/book')
+    for key, value in dict(name='किरण राव', email='kiran@example.org', date='2027-03-01').items():
+        page.get_by_test_id('book-' + key).fill(value)
+    page.get_by_test_id('book-service').select_option(index=1)
+    page.locator('select', has=page.locator('option', has_text='In-person')).select_option('Online')
+    page.locator('textarea').fill('Please call in the morning')
+    w.tap('visitor', 'book-submit')
+    page.get_by_test_id('book-success').wait_for()
+    w.step('consultation booked', 'visitor')
+
+
+PLAN = {'enquiries': (enquiries, {}), 'client onboarding': (client, {}), 'reviewer onboarding': (reviewer, {}), 'auditor onboarding': (auditor, {}), 'administrator access': (administrators, {}),
         'team member': (team, {}), 'session and account expiry': (expiry, {}), 'password recovery': (recovery, {})}

@@ -22,10 +22,13 @@ def journey(w):
     if java:
         w.pair.stack.target('users').update_one({'id': w.ident('user', 'client', 1)}, {'$set': {'name': 'Changed In Storage'}})
     w.step('changed record', 'client')
+    if java:
+        w.pair.mail.letters.append(dict(sender='java@example.org', to=['client1@example.com'], subject='Planted', text='Synthetic', files=[]))
+    w.step('extra letter', 'client')
 
 
 EXPECTED = {'changed answer': {'text'}, 'unchanged page': set(), 'changed colors': {'picture'}, 'extra request and console error': {'reads', 'console'},
-            'changed record': {'storage'}}
+            'changed record': {'storage'}, 'extra letter': {'letters'}}
 
 
 def verdict(steps):

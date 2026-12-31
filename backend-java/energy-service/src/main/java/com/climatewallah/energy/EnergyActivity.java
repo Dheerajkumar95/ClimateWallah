@@ -1,5 +1,6 @@
 package com.climatewallah.energy;
 
+import com.climatewallah.platform.web.*;
 import com.mongodb.client.*;
 import com.mongodb.client.model.*;
 import java.time.Instant;
@@ -16,18 +17,23 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 
 @Component
 @Profile("energy-preview")
-final class EnergyActivity {
+final class EnergyActivity implements AutoCloseable {
     private final MongoDatabase db;
     private final MongoCollection<Document> inbox,earnings;
+    private final Letters letters;
     private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
             "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages","energy_bills","energy_reviews");
 
     EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views,
-                   @Value("${cw.energy.pay-database:}") String pay) {
+                   @Value("${cw.energy.pay-database:}") String pay,
+                   @Value("${cw.energy.identity-database:}") String ids,org.springframework.core.env.Environment env) {
         if (pay.isBlank()) pay=db.getName().replaceFirst("^cw_energy_preview_","cw_pay_preview_");
         if (!pay.matches("cw_pay_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable payments required");
         earnings=client.getDatabase(pay).getCollection("reviewer_earnings");
         this.db=db;
+        if (ids.isBlank()) ids=db.getName().replaceFirst("^cw_energy_preview_","cw_identity_preview_");
+        if (!ids.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview databases required");
+        letters=new Letters(new Mailer(env),db,client.getDatabase(ids).getCollection("users"));
         if (views.isBlank()) views=db.getName().replaceFirst("^cw_energy_preview_","cw_views_preview_");
         if (!views.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable inbox required");
         inbox=client.getDatabase(views).getCollection("notifications");
@@ -92,11 +98,28 @@ final class EnergyActivity {
             if (reopened==0) audits.updateOne(condition,updates);
         }
         if (event.get("notice") instanceof Document notice)
-            inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options);
-        for (var alert : event.getList("alerts",Document.class,List.of()))
-            inbox.updateOne(eq("_id",alert.get("id")),new Document("$setOnInsert",alert),options);
+            { inbox.updateOne(eq("_id",id),new Document("$setOnInsert",notice),options); mail(notice); }
+        for (var alert : event.getList("alerts",Document.class,List.of())) {
+            var row=new Document(alert);
+            boolean both=Boolean.TRUE.equals(row.remove("mail"));
+            inbox.updateOne(eq("_id",alert.get("id")),new Document("$setOnInsert",row),options);
+            if (both) mail(alert);
+        }
         rows.updateOne(eq("pendingActivity.id",id),pull("pendingActivity",new Document("id",id)));
     }
+
+    /** The person sees every step of an audit in the application. The same title also goes out by mail, unless that is switched off. */
+    private void mail(Document notice) {
+        if (!letters.mailer().setting("ENERGY_EMAIL_NOTIFICATIONS",true)) return;
+        String title=notice.getString("title");
+        letters.post("energy-"+notice.get("id"),notice.getString("user_id"),"ClimateWallah: "+title,new Letters.Body(
+                title+" — sign in to view the audit.",Letters.message(title).html()+"<p>Sign in to view the audit.</p>"),false);
+    }
+
+    @Override public void close() { letters.close(); }
+
+    /** Sends at once, for answers that tell the administrator whether the mail went out. */
+    boolean send(String address,String subject,Letters.Body body) { return letters.now(address,subject,body,List.of()); }
 
     void replay() {
         for (String source : SOURCES) {

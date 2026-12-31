@@ -19,7 +19,7 @@ The run needs `openssl` for a certificate that exists only during the run, and s
 ## Safety
 
 * All sites, the mailbox and the payment provider listen on loopback. The seed holds invented people at example.com and example.org.
-* The mailbox accepts letters only for the listed synthetic addresses. No letter leaves the machine.
+* The mailbox keeps every letter of both backends. No letter leaves the machine. The Java services write only to the listed synthetic addresses.
 * The payment window is a stand-in. It is served in place of the script of the provider, and both backends talk to the loopback fixture of the contract comparison. No money can move.
 * External AI is off. Never point the tool at a restored production database or a public site.
 
@@ -32,13 +32,14 @@ The run needs `openssl` for a certificate that exists only during the run, and s
 | toasts, console | Short messages and browser errors |
 | reads, changes | API requests of the page with their status. Changes must also have the same order |
 | path, title, wide | Address, page title and horizontal overflow |
+| letters | Recipient, subject, words and attached files of every mail except codes, which are random |
 | storage | Every record that was written, changed or removed since the last step, as in the [contract comparison](../contracts/README.md) |
 
 Random identifiers, codes, receipt numbers and times are replaced by stable marks. A clock time may differ by three minutes, not by a time zone. The periodic session renewal and the periodic look for new notices are left out, because they depend on the clock. For the same reason the slides of the home page stand still.
 
 `reviewed.py` lists each reviewed difference with its reason. Entries marked OPEN GAP or OPEN DECISION are not solved. For stored records the reviewed list of the contract comparison is used too. Any other difference fails the run. Do not add a rule only to make a run pass.
 
-`control.py` changes the Java side on purpose: a name, the colors, an extra request, a console error and a stored record. It fails if one of these is not reported, or if the untouched step reports anything.
+`control.py` changes the Java side on purpose: a name, the colors, an extra request, a console error, a stored record and a letter. It fails if one of these is not reported, or if the untouched step reports anything.
 
 ## Files
 

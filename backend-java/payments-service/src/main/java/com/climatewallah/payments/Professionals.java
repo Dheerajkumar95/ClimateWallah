@@ -1,6 +1,7 @@
 package com.climatewallah.payments;
 
 import java.util.*;
+import com.climatewallah.platform.web.Letters;
 import com.mongodb.client.gridfs.*;
 import java.time.*;
 import java.math.*;
@@ -118,7 +119,7 @@ final class Professionals extends Secured {
             check(complete(reviewer_id)&&u.get("guidelines_accepted_at")!=null&&Set.of("pending_review","suspended").contains(u.get("reviewer_status","")),CONFLICT);
         String message=str(data,"welcome_message",0,4000);
         String welcome=str(data,"welcome_pdf_id",0,100);
-        if(!welcome.isBlank())found(b.db.getCollection("reviewer_welcome_attachments").find(eq("id",welcome)).first());
+        var greeting=welcome.isBlank()?null:found(b.db.getCollection("reviewer_welcome_attachments").find(eq("id",welcome)).first());
         String at=now();
         check(b.users.updateOne(and(eq("_id",u.get("_id")),eq("reviewer_status",u.get("reviewer_status"))),
                 combine(set("reviewer_status",action),set("reviewer_admin_comment",comment),set("reviewed_at",at),set("reviewed_by",a.id()),set("updated_at",at))).getMatchedCount()==1,CONFLICT);
@@ -129,7 +130,28 @@ final class Professionals extends Secured {
         b.log(a,"reviewer_"+action,"reviewer",reviewer_id,"Reviewer profile "+action.replace('_',' '),new Document("decision",action));
         b.notify(reviewer_id,"decision-"+uid(),"Reviewer profile update",comment.isEmpty()?"Your reviewer profile is "+action.replace('_',' ')+".":comment,
                 switch(action){case "approved"->"success";case "changes_requested"->"warning";default->"error";});
+        tell(u,action,comment,message,greeting);
         return new Document("status",action);
+    }
+    /** The applicant may not sign in before the approval, so the decision also goes out by mail. */
+    private void tell(Document u,String action,String comment,String welcome,Document file){
+        String key="reviewer-decision-"+uid(),state=action.replace('_',' '),id=u.getString("id");
+        if(!action.equals("approved")){
+            String text=comment.isEmpty()?"Your reviewer profile is "+state+".":comment;
+            b.letters.post(key,id,"ClimateWallah reviewer profile update",new Letters.Body(text,
+                    Letters.message("Your reviewer profile is {}.",state).html()+Letters.message(comment).html()),false);
+            return;
+        }
+        String name=Objects.toString(u.get("name"),"").isBlank()?"Reviewer":u.getString("name"),code=Objects.toString(u.get("public_id"),"Your reviewer ID"),
+                login=b.letters.mailer().site()+"/portal/login",
+                words=!welcome.isEmpty()?welcome:!comment.isEmpty()?comment:"Welcome to the ClimateWallah reviewer network.";
+        var body=new Letters.Body("Hello "+name+",\n\nYour ClimateWallah reviewer account has been approved.\n\nReviewer ID: "+code+"\nRegistered email: "+u.get("email")
+                +"\nLogin: "+login+"\n\n"+words+"\n\nUse your registration password to sign in. For security, passwords are never sent by email.",
+                "<h2>Reviewer account approved</h2>"+Letters.message("Hello "+name+",").html()+Letters.message(words).html()
+                +Letters.message("Reviewer ID: {}",code).html()+Letters.message("Registered email: {}",u.get("email")).html()+"<p>Login: <a href='"+login+"'>"+login+"</a></p>"
+                +"<p>Use your registration password to sign in. For security, your password is not included in this email.</p>");
+        b.letters.post(key,id,"ClimateWallah reviewer account approved",body,false,file==null?null:new Document("bucket","professional_files").append("id",file.get("key"))
+                .append("name",Objects.toString(file.get("filename"),"Reviewer-Welcome.pdf")).append("type","application/pdf"));
     }
     @PutMapping("/reviewer/payout-profile")
     Document profile(@RequestAttribute("actor") Actor a,@RequestBody Document data){

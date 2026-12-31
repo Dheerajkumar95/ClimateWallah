@@ -22,6 +22,15 @@ class EnergyHttpTest {
         props.add("cw.energy.identity-port",()->identity.getAddress().getPort());
         props.add("cw.energy.pay-database",()->NAME.replace("cw_energy_preview_","cw_pay_preview_"));
         props.add("cw.energy.database",()->NAME);
+        // The mail server is stopped on purpose. Delivery is covered by the browser comparison.
+        props.add("EMAIL_ENABLED",()->"true");
+        props.add("SMTP_HOST",()->"127.0.0.1");
+        props.add("SMTP_PORT",()->"1");
+        props.add("SMTP_USERNAME",()->"desk@example.org");
+        props.add("SMTP_PASSWORD",()->"synthetic");
+        props.add("CW_MAIL_PREVIEW_RECIPIENT",()->"auditor@example.org,one@example.org");
+        props.add("FRONTEND_URL",()->"https://example.org");
+        props.add("cw.reminders.first",()->"PT24H");
         props.add("cw.energy.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
     }
 
@@ -787,6 +796,7 @@ class EnergyHttpTest {
         assertEquals(409,call("POST",path+"/submit","{}","enabled",true).statusCode());
         var assign=new Document("auditor_id","auditor");
         assertEquals(200,call("POST",path+"/assign",assign.toJson(),"admin",true).statusCode());
+        assertEquals(0,db.getCollection("outgoing_mail").countDocuments(new Document("subject","ClimateWallah: New audit assigned")),"a draft is announced in the application only");
         assertEquals(403,call("POST",path+"/submit","{}","auditor",true).statusCode());
         var grant=new Document("action","allow_submit").append("assignment_version",1);
         assertEquals(200,call("PUT",path+"/draft-work",grant.toJson(),"enabled",true).statusCode());
@@ -798,6 +808,19 @@ class EnergyHttpTest {
         assertEquals(false,db.getCollection("energy_audits").find().first().get("draft_submit"));
         assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
         assertEquals(409,call("POST",path+"/submit","{}","enabled",true).statusCode());
+    }
+
+    @Test void formalAssignmentIsAlsoMailed() throws Exception {
+        previewTeam();
+        directory().updateMany(new Document(),new Document("$set",new Document("email","auditor@example.org")));
+        directory().insertOne(new Document("id","one").append("email","one@example.org"));
+        var path="audits/"+post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01")).getString("id");
+        assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
+        assertEquals(200,call("POST",path+"/assign",new Document("auditor_id","auditor").toJson(),"admin",true).statusCode());
+        var mail=db.getCollection("outgoing_mail");
+        assertEquals("New audit assigned — sign in to view the audit.",mail.find(new Document("user_id","auditor")).first().get("text"));
+        assertEquals("ClimateWallah: Energy auditor assigned",mail.find(new Document("user_id","one")).first().get("subject"));
+        assertEquals(2,mail.countDocuments());
     }
 
     @Test void aiConfigurationAndImageRestrictions() throws Exception {

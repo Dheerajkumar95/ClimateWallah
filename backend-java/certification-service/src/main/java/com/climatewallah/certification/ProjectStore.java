@@ -1,6 +1,6 @@
 package com.climatewallah.certification;
 
-import com.climatewallah.platform.web.SessionClient;
+import com.climatewallah.platform.web.*;
 import com.mongodb.client.*;
 import jakarta.servlet.http.*;
 import java.util.*;
@@ -15,14 +15,16 @@ import static com.climatewallah.certification.Checklist.*;
 
 @Component
 @Profile("project-preview")
-final class ProjectStore {
+final class ProjectStore implements AutoCloseable {
     final MongoDatabase db,pay,identity,views,energy;
     final MongoCollection<Document> projects,users;
     private final SessionClient sessions;
+    final Letters letters;
     record Actor(String id,String role,String name,String batch) {
         void only(String... roles) { require(List.of(roles).contains(role),FORBIDDEN); }
     }
-    ProjectStore(MongoDatabase db,MongoClient mongo,@Value("${cw.projects.identity-port:18081}") int port) {
+    ProjectStore(MongoDatabase db,MongoClient mongo,@Value("${cw.projects.identity-port:18081}") int port,
+                 org.springframework.core.env.Environment env) {
         this.db=db;
         String suffix=db.getName().replaceFirst("^cw_cert_(stage|preview)_","");
         pay=mongo.getDatabase("cw_pay_preview_"+suffix);
@@ -32,6 +34,7 @@ final class ProjectStore {
         projects=db.getCollection("certification_projects");
         users=identity.getCollection("users");
         sessions=new SessionClient(port,SessionClient.Target.CERTIFICATION);
+        letters=new Letters(new Mailer(env),db,users);
         if (db.getName().startsWith("cw_cert_preview_")) {
             projects.createIndex(new Document("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             projects.createIndex(new Document("reviewer_id",1).append("submitted_at",-1));
@@ -59,6 +62,7 @@ final class ProjectStore {
         if (!Set.of("GET","HEAD").contains(req.getMethod())) require(db.getName().startsWith("cw_cert_preview_"),FORBIDDEN);
         req.setAttribute("actor",new Actor(id,role,user.path("name").asString(role),user.path("batch").asString("")));
     }
+    @Override public void close() { letters.close(); }
     static String now() { return Instant.now().toString(); }
     static String uid() { return UUID.randomUUID().toString(); }
     static Document body(Map<String,Object> input) {

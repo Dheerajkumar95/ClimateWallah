@@ -17,7 +17,8 @@ import com.climatewallah.certification.ProjectStore.Actor;
 @RequestMapping("/api")
 final class TeamDirectory {
     private final ProjectStore store;
-    TeamDirectory(ProjectStore store) { this.store=store; }
+    private final Invitations invitations;
+    TeamDirectory(ProjectStore store,Invitations invitations) { this.store=store; this.invitations=invitations; }
 
     @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
     private com.mongodb.client.MongoCollection<Document> team(){return store.identity.getCollection("team_members");}
@@ -62,7 +63,7 @@ final class TeamDirectory {
         try{team().insertOne(m);}catch(com.mongodb.MongoWriteException e){if(e.getCode()!=11000)throw e;
             throw new ResponseStatusException(CONFLICT,"This person is already in your team or has an invitation.");}
         if(target!=null)store.roomNotice(target.getString("id"),"Team invitation","/portal/team");
-        return new Document("delivery","unavailable");
+        return new Document("delivery",invitations.send(u,new Invitations.Guest(email,m.getString("expires")),null,false));
     }
     private static final String UNAVAILABLE="Action unavailable for this member.";
     @PostMapping("/team/{mid}/{action}")
@@ -113,6 +114,6 @@ final class TeamDirectory {
             if(target!=null&&Room.same(m,target))id=target.getString("id");
         }
         store.roomNotice(reply?m.getString("owner"):id,"Team · "+label+" · "+m.get("name"),"/portal/team");
-        return new Document("delivery",action.equals("resend")?"unavailable":null);
+        return new Document("delivery",action.equals("resend")?invitations.send(u,new Invitations.Guest(m.getString("email"),patch.getString("expires")),null,false):null);
     }
 }

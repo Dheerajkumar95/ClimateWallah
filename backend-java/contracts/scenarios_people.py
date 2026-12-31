@@ -279,6 +279,12 @@ def collaboration(stack, results):
     s('message with file', 'POST', say, 'other', dict(body='Plan'), files={'file': ('plan.pdf', pdf(), 'application/pdf')}, save={'filed': 'id'})
     s('message file', 'GET', say + '/{filed}/file', 'client')
     s('message file as stranger', 'GET', say + '/{filed}/file', 'reviewer', expect=404)
+    look = '/api/uploads/evidence/preview/' + room.rsplit('/', 1)[1] + '/chat/'
+    s('chat preview', 'GET', look + '{filed}', 'client')
+    s('chat preview as member', 'GET', look + '{filed}?page=1', 'other')
+    s('chat preview of a missing page', 'GET', look + '{filed}?page=2', 'client', expect=422)
+    s('chat preview of a message without a file', 'GET', look + '{mid}', 'client', expect=404)
+    s('chat preview as stranger', 'GET', look + '{filed}', 'reviewer', expect=404)
     s('receipts', 'PUT', room + '/receipts', 'other', dict(ids=['{mid}'], seen=True))
     s('finish task', 'PUT', room + '/tasks/{task}?done=true', 'other')
     s('unknown task', 'PUT', room + '/tasks/nope?done=true', 'client', expect=404)

@@ -158,7 +158,7 @@ class Stack:
             mail = dict(self.mail.settings('fastapi'), EMAIL_ENABLED='true', SSL_CERT_FILE=self.mail.certificate) if self.mail else dict(EMAIL_ENABLED='false')
             self.start('fastapi', [sys.executable, '-m', 'uvicorn', 'legacy_app:app', '--host', '127.0.0.1', '--port', '0'],
                        BACKEND, dict(keep, **blocked, NO_PROXY='127.0.0.1,localhost', MONGO_URL=MONGO, DB_NAME=self.old.name, JWT_SECRET=secret,
-                                     COOKIE_SECURE='true', **mail, ENERGY_EMAIL_NOTIFICATIONS='false', PYTHONDONTWRITEBYTECODE='1',
+                                     COOKIE_SECURE='true', **mail, ENERGY_EMAIL_NOTIFICATIONS='true' if self.mail else 'false', PYTHONDONTWRITEBYTECODE='1',
                                      ADMIN_INITIAL_PASSWORD=PASSWORD, RAZORPAYX_WEBHOOK_SECRET=PAYOUT_SECRET,
                                      CW_CONTRACT_GATEWAY_PORT=str(self.gateway.port), PYTHONPATH=os.pathsep.join((str(BACKEND), str(Path(__file__).parent))), FRONTEND_URL=self.origins[0]))
             self.wait('fastapi', r'running on http://127[.]0[.]0[.]1:(\d+)')
@@ -186,6 +186,11 @@ class Stack:
             self.wait('identity', r'Tomcat started on port (\d+)')
             who = str(self.ports['identity'])
             env = dict(CW_PAY_PREVIEW_KEY=key, FRONTEND_URL=self.origins[1])
+            letters = {}
+            if self.mail:
+                # The same recipients on both sides. The desk is the address that receives enquiries of visitors.
+                env.update(self.mail.settings('java'), EMAIL_ENABLED='true', CW_MAIL_PREVIEW_RECIPIENT=','.join([*self.mail.people, 'desk@example.org']))
+                letters = dict(jvm=self.mail.trust)
             token = secrets.token_urlsafe(32)
             self.start('worker', [sys.executable, '-m', 'uvicorn', 'app.energy.ai_worker:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log'],
                        BACKEND, dict(keep, **blocked, CW_AI_BRIDGE_TOKEN=token, CW_AI_ENABLE_GEMINI='false', MONGO_URL=MONGO, DB_NAME=db['energy'],
@@ -193,12 +198,13 @@ class Stack:
                                      PYTHONPATH=str(BACKEND)))
             self.wait('worker', r'running on http://127[.]0[.]0[.]1:(\d+)')
             env.update(CW_AI_BRIDGE_TOKEN=token, CW_AI_BRIDGE_PORT=str(self.ports['worker']))
-            self.java('public', 'rehearsal,content-preview', '--cw.catalog.uri=' + MONGO, '--cw.catalog.database=' + db['public'], '--cw.catalog.identity-port=' + who, **env)
-            self.java('certification', 'project-preview', '--cw.projects.uri=' + MONGO, '--cw.projects.database=' + db['cert'], '--cw.projects.identity-port=' + who, **env)
+            self.java('public', 'rehearsal,content-preview', '--cw.catalog.uri=' + MONGO, '--cw.catalog.database=' + db['public'], '--cw.catalog.identity-port=' + who, **letters, **env)
+            self.java('certification', 'project-preview', '--cw.projects.uri=' + MONGO, '--cw.projects.database=' + db['cert'], '--cw.projects.identity-port=' + who,
+                      '--cw.reminders.first=PT24H', **letters, **env)
             self.java('energy', 'energy-preview', '--cw.energy.uri=' + MONGO, '--cw.energy.database=' + db['energy'], '--cw.energy.identity-port=' + who,
-                      '--cw.energy.pay-database=' + db['pay'], '--cw.energy.identity-database=' + db['identity'], '--cw.energy.inbox=' + db['views'], **env)
+                      '--cw.energy.pay-database=' + db['pay'], '--cw.energy.identity-database=' + db['identity'], '--cw.energy.inbox=' + db['views'], **letters, **env)
             self.java('payments', 'payments-preview', '--cw.pay.uri=' + MONGO, '--cw.pay.database=' + db['pay'], '--cw.pay.identity-port=' + who,
-                      '--cw.pay.fixture-port=' + str(self.gateway.port), CW_PAY_PREVIEW_X_SECRET=PAYOUT_SECRET, **env)
+                      '--cw.pay.fixture-port=' + str(self.gateway.port), '--cw.reminders.first=PT24H', **letters, CW_PAY_PREVIEW_X_SECRET=PAYOUT_SECRET, **env)
             self.java('insights', 'notification-preview', '--cw.views.uri=' + MONGO, '--cw.views.database=' + db['views'], '--cw.views.identity-port=' + who, **env)
             for name in SERVICES[1:]:
                 self.wait(name, r'Tomcat started on port (\d+)')

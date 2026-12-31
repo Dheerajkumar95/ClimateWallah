@@ -1,5 +1,6 @@
 """Drive the same browser journey against both backends in step, and compare what a person and an operator can see."""
 import base64
+import html
 import io
 import re
 import threading
@@ -95,7 +96,7 @@ class Pair:
         self.flow = Flow(stack, None, name)
         self.storage, self.slots, self.job, self.failed = storage, [None, None], None, []
         self.gate = threading.Barrier(2, action=self.meet, timeout=120)
-        self.trouble, self.codes, self.paid = None, set(), {}
+        self.trouble, self.codes, self.paid, self.read = None, set(), {}, len(mail.letters)
 
     def meet(self):
         try:
@@ -127,6 +128,8 @@ class Pair:
         threads = [threading.Thread(target=side, args=(n,)) for n in (0, 1)]
         [t.start() for t in threads]
         [t.join() for t in threads]
+        if not self.failed:
+            self.report.add(self.name, 'letters after the last step', 'mail', self.letters()[0])
         real = [row for row in self.failed if not isinstance(row[1], threading.BrokenBarrierError)] or self.failed
         if self.trouble:
             real.append(('meeting', self.trouble, repr(self.trouble)))
@@ -135,6 +138,24 @@ class Pair:
             self.report.add(self.name, 'stopped', where, [('stopped', ' '.join([*at, str(failure)])[:600])])
         print(f'{self.name}: {time.time() - started:.0f}s', flush=True)
         return not real
+
+    def letters(self):
+        """Differences between the letters that both backends sent since the last step. Codes are random and have their own steps."""
+        limit = time.time() + 8
+        while True:
+            rows, sent = self.mail.letters[self.read:], ([], [])
+            for row in rows:
+                words = re.sub(r' (?=[.,])', '', re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', row['text']))).strip())
+                if not re.search(r'\b\d{6}\b', words.split('Expires')[0]) or 'code' not in words.lower():
+                    n = SIDES.index(row['sender'].split('@')[0])
+                    sent[n].append(' · '.join(map(str, [', '.join(row['to']), row['subject'], self.clean(CLOCK.sub('<clock>', words)), row['files'] or 'no file'])))
+            if sorted(sent[0]) == sorted(sent[1]) or time.time() > limit:
+                break
+            time.sleep(.1)
+        self.read += len(rows)
+        x, y = map(Counter, sent)
+        found = [('letters', f'only FastAPI || {row}') for row in (x - y).elements()] + [('letters', f'only Java || {row}') for row in (y - x).elements()]
+        return found, [f'letter to {row.split(" · ")[0]}: {row.split(" · ")[1]}' for row in (x & y)]
 
     def compare(self, step, actor):
         a, b = self.slots
@@ -171,6 +192,9 @@ class Pair:
                 name = re.sub(r'\W+', '-', f'{self.name}-{step}').strip('-').lower()
                 for n in (0, 1):
                     (self.shots / f'{name}.{SIDES[n]}.png').write_bytes(self.slots[n]['picture'])
+        gap, same = self.letters()
+        found += gap
+        notes += same
         writes = {}
         if self.storage:
             after = self.flow.snapshot()

@@ -2,6 +2,7 @@ package com.climatewallah.certification;
 
 import java.util.*;
 import java.time.*;
+import com.climatewallah.platform.web.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.ResponseEntity;
 import com.mongodb.client.gridfs.*;
@@ -103,18 +104,30 @@ final class RoomAwards {
         return ResponseEntity.ok().header("Content-Type","application/pdf").header("Content-Security-Policy","sandbox")
                 .header("Content-Disposition","inline; filename=IGBC-certificate.pdf").body(bytes(pid,award));
     }
+    private static boolean recent(String at){
+        try{return Instant.parse(at).isAfter(Instant.now().minus(Duration.ofMinutes(10)));}
+        catch(DateTimeException|NullPointerException unknown){return false;}
+    }
     @PostMapping("/collaboration/{pid}/award/{aid}/publish")
     Document publish(@PathVariable String pid,@PathVariable String aid,@RequestAttribute("actor") Actor a,@RequestBody Document b){
         var r=admin(pid,a);var p=r.p();var award=doc(p,"authority_award");
         require(yes(b,"verified_against_authority"),UNPROCESSABLE_ENTITY);
         require(!"Declined".equals(state(p).get("status"))&&aid.equals(award.get("id"))&&text(b,"number",1,120).equals(award.get("number")),FORBIDDEN,
                 "Check administrator rights and certificate reference.");
-        require(!yes(award,"verified")&&!List.of("sending","sent").contains(award.get("delivery","")),CONFLICT);
-        require(store.users.find(and(eq("id",p.get("client_id")),eq("active",true),eq("email_verified",true))).first()!=null,CONFLICT);
-        bytes(pid,award);
-        var verified=new Document(award).append("verified",true).append("verified_by",a.id()).append("verified_at",now()).append("delivery","failed");
+        // A delivery that failed, or that stopped half way more than ten minutes ago, may be repeated.
+        require(!"sent".equals(award.get("delivery"))&&!("sending".equals(award.get("delivery"))&&recent(award.getString("verified_at"))),CONFLICT,
+                "Delivery already queued or completed.");
+        var owner=store.users.find(and(eq("id",p.get("client_id")),eq("active",true),eq("email_verified",true))).first();
+        require(owner!=null,CONFLICT,"Verified recipient required.");
+        var pdf=bytes(pid,award);
+        var verified=new Document(award).append("verified",true).append("verified_by",a.id()).append("verified_at",now()).append("delivery","sending");
         r.change(new Document("authority_award",verified),r.log("Administrator verified award").append("award",aid));
-        store.roomNotice(p.getString("client_id"),"Official certificate available","/portal/projects/"+pid);
-        return pick(verified,"delivery");
+        String text="Congratulations! Your official IGBC certificate is attached. A copy is available in your project.";
+        String result=store.letters.now(owner.getString("email"),"Your IGBC certificate is available",Letters.message(text),
+                List.of(new Mailer.Attachment("IGBC-certificate.pdf","application/pdf",pdf)))?"sent":"failed";
+        store.projects.updateOne(and(eq("id",pid),eq("authority_award.id",aid)),new Document("$set",new Document("authority_award.delivery",result)));
+        // A repeated delivery does not announce the same certificate again.
+        if(!yes(award,"verified"))store.roomNotice(p.getString("client_id"),"Official certificate available","/portal/projects/"+pid);
+        return new Document("delivery",result);
     }
 }

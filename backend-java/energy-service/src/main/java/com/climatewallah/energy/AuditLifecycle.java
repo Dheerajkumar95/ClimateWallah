@@ -6,7 +6,7 @@ import jakarta.servlet.http.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import com.climatewallah.platform.web.ServiceFee;
+import com.climatewallah.platform.web.*;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.springframework.beans.factory.annotation.Value;
@@ -92,7 +92,7 @@ final class AuditLifecycle {
         check(row!=null,NOT_FOUND);
         return row;
     }
-    private Document decision(Document user,Document fields,Actor actor) {
+    private Document decision(Document user,Document fields,Actor actor,String subject,Letters.Body body) {
         var notice=new Document("id",uid()).append("actor_id",actor.id()).append("created_at",now())
                 .append("status",fields.get("auditor_status")).append("reason",fields.get("decision_reason"));
         var changed=users.updateOne(and(eq("_id",user.get("_id")),eq("role","auditor"),
@@ -100,7 +100,7 @@ final class AuditLifecycle {
                 eq("auditor_status",user.get("auditor_status"))),
                 new Document("$set",fields).append("$push",new Document("auditor_decisions",notice)));
         check(changed.getMatchedCount()==1,CONFLICT);
-        return new Document("email_sent",false);
+        return new Document("email_sent",activity.send(user.getString("email"),subject,body));
     }
 
     @PostMapping("/auditors/{id}/approve")
@@ -112,7 +112,9 @@ final class AuditLifecycle {
             check(yes(user,"email_verified") && db.getCollection("energy_credentials").find(and(eq("auditor_id",id),
                     in("kind","qualification","accreditation"))).first()!=null,BAD_REQUEST);
         return decision(user,new Document("auditor_status","approved").append("requires_subscription",true)
-                .append("approved_at",now()).append("approved_by",actor.id()),actor);
+                .append("approved_at",now()).append("approved_by",actor.id()),actor,"ClimateWallah auditor account approved",new Letters.Body(
+                        "Use the portal Forgot password option to set your password. Auditor ID: "+user.get("public_id"),
+                        "<p>Use the portal Forgot password option to set your password.</p>"));
     }
 
     @PostMapping("/auditors/{id}/decision")
@@ -120,8 +122,10 @@ final class AuditLifecycle {
         actor.require("admin");
         String status=text(body,"status",1,25);
         check(Set.of("suspended","rejected","changes_requested").contains(status),UNPROCESSABLE_ENTITY);
+        String reason=text(body,"reason",3,500);
         return decision(professional(id),new Document("auditor_status",status).append("decision_by",actor.id())
-                .append("decision_at",now()).append("decision_reason",text(body,"reason",3,500)),actor);
+                .append("decision_at",now()).append("decision_reason",reason),actor,
+                "ClimateWallah auditor application update",Letters.message(status+": "+reason));
     }
 
     private static final String STALE="The assignment changed. Refresh and select the professional again.";
@@ -293,7 +297,7 @@ final class AuditLifecycle {
                 alert(a.getString("client_id"),"Auditor changed",a).append("message",name+" · "+oldName+" → "+person.get("name")).append("level","info")
                         .append("href","/portal/energy?audit="+id)));
         else if (draft) event.append("alerts",List.of(alert(target,"New audit draft assigned",a),alert(a.getString("client_id"),"Auditor assigned to draft",a)));
-        else event.append("alerts",List.of(alert(target,"New audit assigned",a).append("message","New audit assigned")));
+        else event.append("alerts",List.of(alert(target,"New audit assigned",a).append("message","New audit assigned").append("mail",true)));
         var mutation=new Document("$set",changes).append("$inc",new Document("assignment_version",1).append("access_version",1));
         // The first assignment is on the timeline. This list holds the transfers, as the portal shows them.
         if (replace) mutation.append("$push",new Document("assignment_history",history));

@@ -38,10 +38,20 @@ class CertificationHttpTest {
         props.add("cw.projects.database",()->name);
         props.add("cw.projects.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
         props.add("cw.projects.identity-port",()->identity.getAddress().getPort());
+        // The mail server is stopped on purpose. Delivery is covered by the browser comparison.
+        props.add("EMAIL_ENABLED",()->"true");
+        props.add("SMTP_HOST",()->"127.0.0.1");
+        props.add("SMTP_PORT",()->"1");
+        props.add("SMTP_USERNAME",()->"desk@example.org");
+        props.add("SMTP_PASSWORD",()->"synthetic");
+        props.add("CW_MAIL_PREVIEW_RECIPIENT",()->"reviewer@example.org,client@example.org,other@example.org");
+        props.add("FRONTEND_URL",()->"https://example.org");
+        props.add("cw.reminders.first",()->"PT24H");
     }
     @AfterAll static void stop(){identity.stop(0);}
     @LocalServerPort int port;
     @Autowired ProjectStore store;
+    @Autowired Invitations invitations;
     final HttpClient http=HttpClient.newHttpClient();
     @BeforeEach void seed() {
         store.db.getCollection("certification_types").insertOne(new Document("code","IGBC").append("active",true));
@@ -102,18 +112,26 @@ class CertificationHttpTest {
         var id=create().getString("id");
         var input=new Document("responses",new Document("c",new Document("claimed_points",70)));
         call("PUT","client/projects/"+id+"/responses","client",input.toJson(),200);
-        store.users.insertOne(new Document("id","reviewer").append("name","Reviewer").append("role","reviewer").append("active",true));
+        store.users.insertOne(new Document("id","reviewer").append("name","Reviewer").append("role","reviewer").append("active",true).append("email","reviewer@example.org"));
         call("POST","client/projects/"+id+"/submit","client","{}",200);
         call("POST","client/projects/"+id+"/submit","client","{}",409);
         var assignment=new Document("reviewer_id","reviewer").append("project_id",id);
         call("POST","admin/portal/assign","admin",assignment.toJson(),200);
         call("POST","admin/portal/assign","admin",assignment.toJson(),409);
+        assertEquals("You have been assigned to review HQ. Due date: not specified. Please sign in to begin the assessment.",
+                letter("reviewer","New ClimateWallah review assignment").get("text"));
+        assertNotNull(letter("client","Reviewer assigned to your ClimateWallah project"));
+        assertEquals(2,store.db.getCollection("outgoing_mail").countDocuments());
         return id;
+    }
+    Document letter(String user,String subject) {
+        return store.db.getCollection("outgoing_mail").find(new Document("user_id",user).append("subject",subject)).first();
     }
     String version(String id) {
         return store.projects.find(new Document("id",id)).first().getString("updated_at");
     }
     @Test void correctionAndFinalization() throws Exception {
+        store.users.insertOne(new Document("id","client").append("email","client@example.org"));
         var id=simple();
         var review="reviewer/projects/"+id;
         var finalPath="admin/portal/projects/"+id+"/finalize";
@@ -132,7 +150,10 @@ class CertificationHttpTest {
         var decision=new Document("decision","certified").append("certificate",new Document("number","CW-TEST"));
         call("POST",finalPath,"admin",decision.toJson(),422);
         decision.put("final",new Document("c",new Document("final_points",60)));
+        assertNull(letter("client","ClimateWallah project decision completed"),"a refused decision tells nobody");
         call("POST",finalPath,"admin",decision.toJson(),200);
+        assertTrue(letter("client","ClimateWallah project decision completed").getString("text").startsWith("Your project HQ was approved in our internal assessment."));
+        assertEquals("The project HQ you reviewed has been finalized as approved internally.",letter("reviewer","ClimateWallah review finalized").get("text"));
         call("POST",finalPath,"admin",decision.toJson(),409);
         var result=Document.parse(call("GET","client/projects/"+id,"client","",200).body());
         assertEquals("certified",result.get("status"));
@@ -141,6 +162,17 @@ class CertificationHttpTest {
         assertEquals(200,pdf.statusCode());
         assertEquals("%PDF",new String(pdf.body(),0,4));
         assertEquals(404,download("uploads/certificates/"+id+"-certificate.pdf","other").statusCode());
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("name","किर्लोस्कर भवन").append("reviewer_comment","समीक्षा पूर्ण")));
+        for(String kind:List.of("certificate","docket","review-report"))try(var file=org.apache.pdfbox.Loader.loadPDF(download("uploads/certificates/"+id+"-"+kind+".pdf","client").body())){
+            var words=new StringBuilder();
+            for(var page:file.getPages()){
+                var spans=(org.apache.pdfbox.cos.COSDictionary)page.getResources().getCOSObject().getDictionaryObject(org.apache.pdfbox.cos.COSName.PROPERTIES);
+                if(spans!=null)for(var key:spans.keySet())words.append(((org.apache.pdfbox.cos.COSDictionary)spans.getDictionaryObject(key)).getString(org.apache.pdfbox.cos.COSName.ACTUAL_TEXT)).append(' ');
+            }
+            assertTrue(words.toString().contains("किर्लोस्कर भवन"),kind+" "+words);
+            assertEquals(kind.equals("review-report"),words.toString().contains("समीक्षा पूर्ण"),kind);
+        }
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("name","HQ")).append("$unset",new Document("reviewer_comment","")));
         try(var report=org.apache.pdfbox.Loader.loadPDF(download("uploads/certificates/"+id+"-review-report.pdf","client").body())) {
             String text=new org.apache.pdfbox.text.PDFTextStripper().getText(report).replaceAll("\\s+"," ");
             for(String fact:List.of("Reviewer Reviewer","Client 65 / Reviewer 60 of 100 / Evidence None","Recommended score 60",
@@ -203,6 +235,32 @@ class CertificationHttpTest {
         assertEquals(409,download("client/projects/"+id+"/handoff","client").statusCode());
     }
 
+    @Test void guidelinesOfAllUsualKindsAreStoredUnchanged() throws Exception {
+        String path="admin/portal/checklist-guides";
+        for(byte[] data:List.of(sheet(null,false),sheet(null,true),sheet("",false),sheet("secret",false))){
+            var sent=pdfUpload(path,"मार्गदर्शिका v4.PDF",data);
+            assertEquals(200,sent.statusCode(),sent.body());
+            var read=download("checklist-guides/"+Document.parse(sent.body()).get("guide_id"),"admin");
+            assertArrayEquals(data,read.body());
+            assertEquals("application/pdf",read.headers().firstValue("Content-Type").orElseThrow());
+        }
+        assertEquals(422,pdfUpload(path,"guide.pdf","%PDF-1.7 broken".getBytes()).statusCode());
+        assertEquals(422,pdfUpload(path,"guide.docx",sheet(null,false)).statusCode());
+    }
+    @Test void aTeamMemberKeepsTheGuidelineOfAnOlderChecklist() throws Exception {
+        String id=create().getString("id"),guide=Document.parse(pdfUpload("admin/portal/checklist-guides").body()).getString("guide_id"),path="checklist-guides/"+guide;
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("template_snapshot.categories.0.criteria.0.guide_id",guide)));
+        assertEquals(200,download(path,"client").statusCode());
+        assertEquals(404,download(path,"other").statusCode());
+        String team=teamInvite();
+        call("POST",team+"accept","other","",200);
+        call("PUT","collaboration/"+id+"/access","client",new Document("version",version(id)).append("assignments",List.of(new Document("uid","other").append("level","viewer"))).toJson(),200);
+        assertEquals(404,download(path,"other").statusCode(),"not before the person accepts");
+        call("POST","collaboration/"+id+"/accept","other","",200);
+        assertEquals(200,download(path,"other").statusCode());
+        call("POST",team+"block","client","",200);
+        assertEquals(404,download(path,"other").statusCode());
+    }
     @Test void publishedGuideReachesExistingProjectWithoutChangingScores() throws Exception {
         var project=create();
         String path="client/projects/"+project.getString("id")+"/template";
@@ -285,6 +343,31 @@ class CertificationHttpTest {
         assertEquals(200,download(file,"client").statusCode());
         assertEquals(404,download(file,"other").statusCode());
         assertFalse(call("GET",path+"messages","client","",200).body().contains("key"));
+        String preview="uploads/evidence/preview/"+path.split("/")[1]+"/chat/"+Document.parse(result.body()).get("id");
+        assertEquals(1,Document.parse(call("GET",preview,"client","",200).body()).get("pages"));
+        call("GET",preview+"?page=2","client","",422);
+        call("GET",preview,"other","",404);
+        String text=Document.parse(call("POST",path+"messages?body=hello","client","",200).body()).getString("id");
+        call("GET",preview.substring(0,preview.lastIndexOf('/')+1)+text,"client","",404);
+    }
+    @Test void remindersAreSentTwiceAndOnlyWhilePending() throws Exception {
+        teamInvite();
+        var team=store.identity.getCollection("team_members");
+        var end=java.time.Instant.parse(team.find().first().getString("expires"));
+        var marks=new ArrayList<Object>();
+        for(int hour:List.of(24,73,80,145,150,169)){
+            invitations.remind(end.minus(java.time.Duration.ofDays(7)).plus(java.time.Duration.ofHours(hour)));
+            marks.add(team.find().first().getList("reminders",Integer.class,List.of()).size());
+        }
+        assertEquals(List.of(0,1,1,2,2,2),marks);
+        team.updateMany(new Document(),new Document("$set",new Document("status","accepted")).append("$unset",new Document("reminders","")));
+        invitations.remind(end.minus(java.time.Duration.ofDays(1)));
+        assertNull(team.find().first().get("reminders"));
+    }
+    @Test void invitationWordsAreEscapedAndUseLocalTime() {
+        var body=Invitations.words(new Document("name","Asha <b>").append("organization","R&D"),new Invitations.Guest("pat@example.org","2030-01-08T18:45:00Z"),null,"Team invitation","https://example.org/portal/join");
+        assertEquals("Asha <b> invited you to R&D. Sign in with pat@example.org by 09 Jan 2030, 12:15 AM IST. https://example.org/portal/join",body.text());
+        assertTrue(body.html().contains("Asha &lt;b&gt; invited you to collaborate.")&&body.html().contains(">R&amp;D</h1>"));
     }
     @Test void scopedContributionsAndDownloads() throws Exception {
         String id=create().getString("id"),path="collaboration/"+id+"/",team=teamInvite();
@@ -363,13 +446,21 @@ class CertificationHttpTest {
         assertTrue(yes(page,"more"));
         assertFalse(yes(Document.parse(call("GET",path+"activity?offset=10","client","",200).body()),"more"));
     }
-    HttpResponse<String> pdfUpload(String path) throws Exception {
+    static byte[] sheet(String password,boolean old) throws Exception {
         var bytes=new java.io.ByteArrayOutputStream();
-        bytes.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"guide.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".getBytes());
         try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
             pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
-            pdf.save(bytes);
+            if(password!=null)pdf.protect(new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner",password,new org.apache.pdfbox.pdmodel.encryption.AccessPermission()));
+            if(old)pdf.save(bytes,org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+            else pdf.save(bytes);
         }
+        return bytes.toByteArray();
+    }
+    HttpResponse<String> pdfUpload(String path) throws Exception { return pdfUpload(path,"guide.pdf",sheet(null,false)); }
+    HttpResponse<String> pdfUpload(String path,String name,byte[] data) throws Exception {
+        var bytes=new java.io.ByteArrayOutputStream();
+        bytes.write(("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+name+"\"\r\nContent-Type: application/pdf\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        bytes.write(data);
         bytes.write("\r\n--cw--\r\n".getBytes());
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
                 .header("Cookie","access_token=admin; csrf_token=test").header("X-CSRF-Token","test")
@@ -393,8 +484,15 @@ class CertificationHttpTest {
         assertTrue(doc(Document.parse(call("GET",award+"status","client","",200).body()),"award").isEmpty());
         var confirm=new Document("number","CW1");
         call("POST",publish,"admin",confirm.toJson(),422);
-        call("POST",publish,"admin",confirm.append("verified_against_authority",true).toJson(),200);
-        call("POST",publish,"admin",confirm.toJson(),409);
+        // The mail server refuses the message. The certificate is published, and the delivery can be repeated.
+        for(int i=0;i<2;i++)assertEquals("failed",Document.parse(call("POST",publish,"admin",confirm.append("verified_against_authority",true).toJson(),200).body()).get("delivery"));
+        assertEquals(1,store.views.getCollection("notifications").countDocuments(new Document("title","Official certificate available")));
+        for(String state:List.of("sent","sending")){
+            store.projects.updateOne(new Document("id",id),new Document("$set",new Document("authority_award.delivery",state)));
+            call("POST",publish,"admin",confirm.toJson(),409);
+        }
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("authority_award.verified_at","2021-04-12T00:00:00Z")));
+        call("POST",publish,"admin",confirm.toJson(),200);
         assertEquals(200,download(award+"pdf","client").statusCode());
         assertEquals(404,download(award+"pdf","other").statusCode());
     }

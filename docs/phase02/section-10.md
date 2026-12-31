@@ -47,7 +47,7 @@ The allow list of the preview mailbox (`CW_OTP_PREVIEW_RECIPIENT`) now takes sev
 
 ## Open gaps
 
-* **Invitation, assignment and decision mail.** Java sends mailed codes only. It creates the invitation, shows it in the application and says that no mail was sent. This needs a decision and an implementation before a switch.
+* **Invitation, assignment and decision mail.** Closed in [Phase 04](../phase04/README.md). At the time of this section Java sent mailed codes only.
 * **External AI, a real mail provider and the real payment provider** were not used. The mailbox and the payment provider are loopback fixtures. Payment keys are synthetic, and no money can move.
 * **Production routing.** The test site sends each API path directly to the service that owns it. The gateway forwards reviewed read operations only, as described in Section 09.
 * **Other browsers.** Only Chromium was used. Load, several instances and failover were not tested.

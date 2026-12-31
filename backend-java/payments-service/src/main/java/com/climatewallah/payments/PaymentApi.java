@@ -100,18 +100,17 @@ final class PaymentApi extends Secured {
         var quote=doc(o,"quote");
         try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()){
             var page=new org.apache.pdfbox.pdmodel.PDPage();pdf.addPage(page);
-            var font=new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA);
+            var writer=new com.climatewallah.platform.web.PdfText(pdf);
             try(var stream=new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf,page)){
-                stream.beginText();stream.newLineAtOffset(48,735);stream.setFont(font,18);
-                stream.showText("ClimateWallah   /   Payment receipt   /   Preview");
-                stream.setFont(font,11);
+                float y=735;
+                writer.draw(stream,"ClimateWallah   /   Payment receipt   /   Preview",48,y,18,false,java.awt.Color.BLACK);
                 for(String line:List.of("Invoice     "+invoice(o),"Paid     "+o.get("paid_at"),
                         "Account     "+a.id(),"Service     "+quote.get("label"),"Reference     "+o.get("transaction_id"),
                         "Subtotal     "+rupees(quote,"subtotal_paise"),"GST     "+rupees(quote,"gst_paise"),
                         "Collected     "+rupees(o,"amount_paise"),"Refunded     "+rupees(o,"refunded_paise"))){
-                    stream.newLineAtOffset(0,-29);stream.showText(line.replaceAll("[^ -~]","?"));
+                    y-=12;
+                    for(String part:writer.wrap(line,11,false,516))writer.draw(stream,part,48,y-=17,11,false,java.awt.Color.BLACK);
                 }
-                stream.endText();
             }
             var bytes=new ByteArrayOutputStream();pdf.save(bytes);
             return ResponseEntity.ok().header("Content-Type","application/pdf").header("Content-Disposition","attachment; filename=\""+(o.get("invoice_number") instanceof String number&&number.matches("[A-Za-z0-9-]{1,60}")?number:"ClimateWallah-Receipt")+".pdf\"").body(bytes.toByteArray());

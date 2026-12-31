@@ -1,20 +1,21 @@
 package com.climatewallah.energy;
 
+import com.climatewallah.platform.web.PdfText;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.qrcode.QRCodeWriter;
+import java.awt.Color;
 import java.io.*;
 import java.util.*;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.bson.Document;
 import org.springframework.http.ResponseEntity;
 
 final class EnergyPdf implements AutoCloseable {
     private final PDDocument pdf=new PDDocument();
-    private final PDFont regular=new PDType1Font(Standard14Fonts.FontName.HELVETICA);
-    private final PDFont bold=new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+    private static final Color GREEN=new Color(0.05f,0.33f,0.25f),INK=new Color(0.12f,0.18f,0.22f);
+    private final PdfText writer=new PdfText(pdf);
     private PDPageContentStream stream;
     private float y;
 
@@ -25,48 +26,23 @@ final class EnergyPdf implements AutoCloseable {
         pdf.addPage(page);
         stream=new PDPageContentStream(pdf,page);
         y=790;
-        text("CLIMATEWALLAH",bold,11,44,y);
-        text("Page "+pdf.getNumberOfPages(),regular,9,500,28);
+        text("CLIMATEWALLAH",true,11,44,y);
+        text("Page "+pdf.getNumberOfPages(),false,9,500,28);
         y-=30;
     }
 
-    private void text(String value,PDFont font,int size,float x,float pos) throws IOException {
-        stream.beginText();
-        stream.setFont(font,size);
-        if (font==bold) stream.setNonStrokingColor(0.05f,0.33f,0.25f);
-        else stream.setNonStrokingColor(0.12f,0.18f,0.22f);
-        stream.newLineAtOffset(x,pos);
-        stream.showText(value);
-        stream.endText();
+    private void text(String value,boolean heavy,int size,float x,float pos) throws IOException {
+        writer.draw(stream,value,x,pos,size,heavy,heavy?GREEN:INK);
     }
 
     private void paragraph(Object value,boolean heading) throws IOException {
-        PDFont font=heading?bold:regular;
         int size=heading?14:10;
         if (heading) { space(50); y-=8; }
-        var line=new StringBuilder();
-        float width=0;
-        String raw=Objects.toString(value,"Not available").replaceAll("\\s+"," ");
-        for (int i=0;i<raw.length();) {
-            int cp=raw.codePointAt(i);
-            i+=Character.charCount(cp);
-            String symbol=Character.toString(cp);
-            float advance;
-            try { advance=font.getStringWidth(symbol)*size/1000; }
-            catch (IllegalArgumentException ex) { symbol="?"; advance=font.getStringWidth(symbol)*size/1000; }
-            if (width+advance>505 || (width>445 && cp==' ')) {
-                space(size+6);
-                text(line.toString(),font,size,44,y);
-                y-=size+6;
-                line.setLength(0);
-                width=0;
-            }
-            line.append(symbol);
-            width+=advance;
+        for (String part:writer.wrap(Objects.toString(value,"Not available").replaceAll("\\s+"," "),size,heading,505)) {
+            space(size+6);
+            text(part,heading,size,44,y);
+            y-=size+6;
         }
-        space(size+6);
-        text(line.toString().strip(),font,size,44,y);
-        y-=size+6;
     }
 
     private void line(Object value) throws IOException { paragraph(value,false); }

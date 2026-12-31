@@ -17,7 +17,8 @@ import com.climatewallah.certification.ProjectStore.Actor;
 @RequestMapping("/api")
 final class ProjectTeam {
     private final ProjectStore store;
-    ProjectTeam(ProjectStore store) { this.store=store; }
+    private final Invitations invitations;
+    ProjectTeam(ProjectStore store,Invitations invitations) { this.store=store; this.invitations=invitations; }
 
     @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
     private com.mongodb.client.MongoCollection<Document> team(){return store.identity.getCollection("team_members");}
@@ -74,7 +75,7 @@ final class ProjectTeam {
         for(var m:rows(p,"members"))members.put(m.getString("id"),m);
         var before=new Document();
         var after=new Document();
-        int mail=0;
+        var mail=new ArrayList<Invitations.Guest>();
         for(var g:grants){
             String id=text(g,"uid",1,100);
             var person=people.get(id);
@@ -84,14 +85,19 @@ final class ProjectTeam {
             boolean existing=person.get("id").equals(old.get("team_id"));
             var m=r.grant(g).append("id",id).append("team_id",person.get("id")).append("name",person.get("name"))
                     .append("accepted",existing&&yes(old,"accepted")).append("expires",old.get("expires"));
-            if(!existing||yes(g,"resend")){m.put("expires",Room.deadline());mail++;}
+            if(!existing||yes(g,"resend")){m.put("expires",Room.deadline());mail.add(new Invitations.Guest(person.getString("email"),m.getString("expires")));}
             String label=person.get("name")+" · "+id.substring(Math.max(0,id.length()-6));
             before.put(label,old.isEmpty()?"Unassigned":shared(old));after.put(label,shared(m));members.put(id,m);
         }
         r.change(new Document("members",new ArrayList<>(members.values())),r.log("Project access updated").append("private",true)
                 .append("before",before).append("after",after));
         for(String id:ids)store.roomNotice(id,(yes(members.get(id),"accepted")?"Project access updated":"Project invitation")+" · "+p.get("name"),"/portal/projects");
-        return new Document("saved",ids.size()).append("unavailable",mail);
+        return new Document("saved",ids.size()).append("unavailable",invitations.send(host(r.a()),mail,p.getString("name")));
+    }
+    /** The inviting person, whose name and organization the message shows. */
+    private Document host(Actor a){
+        var u=store.users.find(eq("id",a.id())).first();
+        return u==null?new Document("name",a.name()):u;
     }
     @PostMapping("/collaboration/{pid}/invite")
     Document invite(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestBody Document b){
@@ -113,7 +119,7 @@ final class ProjectTeam {
         members.add(member);
         r.change(new Document("members",members),r.log("Invitation").append("member",pick(member,"id name level team_id expires accepted")));
         store.roomNotice(id,"Project invitation","/portal/projects");
-        return new Document("invited",true).append("delivery","unavailable");
+        return new Document("invited",true).append("delivery",invitations.send(host(a),new Invitations.Guest(u.getString("email"),member.getString("expires")),p.getString("name"),false));
     }
     @PostMapping("/collaboration/{pid}/accept")
     Document accept(@PathVariable String pid,@RequestAttribute("actor") Actor a){return respond(pid,a,true);}
