@@ -172,6 +172,15 @@ def reactor(root):
     return api, ports, owners
 
 
+def typescript_only(src):
+    """Every module is strict TypeScript. Plain JavaScript and switched-off checks must not return."""
+    for path in sorted(src.rglob("*")):
+        require(path.suffix not in {".js", ".jsx", ".mjs", ".cjs"}, f"Use TypeScript for {path}")
+        if path.suffix in {".ts", ".tsx"}:
+            found = re.search(r"@ts-(?:ignore|nocheck|expect-error)|(?::|\bas|[<|])\s*any\b\s*(?=[\[\]>,;=)|{}\n])", path.read_text())
+            require(not found, f"Write a type instead of {found and found[0]!r} in {path}")
+
+
 def inventory(root):
     py, direct = legacy(root)
     java, ports, owners = reactor(root)
@@ -182,9 +191,8 @@ def inventory(root):
     require(config["compilerOptions"].get("strict") is True, "Keep strict TypeScript")
     package = json.loads((root / "frontend/package.json").read_text())
     require(package["scripts"].get("prebuild") == "npm run typecheck", "Prebuild must check types")
-    for path in src.rglob("*.tsx"):
-        for suffix in [".js", ".jsx"]:
-            require(not path.with_suffix(suffix).exists(), f"Shadowed TypeScript module {path}")
+    require(config["compilerOptions"].get("allowJs") is False, "Keep allowJs off")
+    typescript_only(src)
     paths = re.findall(r'<Route\s+path="([^"]+)"', (src / "App.tsx").read_text())
     typed = re.findall(r'^\s*"(/[^"]+)":', (src / "lib/workspace.ts").read_text(), re.M)
     require(typed and paths, "Missing frontend contracts")

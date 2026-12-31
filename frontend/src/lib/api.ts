@@ -1,7 +1,7 @@
 import {installSession} from "./session";
-import {sessionWrite} from "./errors.mjs";
-export {apiError} from "./errors.mjs";
-import axios from "axios";
+import {sessionWrite} from "./errors";
+export {apiError} from "./errors";
+import axios, {type AxiosError} from "axios";
 
 const runtimeDefault =
   typeof window !== "undefined"
@@ -95,3 +95,6 @@ installSession(api, API, () => new URL(API).origin === window.location.origin ? 
 export const publicApi = axios.create({
   baseURL: `${API}/public`,
 });
+
+/** A rejected request as seen by a page. The response is missing after a network failure. */
+export type ApiFailure = Partial<AxiosError<{detail?: unknown}>>;

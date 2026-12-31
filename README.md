@@ -298,7 +298,7 @@ curl http://127.0.0.1:8000/api/health
 
 ### Evidence opens the React 404 page
 
-Use `resolveUploadUrl()` from `frontend/src/lib/api.js` for file links and keep the Nginx proxy as `location ^~ /api/`. The `^~` prevents image/PDF API URLs from being captured by the static-asset regex.
+Use `resolveUploadUrl()` from `frontend/src/lib/api.ts` for file links and keep the Nginx proxy as `location ^~ /api/`. The `^~` prevents image/PDF API URLs from being captured by the static-asset regex.
 
 ### Email is reported as not configured
 

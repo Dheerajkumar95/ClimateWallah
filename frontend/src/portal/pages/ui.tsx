@@ -28,10 +28,10 @@ const STATUS_STYLE:Record<string,string> = {
   rejected: "bg-red-100 text-red-700",
 };
 
-export function StatusBadge({ status }:{status:string}) {
+export function StatusBadge({ status }:{status?:string}) {
   const label = (status || "draft").replace(/_/g, " ");
   return (
-    <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[status] || STATUS_STYLE.draft}`} data-testid="status-badge">
+    <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[status!] || STATUS_STYLE.draft}`} data-testid="status-badge">
       {label}
     </span>
   );
@@ -46,8 +46,8 @@ const BAND_STYLE:Record<string,string> = {
   Pending: "bg-charcoal/10 text-charcoal/50",
 };
 
-export function BandBadge({ band }:{band:string}) {
-  return <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND_STYLE[band] || BAND_STYLE.Pending}`}>{band || "Pending"}</span>;
+export function BandBadge({ band }:{band?:string}) {
+  return <span className={`cw-status-pill inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND_STYLE[band!] || BAND_STYLE.Pending}`}>{band || "Pending"}</span>;
 }
 
 export function ProgressBar({ value, max }:{value:number;max:number}) {

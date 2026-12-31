@@ -1,7 +1,7 @@
 import type {Role} from "@/lib/principal";
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { roleHome } from "@/lib/sessionPolicy.mjs";
+import { roleHome } from "@/lib/sessionPolicy";
 import { Loader2 } from "lucide-react";
 import { usePortalAuth } from "./PortalAuthContext";
 
