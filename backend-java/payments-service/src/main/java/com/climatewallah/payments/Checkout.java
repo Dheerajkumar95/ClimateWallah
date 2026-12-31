@@ -154,6 +154,7 @@ final class Checkout {
             return;
         }
         if("paid".equals(order.get("status"))){check(payment.equals(order.get("transaction_id")),CONFLICT);return;}
+        if("needs_reconciliation".equals(order.get("status"))&&payment.equals(order.get("transaction_id")))return;
         String at=order.get("capture_time",now());
         var guard=and(eq("id",id),or(in("status","created","failed"),and(eq("status","apply_failed"),eq("transaction_id",payment)),
                 and(eq("status","applying"),eq("transaction_id",payment),lt("updated_at",Instant.now().minusSeconds(120).toString()))));
@@ -218,8 +219,12 @@ final class Checkout {
             changes.add(unset("refund_request"));
         }
         changes.add(inc("refunded_paise",amount));changes.add(push("refunds",refund));
-        check(b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refunded_paise",o.get("refunded_paise")),eq("refund_request",o.get("refund_request")),ne("refunds.id",rid)),
-                combine(changes)).getModifiedCount()==1,CONFLICT);
+        try{
+            var update=b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refunded_paise",o.get("refunded_paise")),
+                    eq("refund_request",o.get("refund_request")),ne("refunds.id",rid)),combine(changes));
+            if(update.getModifiedCount()==0)check(b.orders.find(and(eq("_id",o.get("_id")),elemMatch("refunds",and(eq("id",rid),
+                    eq("amount_paise",amount))))).first()!=null,CONFLICT);
+        }catch(com.mongodb.MongoWriteException ex){throw new ResponseStatusException(CONFLICT);}
         b.notify(o.getString("owner_id"),"refund-"+rid,"Refund processed");
     }
 }

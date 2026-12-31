@@ -132,6 +132,7 @@ final class ProjectReview {
         ids.add(p.getString("client_id"));
         if (admin && p.get("reviewer_id")!=null) ids.add(p.getString("reviewer_id"));
         var people=people(ids);
+        p.remove("pending_review_earning");
         if (!admin) for (String k:List.of("assignment_history","authority_award","superseded_awards","filing_events","room_history","members"))
             p.remove(k);
         if (admin && p.get("reviewer_id")!=null) p.put("reviewer",people.get(p.get("reviewer_id")));
@@ -298,8 +299,11 @@ final class ProjectReview {
         if (approved) record.append("certificate_pdf_url",base+"-certificate.pdf").append("docket_pdf_url",base+"-docket.pdf");
         record.append("review_report_pdf_url",base+"-review-report.pdf");
         var update=new Document("official_record",record).append("status",decision).append("final_score",result);
-        store.save(p,new Document(update).append("final_responses",answers),
+        var changes=new Document(update).append("final_responses",answers);
+        ReviewEarnings.stage(store,p,changes);
+        store.save(p,changes,
                 new Document("timeline",event(p,a,approved?"Internal assessment approved":"Internal assessment rejected",decision)));
+        ReviewEarnings.deliver(store,p);
         store.notifyUser(p.getString("client_id"),"Internal assessment "+decision,p);
         return update;
     }

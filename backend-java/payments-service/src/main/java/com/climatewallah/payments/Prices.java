@@ -109,6 +109,7 @@ final class Prices extends Secured {
     @GetMapping("/admin/portal/billing-settings")
     Document billing(@RequestAttribute("actor") Actor a){
         a.only("admin");var s=b.policy();s.remove("_id");s.remove("gateway");
+        s.putIfAbsent("refund_policy","Refund requests are reviewed by the administrator. A request is pending until the payment provider confirms it. Approved refunds go back through the original payment method.");
         return s.append("can_price",!a.demo()).append("can_payout",!a.demo());
     }
     @PutMapping("/admin/portal/billing-settings")
@@ -163,7 +164,8 @@ final class Prices extends Secured {
             check(yes(data,"confirm_live")&&c.size()==3,BAD_REQUEST);
             b.gateway.call(c,"orders?count=1",null,null);
         }
-        if(!c.equals(b.credentials(s)))check(b.orders.countDocuments(in("status","creating","created","failed","applying","apply_failed"))==0,CONFLICT);
+        if(!c.equals(b.credentials(s)))check(b.orders.countDocuments(or(in("status","creating","created","failed","applying","apply_failed","needs_reconciliation"),
+                exists("refund_request")))==0,CONFLICT);
         var next=new Document("revision",rev+1).append("razorpay_enabled",live).append("updated_at",now());
         if(!c.isEmpty())next.append("credentials_encrypted",b.seal("gateway",c));
         check(b.settings.updateOne(and(eq("_id",s.get("_id")),eq("gateway",s.get("gateway"))),

@@ -36,6 +36,8 @@ final class ProjectStore {
             projects.createIndex(new Document("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             projects.createIndex(new Document("reviewer_id",1).append("submitted_at",-1));
             projects.createIndex(new Document("client_id",1).append("created_at",-1));
+            for(var p:projects.find(exists("pending_review_earning.id")).projection(new Document("id",1).append("pending_review_earning",1)))
+                ReviewEarnings.deliver(this,p);
             var messages=db.getCollection("room_messages");
             messages.createIndex(new Document("project",1).append("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             for(var key:List.of("created_at","changed_at")){

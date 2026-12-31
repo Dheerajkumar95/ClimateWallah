@@ -420,4 +420,23 @@ class CertificationHttpTest {
         call("GET",path+"feed?kind=Message&revision="+feed.get("revision"),"other","",404);
         assertEquals(404,download(url,"other").statusCode());
     }
+    @Test void finalReviewerEarningSurvivesReplay()throws Exception{
+        String id=simple();
+        store.pay.getCollection("marketplace_settings").updateOne(new Document("id","billing"),new Document("$set",
+                new Document("paid_mode",true).append("reviewer_project_earning_paise",40000)));
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("status","forwarded")
+                .append("forwarded_by","reviewer").append("complimentary_submission",false)));
+        var decision=new Document("decision","rejected").append("final",new Document());
+        call("POST","admin/portal/projects/"+id+"/finalize","admin",decision.toJson(),200);
+        var ledger=store.pay.getCollection("reviewer_earnings");
+        var earning=ledger.find(new Document("project_id",id)).first();
+        assertNotNull(earning);
+        assertEquals("reviewer",earning.get("reviewer_id"));
+        assertEquals(40000L,earning.getLong("base_paise"));
+        earning.remove("_id");
+        ledger.updateOne(new Document("project_id",id),new Document("$set",new Document("status","approved")));
+        ReviewEarnings.deliver(store,new Document("id",id).append("pending_review_earning",earning));
+        assertEquals(1,ledger.countDocuments());
+        assertEquals("approved",ledger.find().first().get("status"));
+    }
 }

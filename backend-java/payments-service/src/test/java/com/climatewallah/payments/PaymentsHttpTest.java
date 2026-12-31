@@ -267,4 +267,19 @@ class PaymentsHttpTest {
         assertEquals("needs_reconciliation",b.orders.find().first().get("status"));
         assertFalse(b.projects(true).find().first().containsKey("review_payment"));
     }
+    @Test void rejectForgedWebhookAndMissingCsrf()throws Exception{
+        live();
+        var request=req("webhooks/razorpay","none").header("X-Razorpay-Signature","0".repeat(64))
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        assertEquals(400,http.send(request,HttpResponse.BodyHandlers.ofString()).statusCode());
+        var csrf=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/admin/portal/billing-settings"))
+                .header("Cookie","access_token=admin").header("Content-Type","application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{}")).build();
+        assertEquals(403,http.send(csrf,HttpResponse.BodyHandlers.ofString()).statusCode());
+        var policy=new Document("refund_policy","Contact support with your order reference.");
+        call("PUT","admin/portal/billing-settings","client",policy,403);
+        call("PUT","admin/portal/billing-settings","admin",policy,200);
+        assertEquals(policy.get("refund_policy"),b.policy().get("refund_policy"));
+        assertEquals(0,b.orders.countDocuments());
+    }
 }

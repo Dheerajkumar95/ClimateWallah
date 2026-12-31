@@ -115,6 +115,7 @@ final class Professionals extends Secured {
         check(Set.of("approved","changes_requested","rejected","suspended").contains(action),UNPROCESSABLE_ENTITY);
         if(action.equals("approved")&&yes(u,"requires_subscription"))
             check(complete(reviewer_id)&&u.get("guidelines_accepted_at")!=null&&Set.of("pending_review","suspended").contains(u.get("reviewer_status","")),CONFLICT);
+        String message=str(data,"welcome_message",0,4000);
         String welcome=str(data,"welcome_pdf_id",0,100);
         if(!welcome.isBlank())found(b.db.getCollection("reviewer_welcome_attachments").find(eq("id",welcome)).first());
         String at=now();
@@ -122,7 +123,7 @@ final class Professionals extends Secured {
                 combine(set("reviewer_status",action),set("reviewer_admin_comment",comment),set("reviewed_at",at),set("reviewed_by",a.id()),set("updated_at",at))).getMatchedCount()==1,CONFLICT);
         var changes=combine(set("status",action),set("reviewed_by",a.id()),set("reviewed_at",at));
         b.db.getCollection("reviewer_applications").updateOne(eq("reviewer_id",reviewer_id),combine(changes,set("comment",comment),
-                set("welcome_pdf_id",welcome),set("welcome_message",str(data,"welcome_message",0,4000))));
+                set("welcome_pdf_id",welcome),set("welcome_message",message)));
         docs().updateMany(eq("reviewer_id",reviewer_id),changes);
         b.log(a,"reviewer_"+action,reviewer_id);b.notify(reviewer_id,"decision-"+uid(),"Reviewer profile "+action);
         return new Document("status",action);
