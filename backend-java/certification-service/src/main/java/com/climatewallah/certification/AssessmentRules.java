@@ -14,7 +14,20 @@ final class AssessmentRules {
     record Criterion(String id, String code, boolean mandatory, double max_points) {}
     record Category(String id, double max_points, List<Criterion> criteria) {}
     record Band(double min, double max, String band) {}
-    record Template(Boolean under_configuration, double total_max, List<Category> categories, List<Band> thresholds) {}
+    record Template(Boolean under_configuration, double total_max, List<Category> categories, List<Band> thresholds) {
+        /** Reads a stored template. Lists do this for every project, so there is no detour over JSON. */
+        static Template of(org.bson.Document stored) {
+            return new Template(stored.get("under_configuration") instanceof Boolean pending ? pending : null, number(stored.get("total_max")),
+                    rows(stored, "categories", category -> new Category(category.getString("id"), number(category.get("max_points")),
+                            rows(category, "criteria", row -> new Criterion(row.getString("id"), Objects.toString(row.get("code"), null),
+                                    Boolean.TRUE.equals(row.get("mandatory")), number(row.get("max_points")))))),
+                    rows(stored, "thresholds", band -> new Band(number(band.get("min")), number(band.get("max")), band.getString("band"))));
+        }
+        private static <T> List<T> rows(org.bson.Document from, String key, java.util.function.Function<org.bson.Document,T> read) {
+            var rows = from.getList(key, org.bson.Document.class);
+            return rows == null ? null : rows.stream().map(read).toList();
+        }
+    }
     record Request(Template template, Map<String,Map<String,Object>> responses, String points_key,
                    Map<String,Map<String,Object>> decisions) {}
     record Score(boolean under_configuration, double claimed_total, double total_max, String band,

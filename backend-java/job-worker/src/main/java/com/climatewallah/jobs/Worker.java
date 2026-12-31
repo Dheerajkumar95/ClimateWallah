@@ -45,7 +45,7 @@ public final class Worker {
             throw new IllegalArgumentException("Specify an isolated job preview database");
         var settings=com.mongodb.MongoClientSettings.builder()
                 .applyConnectionString(new com.mongodb.ConnectionString(Objects.requireNonNull(System.getenv("CW_JOB_MONGO_URI"))))
-                .writeConcern(com.mongodb.WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build();
+                .writeConcern(com.mongodb.WriteConcern.MAJORITY.withJournal(true)).readPreference(com.mongodb.ReadPreference.primary()).build();
         try (var client=MongoClients.create(settings)) {
             MongoDatabase db=client.getDatabase(name);
             var inbox=new Inbox(db,Clock.systemUTC());
@@ -66,10 +66,13 @@ public final class Worker {
             String uri=Objects.requireNonNull(System.getenv("CW_JOB_AMQP_URI"));
             var requests=db.getCollection("requests");
             requests.createIndex(new Document("pendingJobs.0",1),new com.mongodb.client.model.IndexOptions().sparse(true));
+            var status=Status.start(System.getenv("CW_JOB_METRICS_PORT"),db,Clock.systemUTC());
             while (!Thread.currentThread().isInterrupted()) {
                 try (var bus=new QueueBus(uri,name)) {
                     while (!Thread.currentThread().isInterrupted()) {
-                        if (!tick(db,bus,inbox,bridge)) Thread.sleep(500);
+                        boolean active=tick(db,bus,inbox,bridge);
+                        status.alive();
+                        if (!active) Thread.sleep(500);
                     }
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();

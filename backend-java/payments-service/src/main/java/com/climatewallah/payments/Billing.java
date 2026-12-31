@@ -60,7 +60,7 @@ final class Billing implements AutoCloseable {
         this.payoutSecret=payoutSecret;
         sessions=new SessionClient(port,SessionClient.Target.PAYMENTS);
         gateway=new Gateway(fixture);
-        client=MongoClients.create(uri);
+        client=Mongo.open(uri);
         db=client.getDatabase(database);
         String suffix=database.substring("cw_pay_preview_".length());
         identity=client.getDatabase("cw_identity_preview_"+suffix);
@@ -87,6 +87,8 @@ final class Billing implements AutoCloseable {
         com.climatewallah.platform.web.Indexes.unique(c,new Document(field,1),gt(field,""));
     }
     public void close(){letters.close();client.close();}
+    /** The readiness check asks this connection. Billing itself closes it. */
+    @org.springframework.context.annotation.Bean(destroyMethod="") MongoClient paymentClient(){return client;}
     static void check(boolean ok,org.springframework.http.HttpStatus code){if(!ok)throw new ResponseStatusException(code);}
     static void check(boolean ok,org.springframework.http.HttpStatus code,String reason){if(!ok)throw new ResponseStatusException(code,reason);}
     static String now(){return Instant.now().toString();}

@@ -18,7 +18,7 @@ import static org.springframework.http.HttpStatus.*;
 @Profile("notification-preview")
 class NotificationStore {
     @Bean(destroyMethod="close")
-    MongoClient viewClient(@Value("${cw.views.uri}") String uri) { return MongoClients.create(uri); }
+    MongoClient viewClient(@Value("${cw.views.uri}") String uri) { return com.climatewallah.platform.web.Mongo.open(uri); }
 
     @Bean
     MongoCollection<Document> notices(MongoClient client,@Value("${cw.views.database}") String name) {

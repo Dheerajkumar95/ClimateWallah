@@ -8,7 +8,7 @@ import org.bson.RawBsonDocument;
 import java.util.*;
 
 public final class Migration {
-    enum Mode { PLAN, RECONCILE, SEALS, RESEAL, COPY, VERIFY }
+    enum Mode { PLAN, RECONCILE, SEALS, RESEAL, ARCHIVE, COPY, VERIFY }
 
     public static void main(String[] args) {
         try {
@@ -22,16 +22,21 @@ public final class Migration {
             }
             var settings = com.mongodb.MongoClientSettings.builder()
                     .applyConnectionString(new com.mongodb.ConnectionString(Objects.requireNonNull(System.getenv("CW_SNAPSHOT_URI"))))
-                    .writeConcern(com.mongodb.WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build();
+                    .writeConcern(com.mongodb.WriteConcern.MAJORITY.withJournal(true)).readPreference(com.mongodb.ReadPreference.primary()).build();
             try (var client = MongoClients.create(settings)) {
                 if (mode == Mode.SEALS || mode == Mode.RESEAL) {
                     var work = new Sealed(System.getenv("CW_LEGACY_DATA_KEY"), System.getenv("CW_PAY_PREVIEW_KEY"));
                     System.out.println(work.profiles(client.getDatabase(source), mode == Mode.SEALS ? null : client.getDatabase(sealStage(run))));
                     return;
                 }
+                if (mode == Mode.ARCHIVE) {
+                    System.out.println(AuditArchive.run(client.getDatabase(source), java.nio.file.Path.of(System.getenv("CW_ARCHIVE_DIR")),
+                            Integer.parseInt(System.getenv("CW_AUDIT_KEEP_DAYS")), "yes".equals(System.getenv("CW_ARCHIVE_REMOVE")), java.time.Instant.now()));
+                    return;
+                }
                 execute(client, source, run, mode);
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | java.io.IOException | java.security.GeneralSecurityException e) {
             // Driver errors can contain document values, credentials or duplicate payment keys.
             System.err.println("Migration stopped (" + e.getClass().getSimpleName()
                     + "). Check snapshot, permissions, stage name and index compatibility.");

@@ -183,7 +183,7 @@ class Stack:
             key = base64.b64encode(secrets.token_bytes(32)).decode()
             db = {o: self.base(o).name for o in ('identity', 'public', 'cert', 'energy', 'pay', 'views')}
             self.java('identity', '', f'--cw.identity.uri={MONGO}', '--cw.identity.database=' + db['identity'],
-                      '--cw.identity.secret=' + secret, '--cw.identity.root=' + self.info['root'],
+                      '--cw.identity.secret=' + secret, '--cw.identity.address-failures=100000', '--cw.identity.root=' + self.info['root'],
                       jvm=self.mail.trust if self.mail else (), **(dict(self.mail.settings('java'), CW_OTP_PREVIEW_RECIPIENT=','.join(self.mail.people)) if self.mail else {}))
             self.wait('identity', r'Tomcat started on port (\d+)')
             who = str(self.ports['identity'])
@@ -200,7 +200,7 @@ class Stack:
                                      PYTHONPATH=str(BACKEND)))
             self.wait('worker', r'running on http://127[.]0[.]0[.]1:(\d+)')
             env.update(CW_AI_BRIDGE_TOKEN=token, CW_AI_BRIDGE_PORT=str(self.ports['worker']))
-            self.java('public', 'rehearsal,content-preview', '--cw.catalog.uri=' + MONGO, '--cw.catalog.database=' + db['public'], '--cw.catalog.identity-port=' + who, **letters, **env)
+            self.java('public', 'rehearsal,content-preview', '--cw.catalog.uri=' + MONGO, '--cw.catalog.database=' + db['public'], '--cw.limits.public-writes=100000', '--cw.catalog.identity-port=' + who, **letters, **env)
             self.java('certification', 'project-preview', '--cw.projects.uri=' + MONGO, '--cw.projects.database=' + db['cert'], '--cw.projects.identity-port=' + who,
                       '--cw.reminders.first=PT24H', **letters, **env)
             self.java('energy', 'energy-preview', '--cw.energy.uri=' + MONGO, '--cw.energy.database=' + db['energy'], '--cw.energy.identity-port=' + who,

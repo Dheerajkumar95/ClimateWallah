@@ -1,8 +1,11 @@
 """Drive the same browser journey against both backends in step, and compare what a person and an operator can see."""
 import base64
+import faulthandler
 import html
 import io
+import os
 import re
+import sys
 import threading
 import time
 import traceback
@@ -18,6 +21,7 @@ from flow import Flow, changes, written
 from stack import ACTORS
 
 SIDES = ('fastapi', 'java')
+LONGEST = 900  # Seconds for one journey. The longest one takes about five minutes on the test machines.
 WIDE, PHONE = dict(width=1366, height=900), dict(width=390, height=844)
 CLOCK = re.compile(r'\b(\d{1,2}):(\d\d)(:\d\d)?( ?[AaPp][Mm])?\b')
 SERIAL = [(re.compile(r'\b(CLI|REV|AUD|CW|ADM)-[0-9A-F-]{6,}\b'), r'\1-<id>'), (re.compile(r'https://cw[.]localhost:\d+'), '<site>'),
@@ -127,7 +131,14 @@ class Pair:
                 self.gate.abort()
         threads = [threading.Thread(target=side, args=(n,)) for n in (0, 1)]
         [t.start() for t in threads]
-        [t.join() for t in threads]
+        [t.join(max(1, started + LONGEST - time.time())) for t in threads]
+        if any(t.is_alive() for t in threads):
+            # A call into the browser has no time limit of its own. Say where it waits instead of using up the time of the whole job.
+            step = self.report.steps[-1]['step'] if self.report.steps else 'start'
+            print(f'{self.name}: no end after {LONGEST} seconds, last finished step: {step}', flush=True)
+            faulthandler.dump_traceback(sys.stderr, all_threads=True)
+            sys.stderr.flush()
+            os._exit(3)
         if not self.failed:
             self.report.add(self.name, 'letters after the last step', 'mail', self.letters()[0])
         real = [row for row in self.failed if not isinstance(row[1], threading.BrokenBarrierError)] or self.failed
@@ -272,7 +283,8 @@ class World:
                                            accept_downloads=True)
         context.set_default_timeout(15000)
         log = self.log[actor] = dict(toasts=[], console=[], reads=[], changes=[], **{'left out': []})
-        self.busy[actor], self.moved[actor] = set(), time.time()
+        self.busy[actor], self.moved[actor] = {}, time.time()
+        answers = {}
         context.expose_function('cwToast', lambda text: log['toasts'].append(text))
         context.expose_function('cwPay', lambda order, amount: self.customer(order, amount))
         context.add_init_script(WATCH)
@@ -285,29 +297,43 @@ class World:
             route.abort()
         context.route(lambda url: not url.startswith((self.origin, 'blob:', 'data:', 'about:')), outside)
 
+        def left(page):
+            """A new document has replaced the old one. The browser reports no end for some requests of the old one."""
+            for request, (_, origin) in list(self.busy[actor].items()):
+                if origin is page:
+                    self.busy[actor].pop(request, None)
+
         def attach(page):
+            page.on('framenavigated', lambda frame: frame.parent_frame is None and left(page))
             page.on('console', lambda m: m.type == 'error' and 'ERR_FAILED' not in m.text and log['console'].append(m.text[:300]))
             page.on('pageerror', lambda e: log['console'].append('uncaught ' + str(e)[:300]))
             page.on('dialog', lambda d: d.accept('Checked by the desk') if d.type == 'prompt' else d.accept())
         context.on('page', attach)
 
+        def owner(request):
+            try:
+                return request.frame.page
+            except Exception:  # A request of a page that is still opening.
+                return None
+
         def begin(request):
             if '/api/' in request.url:
-                self.busy[actor].add(request)
+                self.busy[actor][request] = time.time(), owner(request)
                 self.moved[actor] = time.time()
 
         def end(request):
             if request in self.busy[actor]:
-                self.busy[actor].discard(request)
+                self.busy[actor].pop(request)
                 self.moved[actor] = time.time()
-                answer = request.response()
+                answer = answers.pop(request, None)
                 # The page renews its session and looks for new notices on a timer. Both depend on the clock.
                 if answer and '/api/auth/refresh?' not in request.url and not (answer.ok and request.url.endswith('/api/workspace/notifications')):
                     path = re.sub(r'(revision|before|cursor|year)=[^&]*', r'\1=…', request.url[len(self.origin):])
                     log['reads' if request.method == 'GET' else 'changes'].append(f'{request.method} {path} {answer.status}')
         context.on('request', begin)
+        context.on('response', lambda r: '/api/' in r.url and answers.__setitem__(r.request, r))
         context.on('requestfinished', end)
-        context.on('requestfailed', lambda r: self.busy[actor].discard(r))
+        context.on('requestfailed', lambda r: self.busy[actor].pop(r, None))
         page = self.pages[actor] = context.new_page()
         return page
 
@@ -316,6 +342,10 @@ class World:
         page.wait_for_timeout(120)
         while time.time() < limit and (self.busy[actor] or time.time() - self.moved[actor] < .35):
             page.wait_for_timeout(80)
+        for request, (began, _) in list(self.busy[actor].items()) if time.time() >= limit else ():
+            # Waiting for it again at every later step would only make the whole journey slow.
+            print(f'  open: {self.pair.name} [{actor}, {self.side}] {request.method} {request.url[len(self.origin):][:120]} since {time.time() - began:.0f}s', flush=True)
+            self.busy[actor].pop(request, None)
 
     def go(self, actor, path):
         page = self.page(actor)

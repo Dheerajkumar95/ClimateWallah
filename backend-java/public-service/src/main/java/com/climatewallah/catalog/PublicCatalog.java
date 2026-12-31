@@ -17,7 +17,7 @@ import static com.mongodb.client.model.Filters.*;
 class CatalogStore {
     @Bean(destroyMethod="close")
     MongoClient catalogClient(@Value("${cw.catalog.uri}") String uri) {
-        return MongoClients.create(uri);
+        return com.climatewallah.platform.web.Mongo.open(uri);
     }
 
     @Bean

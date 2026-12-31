@@ -52,6 +52,8 @@ public final class SessionClient {
         var call = HttpRequest.newBuilder(URI.create(url + write)).timeout(Duration.ofSeconds(3))
                 .header("Authorization","Bearer " + access)
                 .header("X-CW-Method",request.getMethod()).POST(HttpRequest.BodyPublishers.noBody());
+        // One id then finds the request in the logs of both services.
+        if (org.slf4j.MDC.get("requestId") instanceof String id) call.header("X-Request-Id",id);
         // The matched template decides delegated access, so encoded or ambiguous browser paths cannot.
         if (request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String route)
             call.header("X-CW-Route",route);
@@ -73,6 +75,7 @@ public final class SessionClient {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         } catch (IOException | tools.jackson.core.JacksonException failure) {
+            io.micrometer.core.instrument.Metrics.counter("cw.identity.unreachable").increment();
             throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         }
     }

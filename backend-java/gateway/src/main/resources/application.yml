@@ -28,8 +28,28 @@ management:
       show-details: never
       probes:
         enabled: true
+        add-additional-paths: true
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
 cw:
+  monitoring-port: 19080
   edge:
     certification: ${CW_CERTIFICATION_URL:http://127.0.0.1:18083}
     legacy: ${CW_LEGACY_URL:}
     catalog: ${CW_CATALOG_URL:}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: monitoring
+management:
+  server:
+    address: 127.0.0.1
+    port: ${cw.monitoring-port}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
