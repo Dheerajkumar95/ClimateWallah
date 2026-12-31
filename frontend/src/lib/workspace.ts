@@ -4,7 +4,7 @@ export interface Project {
   id:string; name:string; status:string; city?:string; certification_type?:string;
   reporting_year?:number; created_at?:string; built_up_area?:number; built_up_unit?:string;
   site_area?:number; under_configuration?:boolean; claimed_total:number; total_max:number;
-  project_type?:string; expert_requested?:boolean; draft_stage?:string; band:string;
+  project_type?:string; occupancy_type?:string; expert_requested?:boolean; draft_stage?:string; band:string;
   client?:{name:string;organization?:string};
 }
 export interface ReviewerAccount {

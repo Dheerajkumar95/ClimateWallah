@@ -25,7 +25,7 @@ Role authorization runs on the server. Buttons express the current UI state. A c
 | Source range | Count | Code and behavior | Verification remaining before rollout |
 |---|---:|---|---|
 | 1–22 | 22 | App.js splits routes. EnergyWorkspace and workflow.py load generation state separately, preserve the 12-bill check and guard access. | Mobile, tablet, desktop and real bill layouts |
-| 23–49 | 27 | certification_service, gnb_v4, Worksheet and calculations.mjs handle commercial owner and tenant variants. Projects retain their template snapshot. | Technical review of alternative paths and active published evidence labels |
+| 23–49 | 27 | certification_service, gnb_v4, Worksheet and calculations.ts handle commercial owner and tenant variants. Projects retain their template snapshot. | Technical review of alternative paths and active published evidence labels |
 | 50–67 | 18 | CookiePreferences, ChecklistBuilder and Access provide preferences, document guidance, tutorials and admin controls. | Audit all deployed third-party scripts against consent |
 | 68–100 | 33 | Room, collaboration and ProjectTools handle invitations, scope, evidence, message receipts and history. | Multi-device receipt timing and network recovery |
 | 101–120 | 20 | Bounded list queries, batched lookups, route chunks, versioned exports and separated services. | Production volume and latency measurement |

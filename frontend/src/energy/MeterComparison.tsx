@@ -1,7 +1,7 @@
-import type {Bill,Comparison} from "./meter.mjs";
+import type {Bill,Comparison} from "./meter";
 import React,{useState,useMemo} from "react";
 import {API} from "@/lib/api";
-import {compareMeterCsv} from "./meter.mjs";
+import {compareMeterCsv} from "./meter";
 
 const fmt=(n:number|null)=>n===null?"—":n.toLocaleString("en-IN",{maximumFractionDigits:3});
 export default function MeterComparison({audit}:{audit:{id:string;expected:string[];bills?:Bill[]}}){

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {apiError,sessionWrite} from '../src/lib/errors.mjs';
+import {apiError,sessionWrite} from '../src/lib/errors.ts';
 test('writes use the existing session token fallback',()=>{
   for(const path of ['/team','/team/uid/block','/collaboration/p/correction/w','/workspace/notifications/read-all'])
     assert.equal(sessionWrite(path),true);

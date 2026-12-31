@@ -5,7 +5,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from audit import ROOT, dependency, inventory, ownership, routes
+from audit import ROOT, dependency, inventory, ownership, routes, typescript_only
+
+
+class TypeScriptTest(unittest.TestCase):
+    def check(self, name, text):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, name).write_text(text)
+            typescript_only(Path(folder))
+
+    def test_accepts_typed_modules_and_ordinary_words(self):
+        self.check("a.tsx", "// any reviewer, any project\nexport const a = (b: unknown) => b as string;\n")
+
+    def test_rejects_plain_javascript(self):
+        for name in ("a.js", "a.jsx", "a.mjs"):
+            with self.assertRaises(ValueError):
+                self.check(name, "export default 1;\n")
+
+    def test_rejects_switched_off_checks(self):
+        for text in ("const a: any = 1;\n", "const a = b as any;\n", "const a: any[] = [];\n", "useState<any>(null);\n", "// @ts-ignore\n"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                self.check("a.ts", text)
 
 
 class ScannerTest(unittest.TestCase):

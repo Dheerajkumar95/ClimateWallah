@@ -4,7 +4,7 @@ import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 import { Leaf, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePortalAuth, apiError } from "../PortalAuthContext";
-import { loginDestination } from "@/lib/sessionPolicy.mjs";
+import { loginDestination } from "@/lib/sessionPolicy";
 
 const inpCls = "cw-input";
 

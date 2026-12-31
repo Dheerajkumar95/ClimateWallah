@@ -22,3 +22,9 @@ export interface Session {
   logout(): Promise<void>;
   check(): Promise<void>;
 }
+/** The account behind a guarded route, where the session check has already passed. */
+export type SignedInUser = Principal & {
+  delegated?: boolean;
+  permissions?: Record<string, string | undefined>;
+};
+export type SignedInSession = Omit<Session, "user"> & {user: SignedInUser};

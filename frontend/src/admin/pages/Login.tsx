@@ -1,7 +1,7 @@
 import axios from "axios";
 import React, { useState } from "react";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
-import { roleHome, loginDestination } from "@/lib/sessionPolicy.mjs";
+import { roleHome, loginDestination } from "@/lib/sessionPolicy";
 import { Eye, EyeOff, Leaf, Loader2 } from "lucide-react";
 import { useAuth, apiError } from "@/context/AuthContext";
 
