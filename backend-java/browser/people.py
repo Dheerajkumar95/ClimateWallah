@@ -45,6 +45,9 @@ def client(w):
     w.step('account created', 'visitor')
     w.go('visitor', '/portal/projects')
     w.step('empty project list', 'visitor')
+    # The first click on a page renews the session. A click on Log out alone would race this renewal against the end of the session.
+    page.get_by_role('heading').first.click()
+    w.settle('visitor')
     w.press('visitor', 'Log out')
     w.step('signed out', 'visitor')
     w.go('visitor', '/portal/dashboard')
