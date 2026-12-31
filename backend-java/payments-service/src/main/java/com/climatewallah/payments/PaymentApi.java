@@ -94,20 +94,35 @@ final class PaymentApi extends Secured {
     ResponseEntity<byte[]> planReceipt(@RequestAttribute("actor") Actor a,@PathVariable String order_id)throws IOException{
         a.only("reviewer","auditor");return pdf(a,order_id);
     }
-    private String rupees(Document d,String field){return "INR "+BigDecimal.valueOf(number(d,field,0),2).toPlainString();}
+    /** Older records name the amounts differently or have no service text. */
+    static List<String> receiptLines(Document order,String number,Document owner){
+        var quote=doc(order,"quote");
+        long total=number(order,"amount_paise",0),tax=number(quote,"gst_paise",number(quote,"tax_paise",0)),
+                base=number(quote,"subtotal_paise",number(quote,"base_paise",total-tax)),refunded=number(order,"refunded_paise",0);
+        String service=quote.get("label") instanceof String label&&!label.isBlank()?label:switch(order.get("kind","")){
+            case "reviewer_monthly_plan"->"Reviewer Monthly Plan";case "auditor_monthly_plan"->"Auditor Monthly Plan";default->"Project Review Fee";};
+        var lines=new ArrayList<>(List.of("Receipt     "+number,"Status     "+(refunded==0?"PAID":refunded<total?"PAID, PARTLY REFUNDED":"REFUNDED"),
+                "Paid     "+Objects.toString(order.get("paid_at"),Objects.toString(order.get("updated_at"),"-")),
+                "Customer     "+Objects.toString(owner.get("name"),"-"),"Email     "+Objects.toString(owner.get("email"),"-"),
+                "Account     "+Objects.toString(owner.get("public_id"),Objects.toString(owner.get("id"),"-")),"Service     "+service,
+                "Method     "+("razorpay".equals(order.get("provider"))?"Razorpay":"QR / UPI"),
+                "Reference     "+Objects.toString(order.get("transaction_id"),Objects.toString(order.get("payment_id"),"-")),
+                "Subtotal     "+rupees(base)));
+        if(tax>0)lines.add("GST"+(quote.get("gst_rate") instanceof Number rate?" ("+new BigDecimal(rate.toString()).stripTrailingZeros().toPlainString()+"%)":"")+"     "+rupees(tax));
+        lines.add("Collected     "+rupees(total));
+        if(refunded>0){lines.add("Refunded     "+rupees(refunded));lines.add("Net     "+rupees(total-refunded));}
+        return lines;
+    }
+    private static String rupees(long paise){return "INR "+BigDecimal.valueOf(paise,2).toPlainString();}
     private ResponseEntity<byte[]> pdf(Actor a,String id)throws IOException{
         var o=found(b.orders.find(and(eq("id",id),eq("owner_id",a.id()),eq("status","paid"))).first());
-        var quote=doc(o,"quote");
         try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()){
             var page=new org.apache.pdfbox.pdmodel.PDPage();pdf.addPage(page);
             var writer=new com.climatewallah.platform.web.PdfText(pdf);
             try(var stream=new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf,page)){
                 float y=735;
                 writer.draw(stream,"ClimateWallah   /   Payment receipt   /   Preview",48,y,18,false,java.awt.Color.BLACK);
-                for(String line:List.of("Invoice     "+invoice(o),"Paid     "+o.get("paid_at"),
-                        "Account     "+a.id(),"Service     "+quote.get("label"),"Reference     "+o.get("transaction_id"),
-                        "Subtotal     "+rupees(quote,"subtotal_paise"),"GST     "+rupees(quote,"gst_paise"),
-                        "Collected     "+rupees(o,"amount_paise"),"Refunded     "+rupees(o,"refunded_paise"))){
+                for(String line:receiptLines(o,invoice(o),b.person(a))){
                     y-=12;
                     for(String part:writer.wrap(line,11,false,516))writer.draw(stream,part,48,y-=17,11,false,java.awt.Color.BLACK);
                 }

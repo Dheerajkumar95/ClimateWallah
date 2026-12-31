@@ -55,7 +55,7 @@ final class Payouts extends Secured {
     @GetMapping("/admin/portal/payouts")
     List<Document> payouts(@RequestAttribute("actor") Actor a){
         a.admin();
-        var rows=b.payouts.find().projection(new Document("_id",0)).sort(new Document("created_at",-1)).limit(2000).into(new ArrayList<>());
+        var rows=b.payouts.find().projection(new Document("_id",0).append("recovery",0)).sort(new Document("created_at",-1)).limit(2000).into(new ArrayList<>());
         Finance.people(b,rows,"reviewer_id","reviewer");return rows;
     }
     @PostMapping("/admin/portal/payouts/earnings/{earning_id}/approve")
@@ -76,18 +76,34 @@ final class Payouts extends Secured {
         b.notify(row.getString("reviewer_id"),"earning-"+earning_id,"Earning approved",rupees(number(updated,"gross_paise",0))+" approved for "
                 +(row.get("project_name")==null?row.get("project_id"):row.get("project_name"))+".","success");return updated;
     }
-    private static void release(Billing b,String id){
+    /** The provider keeps one contact and one account per professional. Saving new bank details removes both references. */
+    private String destination(Document credentials,Document user,Document profile,Document bank){
+        if(Objects.equals(profile.get("razorpay_key_id"),credentials.get("key_id"))&&profile.get("razorpay_fund_account_id") instanceof String known)return known;
+        var person=pick(user,"name email").append("type","vendor").append("reference_id",user.get("id"));
+        if(user.get("phone") instanceof String phone&&!phone.isBlank())person.append("contact",phone);
+        String contact=str(b.gateway.call(credentials,"contacts",person,null),"id",1,100);
+        var fund=new Document("contact_id",contact);
+        if(bank.get("upi_id","").isEmpty())fund.append("account_type","bank_account").append("bank_account",
+                pick(bank,"ifsc account_number").append("name",bank.get("account_holder_name")));
+        else fund.append("account_type","vpa").append("vpa",new Document("address",bank.get("upi_id")));
+        String account=str(b.gateway.call(credentials,"fund_accounts",fund,null),"id",1,100);
+        check(b.users.updateOne(and(eq("id",user.get("id")),eq("payout_profile.encrypted",profile.get("encrypted"))),
+                combine(set("payout_profile.razorpay_key_id",credentials.get("key_id")),set("payout_profile.razorpay_contact_id",contact),
+                        set("payout_profile.razorpay_fund_account_id",account))).getMatchedCount()==1,CONFLICT);
+        return account;
+    }
+    static void release(Billing b,String id){
         b.earnings.updateMany(and(eq("payout_id",id),in("status","processing","paid")),
                 combine(set("status","approved"),unset("paid_at"),unset("utr"),unset("payout_reserved_at"),unset("payout_id")));
     }
-    private static void paid(Billing b,Document payout){paid(b,payout,payout.getString("utr"));}
+    static void paid(Billing b,Document payout){paid(b,payout,payout.getString("utr"));}
     private static void paid(Billing b,Document payout,String shown){
         b.earnings.updateMany(and(eq("payout_id",payout.get("id")),eq("status","processing")),
                 combine(set("status","paid"),set("paid_at",payout.get("paid_at")),set("utr",payout.get("utr"))));
         b.notify(payout.getString("reviewer_id"),"paid-"+payout.get("id"),"Payout completed","Your payout of "+rupees(number(payout,"amount_paise",0))+" has been processed."
                 +(payout.get("manual_reference")==null?"":" UTR: "+shown),"success");
     }
-    private static final Set<String> FAILED=Set.of("failed","cancelled","rejected","reversed");
+    static final Set<String> FAILED=Set.of("failed","cancelled","rejected","reversed");
     static void settle(Billing b,Document e){
         String id=str(e,"reference_id",1,100),provider=str(e,"id",1,100),state=str(e,"status",1,40);
         var row=b.payouts.find(and(eq("id",id),eq("provider","razorpayx"))).first();
@@ -122,7 +138,7 @@ final class Payouts extends Secured {
         check(!rows.isEmpty()&&(selected.isEmpty()||selected.size()==rows.size()),CONFLICT);
         validate(user,rows);
         boolean automatic=!account.isBlank();
-        if(automatic)check(!b.payoutSecret.isBlank()&&b.gateway.fixture(),SERVICE_UNAVAILABLE);
+        if(automatic)check(!b.payoutSecret.isBlank()&&b.gateway.transfers(),SERVICE_UNAVAILABLE);
         var ids=rows.stream().map(row->row.getString("id")).toList();
         long amount=0;
         for(var row:rows){
@@ -141,25 +157,23 @@ final class Payouts extends Secured {
             if(automatic){
                 var credentials=b.credentials(b.policy());
                 var bank=b.open("profile:"+uid,profile.getString("encrypted"));
-                var contact=b.gateway.call(credentials,"contacts",pick(user,"name email").append("type","vendor").append("reference_id",uid),null);
-                var fund=new Document("contact_id",str(contact,"id",1,100));
-                if(bank.get("upi_id","").isEmpty())fund.append("account_type","bank_account").append("bank_account",
-                        pick(bank,"ifsc account_number").append("name",bank.get("account_holder_name")));
-                else fund.append("account_type","vpa").append("vpa",new Document("address",bank.get("upi_id")));
-                var dest=b.gateway.call(credentials,"fund_accounts",fund,null);
-                var request=new Document("account_number",account).append("fund_account_id",str(dest,"id",1,100)).append("amount",amount)
-                        .append("currency","INR").append("mode",bank.get("upi_id","").isEmpty()?"IMPS":"UPI").append("purpose","payout").append("reference_id",id);
+                String target=destination(credentials,user,profile,bank);
+                var request=new Document("account_number",account).append("fund_account_id",target).append("amount",amount)
+                        .append("currency","INR").append("mode",bank.get("upi_id","").isEmpty()?"IMPS":"UPI").append("purpose","payout").append("reference_id",id)
+                        .append("queue_if_low_balance",true).append("narration","ClimateWallah review");
                 check(b.users.find(and(eq("id",uid),eq("payout_profile.encrypted",profile.get("encrypted")))).first()!=null,CONFLICT);
                 enabled(a);
-                b.payouts.updateOne(eq("id",id),set("status","creating"));attempted=true;
+                check(b.payouts.updateOne(and(eq("id",id),eq("status","reserving")),combine(set("status","creating"),set("updated_at",now()))).getMatchedCount()==1,CONFLICT);
+                attempted=true;
                 var reply=b.gateway.call(credentials,"payouts",request,id);
                 check(id.equals(reply.get("reference_id")),BAD_GATEWAY);settle(b,reply);
             }else b.payouts.updateOne(eq("id",id),set("status","awaiting_manual_transfer"));
         }catch(RuntimeException ex){
-            if(attempted)b.payouts.updateOne(and(eq("id",id),eq("status","creating")),set("status","needs_reconciliation"));
+            if(attempted&&!(ex instanceof Gateway.Rejected))b.payouts.updateOne(and(eq("id",id),eq("status","creating")),set("status","needs_reconciliation"));
             else{
-                b.payouts.updateOne(eq("id",id),set("status","failed"));release(b,id);
+                b.payouts.updateOne(eq("id",id),combine(set("status","failed"),set("updated_at",now())));release(b,id);
             }
+            if(ex instanceof Gateway.Rejected)throw new ResponseStatusException(BAD_GATEWAY,"The provider refused the transfer. The earnings are available again.");
             throw ex;
         }
         b.log(a,"payout_reserved","payout",id,"Payout reserved",new Document("amount_paise",amount).append("reviewer_id",uid));

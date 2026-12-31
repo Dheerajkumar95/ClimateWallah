@@ -51,6 +51,7 @@ final class Reconcile {
         work.files();
         work.passwords();
         work.encrypted();
+        Ledger.check(db, work.names, work.findings);
         return work.findings;
     }
 
@@ -166,7 +167,8 @@ final class Reconcile {
 
     /** Values sealed by Python use another key and format, so each needs a controlled conversion. */
     private void encrypted() {
-        for (String rule : List.of("users payout_profile.encrypted", "marketplace_settings credentials_encrypted", "energy_ai_settings encrypted_key")) {
+        for (String rule : List.of("users payout_profile.encrypted", "marketplace_settings credentials_encrypted",
+                "marketplace_settings gateway.credentials_encrypted", "energy_ai_settings encrypted_key")) {
             var part = rule.split(" ");
             if (!names.contains(part[0])) continue;
             long n = db.getCollection(part[0]).countDocuments(new Document(part[1], new Document("$regex", "^gAAAA")));

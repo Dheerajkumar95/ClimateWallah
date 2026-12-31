@@ -27,9 +27,17 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** Preview only. A loopback fixture accepts synthetic keys. No live key is usable here. */
 final class Gateway {
+    /** The provider answered and did not carry out the request. After any other failure the result is unknown. */
+    static final class Rejected extends ResponseStatusException {
+        Rejected(){super(BAD_GATEWAY);}
+    }
+    private static final Set<Integer> REFUSALS=Set.of(400,401,403,404,422);
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final int port;
     boolean fixture(){return port>0;}
+    /** A Razorpay test account. The owner enables it for one environment, and only test keys pass. */
+    private static boolean sandbox(){return "true".equals(System.getenv("CW_PAY_ALLOW_RAZORPAY_SANDBOX"));}
+    boolean transfers(){return fixture()||sandbox();}
     Gateway(int port){this.port=port;}
     static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
     static void verify(String key,byte[] body,String signature){
@@ -42,8 +50,7 @@ final class Gateway {
     }
     Document call(Document credentials,String path,Document data,String retry){
         String id=str(credentials,"key_id",1,128),secret=str(credentials,"key_secret",1,256);
-        check(port>0?id.startsWith("rzp_test_fixture_"):id.startsWith("rzp_test_")&&
-                "true".equals(System.getenv("CW_PAY_ALLOW_RAZORPAY_SANDBOX")),SERVICE_UNAVAILABLE);
+        check(port>0?id.startsWith("rzp_test_fixture_"):id.startsWith("rzp_test_")&&sandbox(),SERVICE_UNAVAILABLE);
         String host=port>0?"http://127.0.0.1:"+port:"https://api.razorpay.com";
         var req=HttpRequest.newBuilder(URI.create(host+"/v1/"+path)).timeout(Duration.ofSeconds(12))
                 .header("Authorization","Basic "+Base64.getEncoder().encodeToString(bytes(id+":"+secret)));
@@ -52,6 +59,7 @@ final class Gateway {
         try{
             var res=http.send(req.build(),HttpResponse.BodyHandlers.ofInputStream());
             try(var in=res.body()){
+                if(REFUSALS.contains(res.statusCode()))throw new Rejected();
                 check(res.statusCode()/100==2,BAD_GATEWAY);
                 byte[] body=in.readNBytes(262145);
                 check(body.length<=262144,BAD_GATEWAY);

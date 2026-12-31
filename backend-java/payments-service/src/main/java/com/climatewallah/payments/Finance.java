@@ -97,7 +97,7 @@ final class Finance extends Secured {
         a.admin();check(page>=1&&page<=1000000,UNPROCESSABLE_ENTITY);
         var stages=query(filters);
         stages.add(Aggregates.facet(new Facet("rows",Aggregates.skip((page-1)*10),Aggregates.limit(10)),
-                new Facet("groups",Document.parse("{$group:{_id:{service:'$service',state:'$state'},count:{$sum:1},gross:{$sum:{$cond:[{$eq:['$state','successful']},'$amount_paise',0]}},refund:{$sum:'$refunded_paise'}}}"))));
+                new Facet("groups",Document.parse("{$group:{_id:{service:'$service',state:'$state'},count:{$sum:1},gross:{$sum:{$cond:[{$or:[{$eq:['$state','successful']},{$gt:['$refunded_paise',0]}]},'$amount_paise',0]}},refund:{$sum:'$refunded_paise'}}}"))));
         var result=found(b.orders.aggregate(stages).allowDiskUse(true).first());
         fill(result.getList("rows",Document.class));
         long count=result.getList("groups",Document.class).stream().mapToLong(g->number(g,"count",0)).sum();
@@ -113,7 +113,9 @@ final class Finance extends Secured {
         for(var row:batch){
             var cells=new ArrayList<String>();
             for(String k:"created_at id reference invoice_number name public_id role service plan provider status".split(" "))cells.add(csv(row.get(k)));
-            long amount=number(row,"amount_paise",0),gross="successful".equals(row.get("state"))?amount:0,refund=number(row,"refunded_paise",0);
+            long amount=number(row,"amount_paise",0),refund=number(row,"refunded_paise",0),
+                    // A refund of an order that never took effect: the money was collected and returned.
+                    gross="successful".equals(row.get("state"))||refund>0?amount:0;
             for(long v:new long[]{amount,gross,refund,gross-refund})cells.add(BigDecimal.valueOf(v,2).toPlainString());
             w.print(String.join(",",cells)+"\r\n");
         }

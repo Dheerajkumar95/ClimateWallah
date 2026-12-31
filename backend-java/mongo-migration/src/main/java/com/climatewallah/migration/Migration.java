@@ -8,7 +8,7 @@ import org.bson.RawBsonDocument;
 import java.util.*;
 
 public final class Migration {
-    enum Mode { PLAN, RECONCILE, COPY, VERIFY }
+    enum Mode { PLAN, RECONCILE, SEALS, RESEAL, COPY, VERIFY }
 
     public static void main(String[] args) {
         try {
@@ -24,6 +24,11 @@ public final class Migration {
                     .applyConnectionString(new com.mongodb.ConnectionString(Objects.requireNonNull(System.getenv("CW_SNAPSHOT_URI"))))
                     .writeConcern(com.mongodb.WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build();
             try (var client = MongoClients.create(settings)) {
+                if (mode == Mode.SEALS || mode == Mode.RESEAL) {
+                    var work = new Sealed(System.getenv("CW_LEGACY_DATA_KEY"), System.getenv("CW_PAY_PREVIEW_KEY"));
+                    System.out.println(work.profiles(client.getDatabase(source), mode == Mode.SEALS ? null : client.getDatabase(sealStage(run))));
+                    return;
+                }
                 execute(client, source, run, mode);
             }
         } catch (RuntimeException e) {
@@ -32,6 +37,11 @@ public final class Migration {
                     + "). Check snapshot, permissions, stage name and index compatibility.");
             System.exit(1);
         }
+    }
+
+    static String sealStage(String run) {
+        if (!run.matches("[a-z][a-z0-9_]{0,23}")) throw new IllegalArgumentException("Invalid run name");
+        return "cw_seal_stage_" + run;
     }
 
     static void execute(MongoClient client, String source, String run, Mode mode) {
