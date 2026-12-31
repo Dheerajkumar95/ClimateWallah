@@ -51,4 +51,17 @@ final class EnergyAccess {
         return result;
     }
 
+    @PostMapping("/internal/payments/authorize")
+    Document payments(@RequestParam boolean write,HttpServletRequest req,HttpServletResponse resp) {
+        resp.setHeader("Cache-Control","private, no-store");
+        var session=sessions.access(req);
+        var account=accounts.current(session);
+        if(write)Sessions.check(session,req);
+        String role=account.getString("role");
+        if(!Set.of("admin","client","auditor","reviewer").contains(role)
+                || !Boolean.FALSE.equals(account.getOrDefault("delegated",false)))throw new ResponseStatusException(FORBIDDEN);
+        return new Document("id",account.getString("id")).append("role",role)
+                .append("is_demo",Boolean.TRUE.equals(account.get("is_demo"))||account.get("demo_batch_id")!=null||
+                        account.get("email","").matches("(client|auditor|reviewer)[1-3]@gmail[.]com"));
+    }
 }

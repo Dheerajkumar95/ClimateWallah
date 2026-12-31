@@ -22,3 +22,12 @@ management:
 logging:
   pattern:
     level: "%5p [request=%X{requestId:-none}]"
+---
+spring:
+  config:
+    activate:
+      on-profile: payments-preview
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 16MB
