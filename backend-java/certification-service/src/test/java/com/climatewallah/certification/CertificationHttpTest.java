@@ -137,6 +137,13 @@ class CertificationHttpTest {
         var result=Document.parse(call("GET","client/projects/"+id,"client","",200).body());
         assertEquals("certified",result.get("status"));
         assertFalse(result.containsKey("reviewer_recommendations"));
+        var pdf=download("uploads/certificates/"+id+"-certificate.pdf","client");
+        assertEquals(200,pdf.statusCode());
+        assertEquals("%PDF",new String(pdf.body(),0,4));
+        assertEquals(404,download("uploads/certificates/"+id+"-certificate.pdf","other").statusCode());
+        var zip=download("client/projects/"+id+"/handoff","client");
+        assertEquals(200,zip.statusCode());
+        assertEquals("PK",new String(zip.body(),0,2));
     }
     @Test void reviewerDirectoryAndAssignmentRevocation() throws Exception {
         var id=simple();
@@ -148,5 +155,42 @@ class CertificationHttpTest {
         call("POST","admin/portal/projects/"+id+"/unassign?assignment_version=1","admin","{}",200);
         call("GET","reviewer/projects/"+id,"reviewer","",404);
         call("DELETE","admin/portal/reviewers/reviewer","admin","",200);
+    }
+    HttpResponse<byte[]> download(String path,String who) throws Exception {
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
+                .header("Cookie","access_token="+who).GET().build();
+        return http.send(req,HttpResponse.BodyHandlers.ofByteArray());
+    }
+    HttpResponse<String> upload(String id,String query) throws Exception {
+        var image=new java.awt.image.BufferedImage(8,6,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var out=new java.io.ByteArrayOutputStream();
+        out.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".getBytes());
+        javax.imageio.ImageIO.write(image,"png",out);
+        out.write("\r\n--cw--\r\n".getBytes());
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/client/projects/"+id+"/files?criterion_id=gnb4-ssp-mr-1&"+query))
+                .header("Cookie","access_token=client; csrf_token=test").header("X-CSRF-Token","test")
+                .header("Content-Type","multipart/form-data; boundary=cw").POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())).build();
+        return http.send(req,HttpResponse.BodyHandlers.ofString());
+    }
+    @Test void stageIsolationMultipleFilesAndReplacement() throws Exception {
+        var id=create().getString("id");
+        assertEquals(422,upload(id,"stage=Precertification").statusCode());
+        var sent=upload(id,"stage=Certification");
+        assertEquals(200,sent.statusCode(),sent.body());
+        var file=Document.parse(sent.body());
+        var url=file.getString("url").substring(5);
+        assertEquals(404,download(url,"other").statusCode());
+        assertEquals(200,download(url,"client").statusCode());
+        var preview="uploads/evidence/preview/"+id+"/evidence/"+file.get("id");
+        assertEquals(200,download(preview,"client").statusCode());
+        assertEquals(422,download(preview+"?page=2","client").statusCode());
+        var extra=Document.parse(upload(id,"stage=Certification").body());
+        var replacement=Document.parse(upload(id,"replace_id="+file.get("id")).body());
+        assertEquals("Certification",replacement.get("stage"));
+        assertEquals(404,download(url,"client").statusCode());
+        assertEquals(200,download(extra.getString("url").substring(5),"client").statusCode());
+        call("DELETE","client/projects/"+id+"/files/"+extra.get("id")+"?criterion_id=gnb4-ssp-mr-1","client","",200);
+        assertEquals(404,download(extra.getString("url").substring(5),"client").statusCode());
+        assertEquals(409,download("client/projects/"+id+"/handoff","client").statusCode());
     }
 }

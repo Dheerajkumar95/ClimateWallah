@@ -286,6 +286,9 @@ final class ProjectReview {
                 .append("decision",decision).append("band",approved?result.get("band"):"Rejected")
                 .append("final_total",result.get("claimed_total")).append("total_max",result.get("total_max"))
                 .append("finalized_by",a.id()).append("finalized_at",now());
+        String base="/api/uploads/certificates/"+project_id;
+        if (approved) record.append("certificate_pdf_url",base+"-certificate.pdf").append("docket_pdf_url",base+"-docket.pdf");
+        record.append("review_report_pdf_url",base+"-review-report.pdf");
         var update=new Document("official_record",record).append("status",decision).append("final_score",result);
         store.save(p,new Document(update).append("final_responses",answers),
                 new Document("timeline",event(p,a,approved?"Internal assessment approved":"Internal assessment rejected",decision)));

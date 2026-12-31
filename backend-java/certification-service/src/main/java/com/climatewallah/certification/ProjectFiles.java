@@ -1,0 +1,323 @@
+package com.climatewallah.certification;
+
+import java.util.*;
+import java.io.*;
+import java.util.zip.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+import com.mongodb.client.gridfs.*;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.pdmodel.*;
+import jakarta.servlet.http.*;
+import org.bson.Document;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import static org.springframework.http.HttpStatus.*;
+import static com.mongodb.client.model.Filters.*;
+import static com.climatewallah.certification.Checklist.*;
+import static com.climatewallah.certification.ProjectStore.*;
+import com.climatewallah.certification.ProjectStore.Actor;
+
+@RestController
+@Profile("project-preview")
+@RequestMapping("/api")
+final class ProjectFiles {
+    private final ProjectStore store;
+    ProjectFiles(ProjectStore store) { this.store=store; }
+
+    @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
+
+    private static final int LIMIT=15*1024*1024;
+    private GridFSBucket bucket() { return GridFSBuckets.create(store.db,"certification_files"); }
+
+    private static List<Document> files(Document p,String key) {
+        if (key==null) return rows(p,"media");
+        require(!key.startsWith("$") && !key.contains(".") && criteria(p).containsKey(key),UNPROCESSABLE_ENTITY);
+        return rows(doc(p,"evidence"),key);
+    }
+    private static Document find(List<Document> records,String id) {
+        return records.stream().filter(r->id.equals(r.get("id"))).findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+    }
+    private static Document field(Document p,String key,List<Document> records) {
+        return key==null?new Document("media",records):new Document("evidence",new Document(doc(p,"evidence")).append(key,records));
+    }
+    private static String mime(String name) {
+        return switch(name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)) {
+            case "jpg","jpeg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "webp" -> "image/webp";
+            case "pdf" -> "application/pdf";
+            case "csv" -> "text/csv";
+            case "doc","docx","xls","xlsx","zip","dwg" -> "application/octet-stream";
+            default -> throw new ResponseStatusException(BAD_REQUEST);
+        };
+    }
+    private static void inspect(String ext,byte[] bytes) {
+        var magic=new String(bytes,0,Math.min(12,bytes.length),java.nio.charset.StandardCharsets.ISO_8859_1);
+        require(switch(ext) {
+            case ".pdf" -> magic.startsWith("%PDF-");
+            case ".jpg",".jpeg" -> magic.startsWith("\u00ff\u00d8\u00ff");
+            case ".png" -> magic.startsWith("\u0089PNG\r\n\032\n");
+            case ".webp" -> magic.startsWith("RIFF") && magic.endsWith("WEBP");
+            case ".docx",".xlsx",".zip" -> magic.startsWith("PK\003\004");
+            case ".doc",".xls" -> magic.startsWith("\u00d0\u00cf\u0011\u00e0");
+            case ".dwg" -> magic.startsWith("AC10");
+            case ".csv" -> !magic.contains("\0");
+            default -> false;
+        },UNPROCESSABLE_ENTITY);
+    }
+    @PostMapping("/client/projects/{project_id}/files")
+    Document upload(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestParam MultipartFile file,
+                    @RequestParam(defaultValue="evidence") String scope,@RequestParam(required=false) String criterion_id,
+                    @RequestParam(required=false) String replace_id,@RequestParam(required=false) String stage,
+                    @RequestParam(defaultValue="") String document) throws IOException {
+        var p=store.load(project_id,a,"client");
+        editable(p);
+        require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY);
+        var records=new ArrayList<>(files(p,criterion_id));
+        var old=replace_id==null?null:find(records,replace_id);
+        if (old!=null) {
+            stage=old.getString("stage");
+            document=old.getString("document");
+        }
+        if (criterion_id!=null) {
+            if (stage==null) stage=p.getString("evidence_stage");
+            if (stage!=null) require(Set.of("Certification","Precertification").contains(stage)
+                    && p.getList("evidence_stages",String.class,List.of(stage)).contains(stage),UNPROCESSABLE_ENTITY);
+            if (document!=null && !document.isEmpty()) require(stage!=null &&
+                    doc(criteria(p).get(criterion_id),"documents").getList(stage,String.class,List.of()).contains(document),UNPROCESSABLE_ENTITY);
+        }
+        var name=Objects.toString(file.getOriginalFilename(),"");
+        require(name.length()<=255 && name.lastIndexOf('.')>0 && !name.matches(".*[\\p{Cntrl}/\\\\].*"),BAD_REQUEST);
+        require(file.getSize()>0 && file.getSize()<=LIMIT,UNPROCESSABLE_ENTITY);
+        var ext=name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);
+        var raw=file.getBytes();
+        inspect(ext,raw);
+        String id=uid().replace("-",""),filename=id+ext;
+        var row=new Document("id",id).append("original_name",name).append("filename",filename).append("uploaded_by",a.id())
+                .append("scope",scope).append("uploaded_at",now()).append("content_type",mime(filename)).append("size",raw.length)
+                .append("url","/api/uploads/evidence/"+project_id+"/"+filename).append("status","pending").append("review",null)
+                .append("screening",new Document("status","manual_review"));
+        if (criterion_id!=null) row.append("criterion_id",criterion_id).append("stage",stage).append("document",document);
+        if (old==null) records.add(row); else records.set(records.indexOf(old),row);
+        var meta=new Document("project_id",project_id).append("id",id);
+        var fid=bucket().uploadFromStream(filename,new ByteArrayInputStream(raw),
+                new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(meta));
+        try {
+            store.save(p,field(p,criterion_id,records),ProjectReview.history(criterion_id,a,"Evidence",
+                    old==null?null:new Document("file",old.get("original_name")),new Document("file",name).append("id",id)));
+        } catch (ResponseStatusException ex) { bucket().delete(fid); throw ex; }
+        if (old!=null) discardDraft(p,old);
+        return row;
+    }
+
+    private void discardDraft(Document p,Document record) {
+        if (!"draft".equals(p.get("status"))) return;
+        var stored=bucket().find(and(eq("metadata.project_id",p.get("id")),eq("metadata.id",record.get("id")))).first();
+        if (stored!=null) bucket().delete(stored.getObjectId());
+    }
+
+    @DeleteMapping("/client/projects/{project_id}/files/{file_id}")
+    Document delete(@PathVariable String project_id,@PathVariable String file_id,@RequestAttribute("actor") Actor a,
+                    @RequestParam(required=false) String criterion_id) {
+        var p=store.load(project_id,a,"client");
+        editable(p);
+        var records=new ArrayList<>(files(p,criterion_id));
+        var old=find(records,file_id);
+        records.remove(old);
+        store.save(p,field(p,criterion_id,records),ProjectReview.history(criterion_id,a,"File removed",new Document("file",old.get("original_name")),null));
+        discardDraft(p,old);
+        return new Document("deleted",true);
+    }
+
+    @PostMapping("/reviewer/projects/{project_id}/evidence/{file_id}/review")
+    Document review(@PathVariable String project_id,@PathVariable String file_id,@RequestAttribute("actor") Actor a,@RequestBody Document b) {
+        var p=store.load(project_id,a,"reviewer");
+        require(Set.of("submitted","assigned","under_review").contains(p.get("status")),CONFLICT);
+        String key=text(b,"criterion_id",1,250),state=text(b,"status",1,15);
+        require(Set.of("approved","rejected").contains(state),UNPROCESSABLE_ENTITY);
+        var files=new ArrayList<>(files(p,key));
+        var old=find(files,file_id);
+        var review=new Document("status",state).append("comment",b.get("comment")==null?null:text(b,"comment",0,4000))
+                .append("by",a.name()).append("at",now());
+        files.set(files.indexOf(old),new Document(old).append("status",state).append("review",review));
+        store.save(p,field(p,key,files),ProjectReview.history(key,a,"File review",pick(old,"id original_name status"),review));
+        return new Document("updated",true).append("review",review);
+    }
+
+    private byte[] read(Document p,Document record) {
+        var file=bucket().find(and(eq("metadata.project_id",p.get("id")),eq("metadata.id",record.get("id")),
+                eq("filename",record.get("filename")))).first();
+        require(file!=null && file.getLength()<=LIMIT,NOT_FOUND);
+        var stream=new ByteArrayOutputStream();
+        bucket().downloadToStream(file.getObjectId(),stream);
+        return stream.toByteArray();
+    }
+    private List<Document> evidence(Document p) {
+        var rows=new ArrayList<Document>();
+        for (String key:doc(p,"evidence").keySet()) rows.addAll(rows(doc(p,"evidence"),key));
+        return rows;
+    }
+    private static ResponseEntity<byte[]> attachment(byte[] data,String mime,String filename) {
+        return ResponseEntity.ok().header("Content-Type",mime).header("X-Content-Type-Options","nosniff")
+                .header("Content-Disposition","attachment; filename=\""+filename+"\"").body(data);
+    }
+    @GetMapping("/uploads/evidence/{project_id}/{filename}")
+    ResponseEntity<byte[]> get(@PathVariable String project_id,@PathVariable String filename,@RequestAttribute("actor") Actor a) {
+        var p=store.load(project_id,a,"client","admin","reviewer");
+        var files=evidence(p);
+        files.addAll(rows(p,"media"));
+        require(filename.matches("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+"),NOT_FOUND);
+        for (var f:files) if (filename.equals(f.get("filename"))) return attachment(read(p,f),mime(filename),filename);
+        throw new ResponseStatusException(NOT_FOUND);
+    }
+    @GetMapping("/uploads/evidence/preview/{pid}/{source}/{fid}")
+    Document preview(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestParam(defaultValue="1") int page,
+                     @RequestAttribute("actor") Actor a) {
+        var p=store.load(pid,a,"client","admin","reviewer");
+        require(source.equals("evidence"),NOT_FOUND);
+        var file=find(evidence(p),fid);
+        var bytes=read(p,file);
+        int pages=1;
+        java.awt.image.BufferedImage image;
+        try {
+            if (file.getString("filename").endsWith(".pdf")) {
+                try (var pdf=org.apache.pdfbox.Loader.loadPDF(bytes)) {
+                    pages=pdf.getNumberOfPages();
+                    require(page>0 && page<=pages,UNPROCESSABLE_ENTITY);
+                    var box=pdf.getPage(page-1).getCropBox();
+                    float max=Math.max(box.getWidth(),box.getHeight());
+                    require(max>0 && Float.isFinite(max),UNPROCESSABLE_ENTITY);
+                    image=new org.apache.pdfbox.rendering.PDFRenderer(pdf).renderImage(page-1,Math.min(3f,1400f/max));
+                }
+            } else {
+                require(page==1 && mime(file.getString("filename")).startsWith("image/"),UNPROCESSABLE_ENTITY);
+                try(var stream=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+                    var reader=ImageIO.getImageReaders(stream).next();
+                    try {
+                        reader.setInput(stream,true,true);
+                        int w=reader.getWidth(0),h=reader.getHeight(0);
+                        require((long)w*h<=24000000,UNPROCESSABLE_ENTITY);
+                        var params=reader.getDefaultReadParam();
+                        int factor=Math.max(1,(int)Math.ceil(Math.max(w,h)/1400d));
+                        params.setSourceSubsampling(factor,factor,0,0);
+                        image=reader.read(0,params);
+                    } finally { reader.dispose(); }
+                }
+            }
+            var out=new ByteArrayOutputStream();
+            ImageIO.write(image,"png",out);
+            return new Document("pages",pages).append("image",Base64.getEncoder().encodeToString(out.toByteArray()));
+        } catch(IOException|RuntimeException ex) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY); }
+    }
+
+    @GetMapping("/uploads/certificates/{filename}")
+    ResponseEntity<byte[]> report(@PathVariable String filename,@RequestAttribute("actor") Actor a) throws IOException {
+        String suffix=List.of("-certificate.pdf","-docket.pdf","-review-report.pdf").stream()
+                .filter(filename::endsWith).findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+        require(filename.matches("[A-Za-z0-9_-]+[.]pdf"),NOT_FOUND);
+        var p=store.load(filename.substring(0,filename.length()-suffix.length()),a,"client","reviewer","admin");
+        var record=doc(p,"official_record");
+        require(!record.isEmpty() && ("certified".equals(record.get("decision")) || suffix.equals("-review-report.pdf")),NOT_FOUND);
+        var lines=new ArrayList<String>();
+        lines.add("ClimateWallah  /  Internal assessment");
+        lines.add(suffix.equals("-certificate.pdf")?"Internal certificate":suffix.equals("-docket.pdf")?"Score docket":"Project review report");
+        lines.add("Project  "+p.get("name"));
+        lines.add("Programme  "+p.get("certification_type")+"  /  "+p.get("project_type"));
+        lines.add("Decision  "+record.get("decision")+"  /  "+record.get("band"));
+        lines.add("Score  "+record.get("final_total")+" / "+record.get("total_max"));
+        for (String k:List.of("certificate_number","issued_date","valid_until","finalized_at","notes"))
+            if (record.get(k)!=null) lines.add(k.replace('_',' ')+"  "+record.get(k));
+        lines.add("Internal review only. This does not represent an external authority award.");
+        if (!suffix.equals("-certificate.pdf")) for (var section:rows(template(p),"categories")) {
+            lines.add("");
+            lines.add(section.getString("name"));
+            for (var row:rows(section,"criteria")) {
+                var value=doc(doc(p,"final_responses"),row.getString("id"));
+                lines.add(row.get("code")+"  "+row.get("name")+"  /  "+(yes(row,"mandatory")?
+                        yes(value,"met")?"Met":"Not met":value.getOrDefault("final_points",0)+" of "+row.get("max_points")));
+                if (suffix.equals("-review-report.pdf") && value.get("feedback")!=null) lines.add("Feedback  "+value.get("feedback"));
+            }
+        }
+        try (var pdf=new PDDocument();var stream=new ByteArrayOutputStream()) {
+            var font=new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA);
+            var wrapped=new ArrayList<String>();
+            for (var line:lines) {
+                String safe=Objects.toString(line,"").replaceAll("[^ -~]","?");
+                do { int end=Math.min(70,safe.length()); wrapped.add(safe.substring(0,end)); safe=safe.substring(end); }
+                while(!safe.isEmpty());
+            }
+            for (int i=0;i<wrapped.size();i+=39) {
+                var page=new PDPage();
+                pdf.addPage(page);
+                try(var content=new PDPageContentStream(pdf,page)) {
+                    content.beginText();
+                    content.newLineAtOffset(45,740);
+                    content.setLeading(17);
+                    for (int k=i;k<Math.min(i+39,wrapped.size());k++) {
+                        content.setFont(font,k<2?16:10);
+                        content.showText(wrapped.get(k));
+                        content.newLine();
+                    }
+                    content.endText();
+                }
+            }
+            pdf.save(stream);
+            return attachment(stream.toByteArray(),"application/pdf",filename);
+        }
+    }
+
+    private static void entry(ZipOutputStream zip,String name,byte[] bytes) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(bytes);
+        zip.closeEntry();
+    }
+    @GetMapping("/client/projects/{project_id}/handoff")
+    void handoff(@PathVariable String project_id,@RequestAttribute("actor") Actor a,HttpServletResponse response) throws IOException {
+        var p=store.load(project_id,a,"client");
+        require("certified".equals(p.get("status")) && "certified".equals(doc(p,"official_record").get("decision")),CONFLICT);
+        var overview=pick(p,"name project_type certification_type occupancy_type building_info location version submitted_at final_score");
+        var sections=new ArrayList<Document>();
+        overview.append("checklist_version",template(p).get("version")).append("sections",sections);
+        var lines=new StringBuilder("ClimateWallah internal assessment\n").append(p.get("name")).append("\n");
+        long total=0;
+        var path=java.nio.file.Files.createTempFile("cw-assessment-",".zip");
+        try {
+            try(var zip=new ZipOutputStream(java.nio.file.Files.newOutputStream(path))) {
+                for (var c:rows(template(p),"categories")) {
+                    var criteria=new ArrayList<Document>();
+                    sections.add(new Document("name",c.get("name")).append("criteria",criteria));
+                    for (var row:rows(c,"criteria")) {
+                        String key=row.getString("id");
+                        var files=new ArrayList<Document>();
+                        var result=doc(doc(p,"final_responses"),key).get(yes(row,"mandatory")?"met":"final_points");
+                        criteria.add(pick(row,"code name mandatory").append("maximum",row.get("max_points"))
+                                .append("claim",pick(doc(doc(p,"responses"),key),"met claimed_points notes"))
+                                .append("internal_result",result).append("files",files));
+                        lines.append(row.get("code")).append("  ").append(row.get("name")).append("  ").append(result).append("\n");
+                        for (var file:rows(doc(p,"evidence"),key)) {
+                            if ("rejected".equals(file.get("status"))) continue;
+                            String name=file.getString("filename");
+                            require(name.matches("[A-Za-z0-9_-]+[.][A-Za-z0-9]+"),CONFLICT);
+                            String stage=Objects.toString(file.get("stage"),"");
+                            if (!Set.of("Precertification","Certification").contains(stage)) stage="Unclassified";
+                            var bytes=read(p,file);
+                            total+=bytes.length;
+                            require(total<=250L*1024*1024,CONFLICT);
+                            String dest=String.format(Locale.ROOT,"section-%02d/item-%02d/%s/%03d-%s",sections.size(),criteria.size(),stage,files.size()+1,name);
+                            entry(zip,dest,bytes);
+                            files.add(new Document("path",dest).append("original_name",file.get("original_name")).append("review",file.get("status")));
+                        }
+                    }
+                }
+                entry(zip,"assessment.json",overview.toJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                entry(zip,"Scorecard.txt",lines.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                entry(zip,"README.txt","Internal assessment only. Check all evidence before manual submission. No external filing or award.".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            response.setContentType("application/zip");
+            response.setHeader("Content-Disposition","attachment; filename=assessment.zip");
+            java.nio.file.Files.copy(path,response.getOutputStream());
+        } finally { java.nio.file.Files.deleteIfExists(path); }
+    }
+}

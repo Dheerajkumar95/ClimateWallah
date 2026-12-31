@@ -3,7 +3,7 @@
 Sections 06–08 use an isolated Java 21 Maven reactor. The existing FastAPI process remains the only production backend. For ordinary builds no database, broker, live credentials, UI switch or Nginx change is needed.
 
 * `platform-web` provides explicit Spring MVC configuration, safe request IDs, logging context cleanup and a shared error envelope. IDs are for correlation only.
-* `certification-service` is the first executable Spring Boot module. It has no business or persistence endpoints yet. Health reports process state only.
+* `certification-service` is the first executable Spring Boot module. Business endpoints require the isolated project-preview profile. Health reports process state only.
 * `gateway` is a separate Spring Cloud Gateway WebFlux application. It does not import the shared servlet module.
 
 ## Verify from the repository root
@@ -229,7 +229,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 292 Spring operations after expanding finite collection names. 273 of 382 existing FastAPI method/path pairs match, leaving 109 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 299 Spring operations after expanding finite collection names. 280 of 382 existing FastAPI method/path pairs match, leaving 102 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
@@ -283,3 +283,9 @@ All preview profiles are isolated. A green build is not authorization to switch 
 Use disposable databases only. Set marketplace_settings in the payment preview database to a document with id=billing and paid_mode=false for complimentary test assignments. Missing policy blocks new unpaid work. Live gateway settlement, pricing exceptions, email delivery and distributed workload limits need separate verification. Auditor decisions are recorded without sending email. Review calculations use the private Python worker with no external consent. Pending activity replay issues the snapshot and records eligible earnings.
 
 For settings, install the backend dependencies in the worker and set DB_NAME to the same cw_energy_preview_* database as Java, MONGO_URL to the disposable instance, a preview JWT_SECRET and an independent AI_CONFIG_ENCRYPTION_SECRET. Keep CW_AI_ENABLE_GEMINI=false unless testing the provider with approved data. Images require explicit consent and are decoded and re-encoded before transfer. Never use production keys or records here.
+
+### Certification project preview
+
+Only cw_cert_preview_<suffix> permits writes. Use isolated cw_identity_preview_, cw_pay_preview_ and cw_views_preview_ databases with the same suffix. Seed the billing record (marketplace_settings, id=billing, paid_mode=false for complimentary testing) and active certification_types. Snapshot published checklists by code, project type and occupancy. The bundled IGBC fallback is derived from the repository commercial pack and evidence guidance. Authentication calls the private identity service and validates CSRF for writes. Delegated admins and shared team grants are outside this preview.
+
+Verify draft and section locks, dual-stage evidence, reviewer assignment and replacement, individual revisions, forwarding and internal approval on synthetic projects. Evidence is stored in the certification_files GridFS bucket. Existing storage needs migration and validation before any traffic switch. Attachment signatures are basic format checks only. The owner ZIP excludes rejected evidence. External authority filing, full passport export, legacy branded PDF layout, non-Latin fonts, provider delivery, shared chat previews and live payment or earning reconciliation need separate verification. No production gateway routes changed.
