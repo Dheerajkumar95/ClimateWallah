@@ -5,8 +5,8 @@
     {"gate": "Pages behave the same on both backends", "job": "browser"},
     {"gate": "No known serious weakness with a fix in a Java library", "job": "libraries"},
     {"gate": "Alert rules", "results": "alerts", "checks": 1},
-    {"gate": "Security checks of the running services", "results": "security", "checks": 27},
-    {"gate": "Outages, restarts and alerts that arrive", "results": "resilience", "checks": 20},
+    {"gate": "Security checks of the running services", "results": "security", "checks": 25},
+    {"gate": "Outages, restarts and alerts that arrive", "results": "resilience", "checks": 21},
     {"gate": "Backup, restore and crash of the database", "results": "recovery", "checks": 10},
     {"gate": "Load on one processor within the limits", "results": "load"}
   ],

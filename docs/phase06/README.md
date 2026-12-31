@@ -52,11 +52,21 @@ Medium data set, everything including MongoDB on one processor, people without a
 
 ## Checks
 
-Run locally on 2026-12-31 with synthetic data.
+Run on 2026-12-31 with synthetic data, locally and in GitHub Actions.
 
 | Check | Result |
 |---|---|
+| Java tests with MongoDB, RabbitMQ, Redis and the Python review worker | 220 run, 0 failed, 2 skipped (they need the Razorpay test account) |
+| Packaged gateway smoke test, calculator parity, architecture audit | Passed |
 | Contract comparison with FastAPI, status, content and stored records | 382 operations, 6,472 requests, 0 open differences. 13 operations are compared for refusals only |
+| Security checks | 25 of 25 |
+| Outages, restarts and alerts | 21 of 21 |
+| Backup, restore, crash of the database | 10 of 10 |
+| Alert rules with promtool | 13 rules, passed |
+| Load on one processor of a GitHub machine, 160 MB heap | 5, 20 and 50 people: 70, 93 and 86 requests in a second, p95 0.2, 0.5 and 2.5 s, 0 failed, 1.4 GB |
+| Known weaknesses in the Java libraries, high and critical, with a fix | None |
+| Browser journeys with the unchanged React application on both backends | 25 journeys, 549 steps, 0 open differences |
+| Mail, AI and Razorpay with real test accounts | **Not run** |
 
 ## Decisions that need the owner
 

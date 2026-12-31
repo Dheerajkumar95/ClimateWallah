@@ -297,10 +297,15 @@ class World:
             route.abort()
         context.route(lambda url: not url.startswith((self.origin, 'blob:', 'data:', 'about:')), outside)
 
+        loading = {}  # Page and the time when a new document was requested for it.
+
         def left(page):
             """A new document has replaced the old one. The browser reports no end for some requests of the old one."""
-            for request, (_, origin) in list(self.busy[actor].items()):
-                if origin is page:
+            since = loading.pop(page, None)
+            if since is None:  # The router of the application changed the address inside the same document.
+                return
+            for request, (began, origin) in list(self.busy[actor].items()):
+                if origin is page and began < since:
                     self.busy[actor].pop(request, None)
 
         def attach(page):
@@ -317,15 +322,19 @@ class World:
                 return None
 
         def begin(request):
+            if request.is_navigation_request():
+                page = owner(request)
+                if page and request.frame.parent_frame is None:
+                    loading[page] = time.time()
             if '/api/' in request.url:
                 self.busy[actor][request] = time.time(), owner(request)
                 self.moved[actor] = time.time()
 
         def end(request):
-            if request in self.busy[actor]:
-                self.busy[actor].pop(request)
+            answer = answers.pop(request, None)
+            if '/api/' in request.url:
+                self.busy[actor].pop(request, None)
                 self.moved[actor] = time.time()
-                answer = answers.pop(request, None)
                 # The page renews its session and looks for new notices on a timer. Both depend on the clock.
                 if answer and '/api/auth/refresh?' not in request.url and not (answer.ok and request.url.endswith('/api/workspace/notifications')):
                     path = re.sub(r'(revision|before|cursor|year)=[^&]*', r'\1=…', request.url[len(self.origin):])
@@ -420,7 +429,8 @@ class World:
         if picture:
             page.evaluate('() => document.fonts.ready')
             page.evaluate(STEADY)
-            raw = page.screenshot(full_page=full, animations='disabled', caret='hide', style='[data-sonner-toaster]{visibility:hidden!important}')
+            # The checklist of a complete project is a very long page. A busy machine needs time to draw it.
+            raw = page.screenshot(full_page=full, timeout=60000, animations='disabled', caret='hide', style='[data-sonner-toaster]{visibility:hidden!important}')
             page.evaluate('() => window.cwBack()')
         log = self.log[actor]
         self.pair.slots[self.n] = dict(seen, picture=raw, **{k: list(v) for k, v in log.items()})
