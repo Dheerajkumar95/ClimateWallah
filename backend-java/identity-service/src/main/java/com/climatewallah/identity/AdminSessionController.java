@@ -58,10 +58,8 @@ final class AdminSessionController {
         var account = accounts.current(session);
         if (!"admin".equals(account.get("role"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Session expired");
         String next = body.new_password();
-        if (body.current_password()==null || next==null || next.length()<8 || next.length()>72
-                || next.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72
-                || !next.matches("(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).+"))
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        if (body.current_password()==null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        Accounts.strong(next,8);
         if (!next.equals(body.confirm_password())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         accounts.changeAdminPassword(account,body.current_password(),next);
         return Map.of("message","Password changed successfully");

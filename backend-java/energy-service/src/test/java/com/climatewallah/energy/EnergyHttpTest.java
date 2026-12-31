@@ -408,6 +408,9 @@ class EnergyHttpTest {
         String path=base+"?month=2026-01";
         String pdf="%PDF-1.7\nfirst\n%%EOF";
         assertEquals(404,multipart(path,"other","meter.pdf",pdf).statusCode());
+        var text=multipart(path,"enabled","meter.pdf","plain text");
+        assertEquals(400,text.statusCode());
+        assertEquals("Only PDF files supported",Document.parse(text.body()).get("detail"));
         assertEquals(400,multipart(base+"?month=2024-01","enabled","meter.pdf",pdf).statusCode());
         var response=multipart(path,"enabled","meter.pdf",pdf);
         assertEquals(200,response.statusCode(),response.body());
@@ -841,7 +844,12 @@ class EnergyHttpTest {
                 .append("energy_standard_paise",0).append("energy_expert_paise",5000));
         var path="audits/"+post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01")).getString("id");
         var request=new Document("action","request_expert").append("confirmed",true);
-        assertEquals(402,call("PUT",path+"/draft-work",request.toJson(),"enabled",true).statusCode());
+        var refused=call("PUT",path+"/draft-work",request.toJson(),"enabled",true);
+        assertEquals(402,refused.statusCode());
+        var price=Document.parse(refused.body()).get("detail",Document.class);
+        assertEquals("energy",price.get("product"));
+        assertEquals("Energy audit - Expert assistance",price.get("label"));
+        assertEquals(5900,((Number)price.get("total_paise")).intValue());
         assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
         assertEquals("submitted",db.getCollection("energy_audits").find().first().get("status"));
     }

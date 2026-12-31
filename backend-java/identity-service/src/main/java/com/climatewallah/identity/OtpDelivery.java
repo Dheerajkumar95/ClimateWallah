@@ -18,10 +18,14 @@ final class SmtpOtpDelivery implements OtpDelivery {
 
     SmtpOtpDelivery(Environment env) { this.env=env; }
 
+    /** The setting names one address, or several separated by commas. Unset means that no code is sent. */
+    static boolean allowed(String setting,String recipient) {
+        return !recipient.isBlank() && Arrays.stream(setting.split(",")).map(String::strip).anyMatch(recipient::equalsIgnoreCase);
+    }
+
     public void send(String recipient,String code,String purpose) {
         // Isolated identity rehearsals must never email arbitrary live recipients.
-        if (!recipient.equalsIgnoreCase(env.getProperty("CW_OTP_PREVIEW_RECIPIENT","")))
-            throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+        if (!allowed(env.getProperty("CW_OTP_PREVIEW_RECIPIENT",""),recipient)) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         try {
             boolean ssl=env.getProperty("SMTP_USE_SSL",Boolean.class,false);
             boolean tls=env.getProperty("SMTP_USE_TLS",Boolean.class,true);

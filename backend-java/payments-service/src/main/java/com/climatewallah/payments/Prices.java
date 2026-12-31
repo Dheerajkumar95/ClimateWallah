@@ -5,6 +5,7 @@ import java.time.*;
 import java.math.*;
 import java.io.*;
 import jakarta.servlet.http.*;
+import com.climatewallah.platform.web.ServiceFee;
 import com.mongodb.client.*;
 import com.mongodb.client.model.*;
 import org.bson.Document;
@@ -52,16 +53,10 @@ final class Prices extends Secured {
         return out;
     }
     static Document service(Billing b,Document settings,Document p,boolean energy,boolean expert){
-        var info=doc(p,"building_info");var payment=doc(p,"review_payment");
-        String code=p.get("certification_type","IGBC");
-        var type=energy?null:b.cert.getCollection("certification_types").find(eq("code",code)).first();
-        var rates=tiers(settings).stream().map(t->new Quotes.Tier(t.getString("id"),t.getString("label"),
-                t.getLong("max_sqft"),t.getLong("base_paise"),t.getLong("expert_paise"))).toList();
-        return money(new Quotes().service(new Quotes.Quote(energy,expert,yes(settings,"paid_mode"),yes(p,"complimentary_submission"),
-                yes(doc(p,"expert_request"),"complimentary"),payment.getString("status"),doc(payment,"quote").getString("service"),
-                Objects.toString(info.get("target_area"),""),info.getString("target_unit"),Objects.toString(info.get("built_up_area"),""),
-                info.getString("built_up_unit"),rates,code,type==null?BigDecimal.ONE:decimal(type,"price_multiplier",1),
-                decimal(settings,"gst_rate",18),number(settings,"energy_standard_paise",0),number(settings,"energy_expert_paise",0))));
+        var type=energy?null:b.cert.getCollection("certification_types").find(eq("code",p.get("certification_type","IGBC"))).first();
+        if(type!=null)decimal(type,"price_multiplier",1);
+        decimal(settings,"gst_rate",18);number(settings,"energy_standard_paise",0);number(settings,"energy_expert_paise",0);
+        return ServiceFee.quote(new Document(settings).append("area_tiers",tiers(settings)),type,p,energy,expert);
     }
     static Document plan(Document policy,Document user){
         String role=user.getString("role");

@@ -76,6 +76,13 @@ final class Accounts {
         return new ResponseStatusException(status, reason);
     }
 
+    /** The forms show this text, so it names the rule that the password breaks. */
+    static void strong(String password,int min) {
+        if (password==null || password.length()<min || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72
+                || !password.matches("(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).+"))
+            throw reject(UNPROCESSABLE_ENTITY,"Password must be at least "+min+" characters with upper, lower and numeric characters.");
+    }
+
     void reset(String identifier, String otp, String password) {
         var account = user(identifier.strip().toLowerCase(Locale.ROOT));
         if (account == null || !Set.of("client","reviewer","auditor").contains(account.getString("role"))) {

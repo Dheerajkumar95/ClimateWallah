@@ -6,6 +6,7 @@ import jakarta.servlet.http.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import com.climatewallah.platform.web.ServiceFee;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.springframework.beans.factory.annotation.Value;
@@ -150,7 +151,8 @@ final class AuditLifecycle {
     private boolean fee(Document a,Actor actor,boolean expert) {
         var payment=nested(a,"review_payment");
         if ("paid".equals(payment.get("status"))) {
-            check(!expert || "expert".equals(nested(payment,"quote").getOrDefault("service","expert")),CONFLICT);
+            check(!expert || "expert".equals(nested(payment,"quote").getOrDefault("service","expert")),CONFLICT,
+                    "Standard review already paid. Contact support before changing service.");
             return false;
         }
         if (!expert && (yes(a,"complimentary_submission") || yes(nested(a,"expert_request"),"complimentary"))) return true;
@@ -160,8 +162,7 @@ final class AuditLifecycle {
                 && payment.get("amount_paise") instanceof Number amount && amount.doubleValue()==0) return true;
         var settings=policy();
         if (!yes(settings,"paid_mode")) return true;
-        Object price=settings.getOrDefault(expert?"energy_expert_paise":"energy_standard_paise",0);
-        check(price instanceof Number n && n.doubleValue()==0,PAYMENT_REQUIRED);
+        ServiceFee.require(ServiceFee.quote(settings,null,a,true,expert),actor.id().equals(a.get("client_id")));
         return expert;
     }
 

@@ -141,6 +141,12 @@ class CertificationHttpTest {
         assertEquals(200,pdf.statusCode());
         assertEquals("%PDF",new String(pdf.body(),0,4));
         assertEquals(404,download("uploads/certificates/"+id+"-certificate.pdf","other").statusCode());
+        try(var report=org.apache.pdfbox.Loader.loadPDF(download("uploads/certificates/"+id+"-review-report.pdf","client").body())) {
+            String text=new org.apache.pdfbox.text.PDFTextStripper().getText(report).replaceAll("\\s+"," ");
+            for(String fact:List.of("Reviewer Reviewer","Client 65 / Reviewer 60 of 100 / Evidence None","Recommended score 60",
+                    "No reviewer comments were recorded.","does not represent an external authority award."))
+                assertTrue(text.contains(fact),fact+" is missing in "+text);
+        }
         var zip=download("client/projects/"+id+"/handoff","client");
         assertEquals(200,zip.statusCode());
         assertEquals("PK",new String(zip.body(),0,2));
@@ -430,6 +436,28 @@ class CertificationHttpTest {
         call("DELETE",path+"members/other","client","",200);
         call("GET",path+"feed?kind=Message&revision="+feed.get("revision"),"other","",404);
         assertEquals(404,download(url,"other").statusCode());
+    }
+    @Test void unpaidWorkReportsItsPriceToTheOwner()throws Exception{
+        String id=create().getString("id");
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("building_info",new Document("built_up_area","100")
+                .append("built_up_unit","sq.m"))));
+        store.pay.getCollection("marketplace_settings").updateOne(new Document("id","billing"),new Document("$set",
+                new Document("paid_mode",true).append("gst_rate",18).append("area_tiers",List.of(new Document("id","small").append("label","Small")
+                        .append("max_sqft",2000).append("base_paise",10000).append("expert_paise",20000)))));
+        String path="collaboration/"+id+"/draft-work",body=new Document("action","request_expert").append("confirmed",true).toJson();
+        var price=Document.parse(call("PUT",path,"client",body,402).body()).get("detail",Document.class);
+        assertEquals("certification",price.get("product"));
+        assertEquals("expert",price.get("service"));
+        assertEquals(23600,((Number)price.get("total_paise")).intValue());
+        assertEquals("Small",price.get("tier_label"));
+        assertNull(store.projects.find(new Document("id",id)).first().get("expert_request"));
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("building_info",new Document("built_up_area","900000"))));
+        price=Document.parse(call("PUT",path,"client",body,402).body()).get("detail",Document.class);
+        assertEquals(true,price.get("custom_quote"));
+        assertFalse(price.containsKey("total_paise"));
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("review_payment",
+                new Document("status","paid").append("quote",new Document("service","expert")))));
+        call("PUT",path,"client",body,200);
     }
     @Test void finalReviewerEarningSurvivesReplay()throws Exception{
         String id=simple();

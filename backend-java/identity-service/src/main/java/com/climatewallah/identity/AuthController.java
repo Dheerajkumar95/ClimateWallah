@@ -22,7 +22,7 @@ final class AuthController {
     }
 
     record Reset(@NotBlank @Size(max=254) String identifier, @NotBlank @Pattern(regexp="[0-9]{6}") String otp,
-                 @NotBlank @Size(min=8,max=72) @Pattern(regexp="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).+") String new_password,
+                 @NotBlank String new_password,
                  @NotBlank @Size(max=72) String confirm_password) {}
 
     @ModelAttribute
@@ -64,8 +64,8 @@ final class AuthController {
 
     @PostMapping(value="/password/reset", consumes="application/json")
     Map<String,String> reset(@Valid @RequestBody Reset input) {
-        if (!input.new_password().equals(input.confirm_password())
-                || input.new_password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
+        Accounts.strong(input.new_password(),8);
+        if (!input.new_password().equals(input.confirm_password()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         accounts.reset(input.identifier(), input.otp(), input.new_password());
         return Map.of("message", "Password reset successfully. You can now sign in.");

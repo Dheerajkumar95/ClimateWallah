@@ -231,7 +231,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 405 Spring operations after expanding finite collection names. All 382 FastAPI method/path pairs match. This is a routing inventory, not behavioral acceptance. The behavior is compared by [contracts](contracts/README.md), with the results and open points in [Phase 02, Section 09](../docs/phase02/section-09.md). Keep FastAPI serving production.
+The generated inventory counts 405 Spring operations after expanding finite collection names. All 382 FastAPI method/path pairs match. This is a routing inventory, not behavioral acceptance. The behavior is compared by [contracts](contracts/README.md), with the results and open points in [Phase 02, Section 09](../docs/phase02/section-09.md). Complete journeys in a real browser are compared by [browser](browser/README.md), with the results in [Section 10](../docs/phase02/section-10.md). Keep FastAPI serving production.
 
 ### Notification inbox
 

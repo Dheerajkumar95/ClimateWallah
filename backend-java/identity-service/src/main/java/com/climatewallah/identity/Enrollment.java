@@ -75,9 +75,8 @@ final class Enrollment {
             CODE="Invalid, expired or exhausted verification code";
 
     private static String password(Map<String,Object> data,int min) {
-        if (!(data.get("password") instanceof String password) || password.length()<min
-                || password.getBytes(StandardCharsets.UTF_8).length>72 || !password.matches("(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).+"))
-            throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        if (!(data.get("password") instanceof String password)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        Accounts.strong(password,min);
         return password;
     }
 

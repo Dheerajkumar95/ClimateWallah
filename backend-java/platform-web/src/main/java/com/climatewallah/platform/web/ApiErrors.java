@@ -63,6 +63,7 @@ final class ApiErrors extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) detail = "Service unavailable. Please retry shortly.";
         else if (!fields.isEmpty()) detail = fields.keySet().stream().limit(10)
                 .map(name -> Map.of("loc", List.of("body", name), "msg", "Invalid value", "type", "value_error")).toList();
+        else if (ex instanceof PaymentRequired unpaid) detail = unpaid.detail();
         else if (ex instanceof ResponseStatusException failure && failure.getReason() != null) detail = failure.getReason();
         else detail = ErrorText.of(status.value(), request, message);
         return new ResponseEntity<>(Problem.of(code, message, fields, detail), headers, status);
