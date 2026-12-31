@@ -11,7 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("rehearsal")
 final class FilingRules {
     private static final List<String> AFTER_FILING = List.of("Under review","Clarification requested","Declined");
-    private static final Map<String,List<String>> NEXT = Map.of(
+    static final Map<String,List<String>> NEXT = Map.of(
             "Ready",List.of("Filed"), "Filed",AFTER_FILING, "Under review",List.of("Clarification requested","Declined"),
             "Clarification requested", List.of("Response filed","Declined"), "Response filed",AFTER_FILING,
             "Declined",List.of("Filed"), "Verified",List.of());

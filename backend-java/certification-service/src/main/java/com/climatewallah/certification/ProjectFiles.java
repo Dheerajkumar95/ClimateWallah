@@ -78,6 +78,11 @@ final class ProjectFiles {
     }
     Document persist(Document p,Actor a,MultipartFile file,String scope,String criterion_id,String replace_id,String stage,
                      String document,Document fields,Document event,String source) throws IOException {
+        require(file.getSize()>0 && file.getSize()<=LIMIT,UNPROCESSABLE_ENTITY);
+        return persistBytes(p,a,Objects.toString(file.getOriginalFilename(),""),file.getBytes(),scope,criterion_id,replace_id,stage,document,fields,event,source);
+    }
+    private Document persistBytes(Document p,Actor a,String name,byte[] raw,String scope,String criterion_id,String replace_id,
+                                  String stage,String document,Document fields,Document event,String source) {
         String project_id=p.getString("id");
         require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY);
         var records=new ArrayList<>(files(p,criterion_id));
@@ -93,11 +98,8 @@ final class ProjectFiles {
             if (document!=null && !document.isEmpty()) require(stage!=null &&
                     doc(criteria(p).get(criterion_id),"documents").getList(stage,String.class,List.of()).contains(document),UNPROCESSABLE_ENTITY);
         }
-        var name=Objects.toString(file.getOriginalFilename(),"");
         require(name.length()<=255 && name.lastIndexOf('.')>0 && !name.matches(".*[\\p{Cntrl}/\\\\].*"),BAD_REQUEST);
-        require(file.getSize()>0 && file.getSize()<=LIMIT,UNPROCESSABLE_ENTITY);
         var ext=name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);
-        var raw=file.getBytes();
         inspect(ext,raw);
         String id=uid().replace("-",""),filename=id+ext;
         var row=new Document("id",id).append("original_name",name).append("filename",filename).append("uploaded_by",a.id())
@@ -333,5 +335,47 @@ final class ProjectFiles {
             response.setHeader("Content-Disposition","attachment; filename=assessment.zip");
             java.nio.file.Files.copy(path,response.getOutputStream());
         } finally { java.nio.file.Files.deleteIfExists(path); }
+    }
+    private Document target(String id,Actor a){
+        var p=store.load(id,a,"client");
+        require(Set.of("draft","changes_requested").contains(p.get("status")),FORBIDDEN);
+        return p;
+    }
+    private boolean reusable(Document p,Document f){
+        return !"rejected".equals(f.get("status"))&&Objects.equals(p.get("evidence_stage"),f.get("stage"));
+    }
+    @GetMapping("/collaboration/{pid}/library")
+    List<Document> library(@PathVariable String pid,@RequestAttribute("actor") Actor a){
+        var p=target(pid,a);
+        var valid=criteria(p);
+        var list=new ArrayList<Document>();
+        for(var src:store.projects.find(and(eq("client_id",a.id()),ne("status","deleted"),ne("id",pid)))
+                .projection(Document.parse("{id:1,name:1,evidence:1,is_demo:1,demo_batch_id:1}"))){
+            if(!Room.same(p,src))continue;
+            for(String k:doc(src,"evidence").keySet())if(valid.containsKey(k))
+                for(var f:rows(doc(src,"evidence"),k))if(reusable(p,f)){
+                    list.add(new Document("source",src.get("id")).append("file",f.get("id"))
+                            .append("label",src.get("name")+" · "+valid.get(k).get("code")+" · "+f.get("original_name")));
+                    if(list.size()==250)return list;
+                }
+        }
+        return list;
+    }
+    @PostMapping("/collaboration/{pid}/reuse/{source}/{fid}")
+    Document reuse(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestAttribute("actor") Actor a){
+        var p=target(pid,a);
+        var src=store.load(source,a,"client");
+        require(!source.equals(pid)&&Room.same(p,src),FORBIDDEN);
+        for(var item:criteria(p).entrySet()){
+            String key=item.getKey();
+            for(var f:rows(doc(src,"evidence"),key))if(fid.equals(f.get("id"))&&reusable(p,f)){
+                require(files(p,key).stream().noneMatch(x->fid.equals(x.get("source_file"))),CONFLICT);
+                String stage=f.getString("stage"),label=f.getString("document");
+                if(stage==null||label==null||!doc(item.getValue(),"documents").getList(stage,String.class,List.of()).contains(label))label=null;
+                persistBytes(p,a,f.getString("original_name"),read(src,f),"evidence",key,null,stage,label,new Document(),null,fid);
+                return new Document("saved",true);
+            }
+        }
+        throw new ResponseStatusException(NOT_FOUND);
     }
 }

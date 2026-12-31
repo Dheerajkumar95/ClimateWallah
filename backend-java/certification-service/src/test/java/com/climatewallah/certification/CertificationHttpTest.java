@@ -200,17 +200,7 @@ class CertificationHttpTest {
     @Test void publishedGuideReachesExistingProjectWithoutChangingScores() throws Exception {
         var project=create();
         String path="client/projects/"+project.getString("id")+"/template";
-        var bytes=new java.io.ByteArrayOutputStream();
-        bytes.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"guide.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".getBytes());
-        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
-            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
-            pdf.save(bytes);
-        }
-        bytes.write("\r\n--cw--\r\n".getBytes());
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/admin/portal/checklist-guides"))
-                .header("Cookie","access_token=admin; csrf_token=test").header("X-CSRF-Token","test")
-                .header("Content-Type","multipart/form-data; boundary=cw").POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build();
-        var response=http.send(request,HttpResponse.BodyHandlers.ofString());
+        var response=pdfUpload("admin/portal/checklist-guides");
         assertEquals(200,response.statusCode(),response.body());
         String guide=Document.parse(response.body()).getString("guide_id");
         String checklist="admin/portal/checklists/IGBC/Commercial";
@@ -347,5 +337,56 @@ class CertificationHttpTest {
         assertEquals(10,rows(page,"items").size());
         assertTrue(yes(page,"more"));
         assertFalse(yes(Document.parse(call("GET",path+"activity?offset=10","client","",200).body()),"more"));
+    }
+    HttpResponse<String> pdfUpload(String path) throws Exception {
+        var bytes=new java.io.ByteArrayOutputStream();
+        bytes.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"guide.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".getBytes());
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(bytes);
+        }
+        bytes.write("\r\n--cw--\r\n".getBytes());
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
+                .header("Cookie","access_token=admin; csrf_token=test").header("X-CSRF-Token","test")
+                .header("Content-Type","multipart/form-data; boundary=cw").POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build();
+        return http.send(request,HttpResponse.BodyHandlers.ofString());
+    }
+    @Test void authorityPublicationRequiresConfirmation() throws Exception {
+        var id=create().getString("id");
+        String award="collaboration/"+id+"/award/";
+        call("POST",award+"filing","client","{}",403);
+        call("POST",award+"filing","admin","{}",403);
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("status","certified")));
+        store.users.insertOne(new Document("id","client").append("active",true).append("email_verified",true));
+        var filing=new Document("expected_revision",0).append("status","Filed").append("reference","CW").append("occurred","2021-04-12");
+        call("POST",award+"filing","admin",filing.toJson(),200);
+        call("POST",award+"filing","admin",filing.toJson(),409);
+        var result=pdfUpload(award+"upload?level=Gold&number=CW1");
+        assertEquals(200,result.statusCode(),result.body());
+        String publish=award+Document.parse(result.body()).getString("id")+"/publish";
+        assertEquals(404,download(award+"pdf","client").statusCode());
+        assertTrue(doc(Document.parse(call("GET",award+"status","client","",200).body()),"award").isEmpty());
+        var confirm=new Document("number","CW1");
+        call("POST",publish,"admin",confirm.toJson(),422);
+        call("POST",publish,"admin",confirm.append("verified_against_authority",true).toJson(),200);
+        call("POST",publish,"admin",confirm.toJson(),409);
+        assertEquals(200,download(award+"pdf","client").statusCode());
+        assertEquals(404,download(award+"pdf","other").statusCode());
+    }
+    @Test void reuseMatchingEvidenceAndRequireConsent() throws Exception {
+        String src=create().getString("id"),target=create().getString("id");
+        var file=Document.parse(upload(src,"stage=Certification").body());
+        String path="collaboration/"+target+"/",reuse=path+"reuse/"+src+"/"+file.get("id");
+        assertTrue(call("GET",path+"library","client","",200).body().contains(file.getString("id")));
+        call("POST",reuse,"other","",404);
+        call("POST",reuse,"client","",200);
+        call("POST",reuse,"client","",409);
+        var consent=new Document("consent",false).append("question","What next?");
+        String screen="collaboration/"+src+"/v1/evidence/"+file.get("id")+"/screen";
+        call("POST",screen,"client",consent.toJson(),403);
+        call("POST",path+"copilot","client",consent.toJson(),403);
+        consent.put("consent",true);
+        call("POST",path+"copilot","client",consent.toJson(),503);
+        call("POST",screen,"client",consent.toJson(),503);
     }
 }

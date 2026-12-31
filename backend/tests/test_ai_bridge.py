@@ -153,3 +153,30 @@ class AuditLifecycleBridgeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(400, (await client.post(route, content=b"bad", headers=headers)).status_code)
                 headers["X-Owner-Consent"] = "true"
                 self.assertEqual(503, (await client.post(route, content=b"\xff\xd8", headers=headers)).status_code)
+
+
+class CertificationBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_service_identity_consent_and_disabled_provider(self):
+        key = "t" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+                path = "/internal/v1/certification"
+                self.assertEqual(401, (await c.post(path, json={})).status_code)
+                c.headers["Authorization"] = "Bearer " + key
+                self.assertEqual(403, (await c.post(path, json={"consent": "true"})).status_code)
+                self.assertEqual(503, (await c.post(path, json={"consent": True})).status_code)
+
+    async def test_advice_limits_and_minimal_context(self):
+        from app.energy.ai_worker import certification_advice
+        import base64
+
+        async def provider(prompt, **kwargs):
+            self.assertNotIn("private@example.org", prompt)
+            return {"summary": "Check evidence", "gaps": [], "observations": ["x" * 800] * 9, "points": 99}
+
+        data = {"question": "What next?", "points": 5, "missing": 2, "gaps": 1, "email": "private@example.org"}
+        self.assertEqual({"answer": "Check evidence"}, await certification_advice(data, provider))
+        data["content"] = base64.b64encode(b"%PDF-test").decode()
+        report = await certification_advice(data, provider)
+        self.assertEqual(["x" * 500] * 6, report["observations"])
+        self.assertNotIn("points", report)
