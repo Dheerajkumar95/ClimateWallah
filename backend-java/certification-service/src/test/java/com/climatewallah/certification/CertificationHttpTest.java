@@ -193,4 +193,36 @@ class CertificationHttpTest {
         assertEquals(404,download(extra.getString("url").substring(5),"client").statusCode());
         assertEquals(409,download("client/projects/"+id+"/handoff","client").statusCode());
     }
+
+    @Test void publishedGuideReachesExistingProjectWithoutChangingScores() throws Exception {
+        var project=create();
+        String path="client/projects/"+project.getString("id")+"/template";
+        var bytes=new java.io.ByteArrayOutputStream();
+        bytes.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"guide.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".getBytes());
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(bytes);
+        }
+        bytes.write("\r\n--cw--\r\n".getBytes());
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/admin/portal/checklist-guides"))
+                .header("Cookie","access_token=admin; csrf_token=test").header("X-CSRF-Token","test")
+                .header("Content-Type","multipart/form-data; boundary=cw").POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build();
+        var response=http.send(request,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        String guide=Document.parse(response.body()).getString("guide_id");
+        String checklist="admin/portal/checklists/IGBC/Commercial";
+        var payload=Document.parse(call("GET",checklist,"admin","",200).body());
+        var tpl=doc(payload,"template");
+        rows(rows(tpl,"categories").getFirst(),"criteria").getFirst().put("guide_id",guide);
+        doc(tpl,"total_max").put("owner",90);
+        call("PUT",checklist,"admin",payload.toJson(),200);
+        assertEquals(404,download("checklist-guides/"+guide,"client").statusCode());
+        assertFalse(call("GET",path,"client","",200).body().contains(guide));
+        call("POST",checklist+"/publish","admin","{}",200);
+        assertEquals(200,download("checklist-guides/"+guide,"client").statusCode());
+        var old=Document.parse(call("GET",path,"client","",200).body());
+        assertEquals(guide,rows(rows(old,"categories").getFirst(),"criteria").getFirst().get("guide_id"));
+        assertEquals(100,((Number)old.get("total_max")).intValue());
+        assertEquals(90,((Number)create().get("total_max")).intValue());
+    }
 }

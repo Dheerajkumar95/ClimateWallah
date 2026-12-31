@@ -42,7 +42,7 @@ final class ProjectAssessment {
         var info=doc(b,"building_info");
         require(positive(info.get("target_area")) || positive(info.get("built_up_area")),BAD_REQUEST);
         var published=store.db.getCollection("certification_checklists").find(and(eq("certification_code",code),
-                eq("project_type",type),eq("status","published"))).projection(new Document("published_template",1)).first();
+                eq("project_type",type),exists("published_template",true))).projection(new Document("published_template",1)).first();
         var tpl=shape(published==null?new Document():doc(published,"published_template"),code,type,occ);
         String at=now();
         var p=new Document("id",uid()).append("client_id",a.id()).append("name",text(b,"name",2,250))
@@ -58,6 +58,7 @@ final class ProjectAssessment {
         var settings=doc(b,"settings");
         if (criteria(p).keySet().stream().anyMatch(k->k.startsWith("gnb4-"))) {
             Object raw=settings.getOrDefault("stages",settings.getOrDefault("stage","Precertification"));
+            require(raw!=null,UNPROCESSABLE_ENTITY);
             List<?> stages=raw instanceof List<?> list?list:List.of(raw);
             require(!stages.isEmpty() && stages.size()<=2 && stages.stream().allMatch(x->"Certification".equals(x)||"Precertification".equals(x))
                     && new HashSet<>(stages).size()==stages.size(),UNPROCESSABLE_ENTITY);
@@ -107,9 +108,33 @@ final class ProjectAssessment {
         return out.append("score",score(p));
     }
 
+    private Document withGuides(Document p) {
+        var snapshot=template(p);
+        var published=store.db.getCollection("certification_checklists").find(and(
+                eq("certification_code",p.getOrDefault("certification_type","IGBC")),eq("project_type",p.get("project_type")),
+                exists("published_template",true))).projection(new Document("published_template.categories",1)).first();
+        if (published==null) return snapshot;
+        var guides=new HashMap<String,Document>();
+        for (var c:rows(doc(published,"published_template"),"categories")) if (!Boolean.FALSE.equals(c.get("active")))
+            for (var row:rows(c,"criteria")) if (!Boolean.FALSE.equals(row.get("active"))) guides.put(row.getString("id"),row);
+        // Only refresh published reference links. Section structure, maxima and evidence requirements stay pinned.
+        var categories=new ArrayList<Document>();
+        for (var c:rows(snapshot,"categories")) {
+            var entries=new ArrayList<Document>();
+            for (var row:rows(c,"criteria")) {
+                var copy=new Document(row);
+                var current=guides.get(row.getString("id"));
+                if (current!=null) for (String k:List.of("guide_id","tutorial_url"))
+                    if (current.containsKey(k)) copy.put(k,current.get(k));
+                entries.add(copy);
+            }
+            categories.add(new Document(c).append("criteria",entries));
+        }
+        return new Document(snapshot).append("categories",categories);
+    }
     @GetMapping("/client/projects/{project_id}/template")
     Document snapshot(@PathVariable String project_id,@RequestAttribute("actor") Actor a) {
-        return template(store.load(project_id,a,"client"));
+        return withGuides(store.load(project_id,a,"client"));
     }
 
     private static int current(Document p) { return ((Number)p.getOrDefault("current_category_index",0)).intValue(); }
@@ -163,7 +188,7 @@ final class ProjectAssessment {
     @GetMapping("/client/projects/{project_id}/assessment/{slug}")
     Document section(@PathVariable String project_id,@PathVariable String slug,@RequestAttribute("actor") Actor a) {
         var p=store.load(project_id,a,"client");
-        var cats=rows(template(p),"categories");
+        var cats=rows(withGuides(p),"categories");
         int i=index(p,slug);
         var c=cats.get(i);
         var entries=new ArrayList<Document>();

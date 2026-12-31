@@ -40,7 +40,7 @@ final class CertificationCatalog {
         for (var row : rows) groups.put(row.getString("code"),new TreeSet<>());
         // Read only published code/type pairs in one query across all selected programs.
         db.getCollection("certification_checklists")
-                .find(and(in("certification_code",groups.keySet()),eq("status","published")))
+                .find(and(in("certification_code",groups.keySet()),or(eq("status","published"),exists("published_template",true))))
                 .projection(new Document("_id",0).append("certification_code",1).append("project_type",1))
                 .maxTime(3,TimeUnit.SECONDS).forEach(item -> {
                     var types = groups.get(item.get("certification_code"));

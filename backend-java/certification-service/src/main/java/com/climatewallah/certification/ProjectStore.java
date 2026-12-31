@@ -48,7 +48,20 @@ final class ProjectStore {
     static String now() { return Instant.now().toString(); }
     static String uid() { return UUID.randomUUID().toString(); }
     static Document body(Map<String,Object> input) {
-        return Document.parse(new tools.jackson.databind.json.JsonMapper().writeValueAsString(input));
+        return (Document)plain(input,0);
+    }
+    private static Object plain(Object input,int depth) {
+        require(depth<=40,UNPROCESSABLE_ENTITY);
+        if (input instanceof Map<?,?> map) {
+            var clean=new Document();
+            map.forEach((k,v)->{
+                require(k instanceof String && !k.toString().startsWith("$") && k.toString().indexOf(0)<0,UNPROCESSABLE_ENTITY);
+                clean.put((String)k,plain(v,depth+1));
+            });
+            return clean;
+        }
+        if (input instanceof List<?> list) return list.stream().map(v->plain(v,depth+1)).toList();
+        return input;
     }
     Document load(String id,Actor actor,String... roles) {
         actor.only(roles);

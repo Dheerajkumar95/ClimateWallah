@@ -11,6 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class Checklist {
     private static final JsonMapper JSON=new JsonMapper();
     private static final Document DEFAULTS=defaults();
+    static Document fallback() { return Document.parse(doc(DEFAULTS,"commercial").toJson()); }
     private static Document defaults() {
         try (var stream=Checklist.class.getResourceAsStream("/cert-defaults.json")) {
             return Document.parse(new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
