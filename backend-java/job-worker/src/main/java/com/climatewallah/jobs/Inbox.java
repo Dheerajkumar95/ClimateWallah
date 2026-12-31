@@ -21,7 +21,7 @@ final class Inbox {
     Inbox(MongoDatabase database,Clock clock) {
         this.clock=clock;
         jobs=database.getCollection("inbox");
-        jobs.createIndex(new Document("state",1).append("due",1));
+        jobs.createIndex(new Document("state",1).append("due",1).append("_id",1));
     }
 
     boolean accept(Job job) {
@@ -36,7 +36,7 @@ final class Inbox {
         var update=combine(set("lease",token),set("state",next),set("due",Date.from(now.plusSeconds(60))));
         if (next.equals("RUNNING")) update=combine(update,inc("attempts",1));
         return jobs.findOneAndUpdate(and(in("state",states),lte("due",Date.from(now))),update,
-                new FindOneAndUpdateOptions().sort(new Document("due",1)).returnDocument(ReturnDocument.AFTER));
+                new FindOneAndUpdateOptions().sort(new Document("due",1).append("_id",1)).returnDocument(ReturnDocument.AFTER));
     }
 
     boolean work(Handler handler) throws InterruptedException {

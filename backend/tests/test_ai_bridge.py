@@ -91,3 +91,92 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                 response = await client.post(path, json=sample())
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers["cache-control"], "no-store")
+
+
+    async def test_fingerprint_requires_service_auth_and_never_calls_model(self):
+        key = uuid4().hex
+        payload = sample()
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                path = "/internal/v1/fingerprint"
+                self.assertEqual((await client.post(path, json=payload)).status_code, 401)
+                client.headers["Authorization"] = "Bearer " + key
+                response = await client.post(path, json=payload)
+                self.assertEqual(response.json(), {"input_fingerprint": input_fingerprint(payload["audit"], payload["bills"], [])})
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertEqual((await client.post(path, json={})).status_code, 422)
+
+
+class BillBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_authorization_and_local_fallback(self):
+        key = "b" * 40
+        headers = {"Content-Type": "application/pdf"}
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"), \
+                patch("app.energy.local_extract.extract_local", return_value={"provider": "Example"}) as local:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/bill"
+                self.assertEqual(401, (await client.post(route, headers=headers, content=b"%PDF-test")).status_code)
+                headers["Authorization"] = "Bearer " + key
+                self.assertEqual(400, (await client.post(route, headers=headers, content=b"bad")).status_code)
+                result = await client.post(route, headers=headers, content=b"%PDF-test")
+                self.assertEqual(result.json()["data"], {"provider": "Example"})
+                self.assertEqual(result.headers["cache-control"], "no-store")
+                local.assert_called_once()
+
+
+class AuditLifecycleBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_review_rejects_incomplete_and_mixed_accounts(self):
+        key = "r" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/review"
+                payload = sample()
+                self.assertEqual(401, (await client.post(route, json=payload)).status_code)
+                client.headers["Authorization"] = "Bearer " + key
+                response = await client.post(route, json=payload)
+                self.assertEqual(1440, response.json()["analysis"]["total_kwh"])
+                payload["bills"][0]["data"]["account"] = "other"
+                self.assertEqual(422, (await client.post(route, json=payload)).status_code)
+                payload["bills"].pop(0)
+                self.assertEqual(422, (await client.post(route, json=payload)).status_code)
+
+    async def test_settings_and_scan_fail_closed(self):
+        key = "s" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false", DB_NAME="wrong"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/settings"
+                self.assertEqual(401, (await client.post(route, json={})).status_code)
+                client.headers["Authorization"] = "Bearer " + key
+                self.assertEqual(503, (await client.post(route, json={"action": "read"})).status_code)
+                route = "/internal/v1/label"
+                headers = {"Content-Type": "image/jpeg"}
+                self.assertEqual(400, (await client.post(route, content=b"bad", headers=headers)).status_code)
+                headers["X-Owner-Consent"] = "true"
+                self.assertEqual(503, (await client.post(route, content=b"\xff\xd8", headers=headers)).status_code)
+
+
+class CertificationBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_service_identity_consent_and_disabled_provider(self):
+        key = "t" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+                path = "/internal/v1/certification"
+                self.assertEqual(401, (await c.post(path, json={})).status_code)
+                c.headers["Authorization"] = "Bearer " + key
+                self.assertEqual(403, (await c.post(path, json={"consent": "true"})).status_code)
+                self.assertEqual(503, (await c.post(path, json={"consent": True})).status_code)
+
+    async def test_advice_limits_and_minimal_context(self):
+        from app.energy.ai_worker import certification_advice
+        import base64
+
+        async def provider(prompt, **kwargs):
+            self.assertNotIn("private@example.org", prompt)
+            return {"summary": "Check evidence", "gaps": [], "observations": ["x" * 800] * 9, "points": 99}
+
+        data = {"question": "What next?", "points": 5, "missing": 2, "gaps": 1, "email": "private@example.org"}
+        self.assertEqual({"answer": "Check evidence"}, await certification_advice(data, provider))
+        data["content"] = base64.b64encode(b"%PDF-test").decode()
+        report = await certification_advice(data, provider)
+        self.assertEqual(["x" * 500] * 6, report["observations"])
+        self.assertNotIn("points", report)

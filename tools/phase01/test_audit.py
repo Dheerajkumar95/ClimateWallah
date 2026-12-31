@@ -9,6 +9,13 @@ from audit import ROOT, dependency, inventory, ownership, routes
 
 
 class ScannerTest(unittest.TestCase):
+    def test_content_mappings_expand_to_registered_routes(self):
+        report = inventory(ROOT)
+        admin = {key for key, source in report["spring"].items() if source.endswith("/ContentAdmin.java")}
+        self.assertEqual(64, len(admin))
+        self.assertTrue(admin <= report["fastapi"].keys())
+        self.assertNotIn("POST /api/admin/users", admin)
+
     def test_factory_expands_only_registered_names(self):
         src = """
 api = APIRouter(prefix="/api")

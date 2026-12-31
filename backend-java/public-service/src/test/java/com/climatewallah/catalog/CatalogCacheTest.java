@@ -32,4 +32,13 @@ class CatalogCacheTest {
             second.invalidate();
         }
     }
+
+    @Test void invalidCacheEntriesCannotBecomeHits() {
+        assertFalse(CatalogCache.cacheable(null));
+        assertFalse(CatalogCache.cacheable(List.of(new Document("active",false))));
+        assertFalse(CatalogCache.cacheable(List.of(new Document("active",true).append("_id",1))));
+        assertFalse(CatalogCache.cacheable(Collections.nCopies(101,new Document("active",true))));
+        assertTrue(CatalogCache.cacheable(List.of(new Document("active",true))));
+    }
+
 }

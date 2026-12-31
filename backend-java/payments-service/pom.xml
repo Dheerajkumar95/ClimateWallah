@@ -9,6 +9,8 @@
   </parent>
   <artifactId>payments-service</artifactId>
   <dependencies>
+    <dependency><groupId>org.mongodb</groupId><artifactId>mongodb-driver-sync</artifactId></dependency>
+    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.6</version></dependency>
     <dependency>
       <groupId>com.climatewallah</groupId>
       <artifactId>platform-web</artifactId>

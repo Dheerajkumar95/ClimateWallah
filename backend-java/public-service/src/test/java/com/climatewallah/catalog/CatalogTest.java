@@ -66,4 +66,24 @@ class CatalogTest {
         assertEquals(404,get("legal/missing").statusCode());
         assertEquals(404,get("industries/missing").statusCode());
     }
+
+    @Test void publicProjectAndBlogSearch() throws Exception {
+        db.getCollection("projects").insertMany(List.of(
+            new Document("slug","hidden").append("status","draft").append("category","Secret"),
+            new Document("slug","one").append("status","published").append("category","Office")
+                    .append("featured",true).append("title","Green.A").append("location","Delhi"),
+            new Document("slug","two").append("status","published").append("category","Hotel")
+                    .append("featured",true).append("title","GreenBA").append("location","Pune")));
+        assertEquals(404,get("projects/hidden").statusCode());
+        assertEquals(200,get("projects/one").statusCode());
+        var body = get("projects?featured=true&search=green.a").body();
+        assertTrue(body.contains("one") && body.contains("Pune") && body.contains("Hotel"), body);
+        assertFalse(body.contains("two") || body.contains("Secret") || body.contains("_id"));
+        assertFalse(get("projects?location=Delhi&category=Hotel").body().contains("one"));
+        db.getCollection("blog_posts").insertOne(new Document("status","published")
+                .append("excerpt","Solar").append("slug","new-post").append("featured",false));
+        assertTrue(get("blogs?search=solar&featured=false").body().contains("new-post"));
+        assertFalse(get("blogs?featured=true").body().contains("new-post"));
+    }
+
 }

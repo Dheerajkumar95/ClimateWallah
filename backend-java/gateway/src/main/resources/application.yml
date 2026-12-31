@@ -32,3 +32,4 @@ cw:
   edge:
     certification: ${CW_CERTIFICATION_URL:http://127.0.0.1:18083}
     legacy: ${CW_LEGACY_URL:}
+    catalog: ${CW_CATALOG_URL:}

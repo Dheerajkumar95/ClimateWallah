@@ -195,4 +195,20 @@ class WorkerTest {
         Worker.tick(db,bus,inbox,bridge);
         assertEquals("READY",source.find(eq("_id",retry.toString())).first().getString("analysisState"));
     }
+
+    @Test void revokedOrStaleInputsAreRejectedBeforeHttp() throws Exception {
+        var source = db.getCollection("requests");
+        var bridge = new AnalysisBridge(source, 1, "a".repeat(48));
+        for (var patch : List.of(set("input.actor.active",false),set("input.audit.client_id","another"),
+                set("input.audit.input_revision",2),unset("input.consent"))) {
+            var id = insertAudit(false);
+            var job = bridge.submit(id,1);
+            source.updateOne(eq("_id",id.toString()),patch);
+            bridge.run(job);
+            var record = source.find(eq("_id",id.toString())).first();
+            assertEquals("INPUT_REJECTED", record.getString("analysisState"));
+            assertFalse(record.containsKey("report"));
+        }
+    }
+
 }

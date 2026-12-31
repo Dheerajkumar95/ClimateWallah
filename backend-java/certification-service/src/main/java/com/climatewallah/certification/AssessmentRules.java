@@ -34,6 +34,10 @@ final class AssessmentRules {
 
     @PostMapping("/score")
     Score score(@RequestBody Request input) {
+        return calculate(input);
+    }
+
+    static Score calculate(Request input) {
         Template template = input.template();
         if (template == null || Boolean.TRUE.equals(template.under_configuration()) || template.categories() == null)
             return new Score(true,0,0,"Pending",Map.of(),null);

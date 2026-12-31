@@ -34,7 +34,7 @@ final class Accounts {
                 || (Set.of("client", "reviewer", "auditor").contains(role) && role.equals(a.getString("role"))));
     }
 
-    Document login(String identifier, String password, String ip) {
+    Document login(String identifier, String password, String ip, boolean adminOnly) {
         String id = identifier.strip().toLowerCase(Locale.ROOT);
         String key = Tokens.digest(ip + "|" + id);
         var attempts = db.getCollection("login_attempts");
@@ -45,12 +45,12 @@ final class Accounts {
                 new FindOneAndUpdateOptions().upsert(true).returnDocument(ReturnDocument.AFTER));
         if (attempt.getInteger("count") > 5) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         var admin = db.getCollection("admins").find(or(eq("login_id", id), eq("email", id))).first();
-        var account = user(id);
+        var account = adminOnly ? null : user(id);
         boolean adminMatch = passwords.matches(password, admin == null ? dummy : admin.getString("password_hash"));
         boolean userMatch = passwords.matches(password, account == null ? dummy : account.getString("password_hash"));
         if (adminMatch && valid(admin, "admin")) {
             account = admin.append("role", "admin");
-        } else if (!userMatch || account == null || "admin".equals(account.get("role"))
+        } else if (adminOnly || !userMatch || account == null || "admin".equals(account.get("role"))
                 || !valid(account, account.getString("role"))) {
             throw new ResponseStatusException(UNAUTHORIZED);
         }
@@ -90,4 +90,17 @@ final class Accounts {
         if (result.getModifiedCount() != 1) throw new ResponseStatusException(CONFLICT);
         db.getCollection("auth_sessions").deleteMany(and(eq("uid", uid), eq("role", account.getString("role"))));
     }
+
+    void changeAdminPassword(Document admin,String current,String replacement) {
+        if (!"admin".equals(admin.get("role"))) throw new ResponseStatusException(FORBIDDEN);
+        String old = admin.getString("password_hash");
+        if (current.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72 || !passwords.matches(current,old))
+            throw new ResponseStatusException(BAD_REQUEST);
+        var updated = db.getCollection("admins").updateOne(and(eq("_id",admin.get("_id")),eq("password_hash",old)),
+                combine(set("password_hash",passwords.encode(replacement)),set("updated_at",clock.instant().toString())));
+        if (updated.getMatchedCount()==0) throw new ResponseStatusException(CONFLICT);
+        db.getCollection("auth_sessions").deleteMany(and(eq("role","admin"),eq("uid",admin.get("id")),
+                eq("credential",Tokens.digest(old))));
+    }
+
 }

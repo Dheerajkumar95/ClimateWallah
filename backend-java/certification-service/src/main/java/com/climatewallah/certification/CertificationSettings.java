@@ -1,0 +1,202 @@
+package com.climatewallah.certification;
+
+import java.util.*;
+import jakarta.servlet.http.*;
+import org.bson.Document;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import static org.springframework.http.HttpStatus.*;
+import static com.mongodb.client.model.Filters.*;
+import static com.climatewallah.certification.Checklist.*;
+import static com.climatewallah.certification.ProjectStore.*;
+import com.climatewallah.certification.ProjectStore.Actor;
+
+@RestController
+@Profile("project-preview")
+@RequestMapping("/api")
+final class CertificationSettings {
+    private final ProjectStore store;
+    CertificationSettings(ProjectStore store) { this.store=store; }
+
+    @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
+
+    private com.mongodb.client.MongoCollection<Document> types() { return store.db.getCollection("certification_types"); }
+    private com.mongodb.client.MongoCollection<Document> templates() { return store.db.getCollection("certification_checklists"); }
+    static String normalize(String code) {
+        String key=code.strip().replaceAll("[^A-Za-z0-9_-]+","-").replaceAll("^-+|-+$","").toUpperCase(Locale.ROOT);
+        require(!key.isEmpty() && key.length()<=60,BAD_REQUEST);
+        return key;
+    }
+    @GetMapping("/admin/portal/certification-types")
+    List<Document> programs(@RequestAttribute("actor") Actor a) {
+        a.only("admin");
+        var rows=types().find().projection(new Document("_id",0)).sort(new Document("display_order",1)).limit(100).into(new ArrayList<>());
+        for (var row:rows) row.putIfAbsent("coming_soon",Set.of("WELL","LEED").contains(row.get("code")));
+        return rows;
+    }
+    private Document fields(String code,Document b) {
+        require(b.getOrDefault("price_multiplier",1) instanceof Number n && n.doubleValue()>0 && n.doubleValue()<=100,UNPROCESSABLE_ENTITY);
+        require(b.getOrDefault("active",true) instanceof Boolean && b.getOrDefault("coming_soon",false) instanceof Boolean
+                && b.getOrDefault("display_order",0) instanceof Integer,UNPROCESSABLE_ENTITY);
+        var result=new Document("code",normalize(code)).append("name",text(b,"name",1,180))
+                .append("price_multiplier",b.getOrDefault("price_multiplier",1)).append("display_order",b.getOrDefault("display_order",0))
+                .append("active",b.getOrDefault("active",true)).append("coming_soon",b.getOrDefault("coming_soon",false))
+                .append("accent",b.getOrDefault("accent","#27F580")).append("updated_at",now());
+        for (var k:List.of("description","full_name")) result.append(k,b.get(k)==null?null:text(b,k,0,5000));
+        return result;
+    }
+    @PostMapping("/admin/portal/certification-types")
+    synchronized Document create(@RequestAttribute("actor") Actor a,@RequestBody Document b) {
+        a.only("admin");
+        var row=fields(text(b,"code",1,60),b).append("id",uid()).append("created_at",now());
+        require(types().find(eq("code",row.get("code"))).first()==null,CONFLICT);
+        types().insertOne(new Document(row));
+        return row;
+    }
+    @PutMapping("/admin/portal/certification-types/{code}")
+    Document edit(@PathVariable String code,@RequestAttribute("actor") Actor a,@RequestBody Document b) {
+        a.only("admin");
+        var result=types().findOneAndUpdate(eq("code",normalize(code)),new Document("$set",fields(code,b)),
+                new com.mongodb.client.model.FindOneAndUpdateOptions().returnDocument(com.mongodb.client.model.ReturnDocument.AFTER));
+        require(result!=null,NOT_FOUND);
+        result.remove("_id");
+        return result;
+    }
+    @DeleteMapping("/admin/portal/certification-types/{code}")
+    Document delete(@PathVariable String code,@RequestAttribute("actor") Actor a) {
+        a.only("admin");
+        String key=normalize(code);
+        if (store.projects.find(eq("certification_type",key)).first()!=null) {
+            types().updateOne(eq("code",key),new Document("$set",new Document("active",false).append("updated_at",now())));
+            return new Document("message","Certification type archived because projects already use it.");
+        }
+        types().deleteOne(eq("code",key));
+        templates().deleteMany(eq("certification_code",key));
+        return new Document("message","Certification type deleted.");
+    }
+
+    private Document key(Actor a,String code,String type) {
+        a.only("admin");
+        require(Set.of("Commercial","Residential","Hotel","Hospital").contains(type),BAD_REQUEST);
+        require(types().find(eq("code",normalize(code))).first()!=null,NOT_FOUND);
+        return new Document("certification_code",normalize(code)).append("project_type",type);
+    }
+    @GetMapping("/admin/portal/checklists/{project_type}")
+    Document legacy(@PathVariable String project_type,@RequestAttribute("actor") Actor a) {
+        return read("IGBC",project_type,a);
+    }
+    @GetMapping("/admin/portal/checklists/{certification_code}/{project_type}")
+    Document read(@PathVariable String certification_code,@PathVariable String project_type,@RequestAttribute("actor") Actor a) {
+        var k=key(a,certification_code,project_type);
+        var saved=templates().find(k).first();
+        if (saved!=null) return pick(saved,"template status version");
+        var template=fallback();
+        if (!"IGBC".equals(k.get("certification_code")) || !"Commercial".equals(project_type))
+            template=new Document(k).append("id",uid()).append("name",k.get("certification_code")+" - "+project_type)
+                    .append("occupancy_variants",List.of("owner","tenant")).append("version","1").append("total_max",new Document("owner",100).append("tenant",100))
+                    .append("thresholds",template.get("thresholds")).append("categories",List.of());
+        return new Document("template",template).append("status","not_configured").append("version",0);
+    }
+
+    private static void number(Document d,String field) {
+        try {
+            double value=Double.parseDouble(String.valueOf(d.getOrDefault(field,0)));
+            require(Double.isFinite(value) && value>=0,BAD_REQUEST);
+            d.put(field,value);
+        } catch (NumberFormatException e) { throw new ResponseStatusException(BAD_REQUEST); }
+    }
+    private static void validateTemplate(Document t) {
+        text(t,"name",1,240);
+        var ids=new HashSet<String>();
+        var slugs=new HashSet<String>();
+        var keys=new HashSet<String>();
+        require(!rows(t,"categories").isEmpty(),BAD_REQUEST);
+        for (var occ:List.of("owner","tenant")) number(doc(t,"total_max"),occ);
+        for (var c:rows(t,"categories")) {
+            String id=text(c,"id",1,150);
+            text(c,"name",1,200);
+            require(ids.add(id) && slugs.add(Objects.toString(c.get("slug"),id).toLowerCase(Locale.ROOT))
+                    && !rows(c,"criteria").isEmpty(),BAD_REQUEST);
+            for (var occ:List.of("owner","tenant")) number(doc(c,"max_points"),occ);
+            for (var row:rows(c,"criteria")) {
+                String key=text(row,"id",1,200);
+                require(keys.add(key) && !key.startsWith("$") && !key.contains(".") && !key.contains("/"),BAD_REQUEST);
+                text(row,"name",1,300);
+                number(row,"max_owner");
+                number(row,"max_tenant");
+                require(row.getOrDefault("mandatory",false) instanceof Boolean && row.getOrDefault("documents",new Document()) instanceof Document,UNPROCESSABLE_ENTITY);
+                var docs=doc(row,"documents");
+                for (String stage:List.of("Precertification","Certification")) {
+                    require(docs.getOrDefault(stage,List.of()) instanceof List<?> labels && labels.stream().allMatch(String.class::isInstance),UNPROCESSABLE_ENTITY);
+                    if (docs.containsKey(stage)) docs.put(stage,docs.getList(stage,String.class).stream().map(String::strip).filter(s->!s.isEmpty()).toList());
+                }
+                String guide=Objects.toString(row.get("guide_id"),"");
+                require(guide.isEmpty() || guide.matches("[a-f0-9]{32}"),UNPROCESSABLE_ENTITY);
+                String url=Objects.toString(row.get("tutorial_url"),"");
+                require(url.isEmpty() || url.matches("https://(?:(?:www[.]|m[.])?youtube[.]com/(?:watch[?]v=|shorts/)|youtu[.]be/)[a-zA-Z0-9_-]{11}(?:[?&]\\S*)?"),UNPROCESSABLE_ENTITY);
+            }
+        }
+    }
+    @PutMapping("/admin/portal/checklists/{project_type}")
+    Document saveLegacy(@PathVariable String project_type,@RequestAttribute("actor") Actor a,@RequestBody Map<String,Object> payload) {
+        return save("IGBC",project_type,a,payload);
+    }
+    @PutMapping("/admin/portal/checklists/{certification_code}/{project_type}")
+    Document save(@PathVariable String certification_code,@PathVariable String project_type,@RequestAttribute("actor") Actor a,
+                  @RequestBody Map<String,Object> payload) {
+        var k=key(a,certification_code,project_type);
+        var template=doc(body(payload),"template");
+        template.putAll(k);
+        validateTemplate(template);
+        var draft=new Document("template",template).append("status","draft").append("updated_at",now()).append("updated_by",a.id());
+        templates().updateOne(k,new Document("$set",draft).append("$setOnInsert",new Document("id",uid()).append("created_at",now()).append("version",0)),
+                new com.mongodb.client.model.UpdateOptions().upsert(true));
+        return pick(draft,"template status");
+    }
+    @PostMapping("/admin/portal/checklists/{project_type}/publish")
+    Document publishLegacy(@PathVariable String project_type,@RequestAttribute("actor") Actor a) {
+        return publish("IGBC",project_type,a);
+    }
+    @PostMapping("/admin/portal/checklists/{certification_code}/{project_type}/publish")
+    Document publish(@PathVariable String certification_code,@PathVariable String project_type,@RequestAttribute("actor") Actor a) {
+        var row=templates().find(key(a,certification_code,project_type)).first();
+        require(row!=null && row.get("template")!=null,NOT_FOUND);
+        int version=row.getInteger("version",0)+1;
+        var published=doc(row,"template").append("version",String.valueOf(version));
+        validateTemplate(published);
+        var state=new Document("template",published).append("published_template",published).append("status","published")
+                .append("version",version).append("published_at",now()).append("updated_at",now()).append("published_by",a.id());
+        require(templates().updateOne(and(eq("_id",row.get("_id")),eq("updated_at",row.get("updated_at")),eq("version",row.get("version"))),
+                new Document("$set",state)).getMatchedCount()==1,CONFLICT);
+        return pick(state,"template status").append("message","Checklist version "+version+" published.");
+    }
+
+    @PostMapping("/admin/portal/checklist-guides")
+    Document upload(@RequestAttribute("actor") Actor a,@RequestParam org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
+        a.only("admin");
+        require(file.getSize()<=15*1024*1024 && Objects.toString(file.getOriginalFilename(),"").toLowerCase(Locale.ROOT).endsWith(".pdf"),UNPROCESSABLE_ENTITY);
+        var data=file.getBytes();
+        try(var pdf=org.apache.pdfbox.Loader.loadPDF(data)) { require(pdf.getNumberOfPages()>0,UNPROCESSABLE_ENTITY); }
+        catch(java.io.IOException e) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY); }
+        String id=uid().replace("-","");
+        com.mongodb.client.gridfs.GridFSBuckets.create(store.db,"checklist_guides").uploadFromStream(id,new java.io.ByteArrayInputStream(data),
+                new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(new Document("uploaded_by",a.id())));
+        return new Document("guide_id",id);
+    }
+    @GetMapping("/checklist-guides/{guide_id}")
+    org.springframework.http.ResponseEntity<byte[]> guide(@PathVariable String guide_id,@RequestAttribute("actor") Actor a) {
+        a.only("admin","reviewer","client");
+        require(guide_id.matches("[a-f0-9]{32}"),NOT_FOUND);
+        if (!a.role().equals("admin")) require(templates().find(eq("published_template.categories.criteria.guide_id",guide_id)).first()!=null ||
+                store.projects.find(and(eq(a.role()+"_id",a.id()),ne("status","deleted"),eq("template_snapshot.categories.criteria.guide_id",guide_id))).first()!=null,NOT_FOUND);
+        var bucket=com.mongodb.client.gridfs.GridFSBuckets.create(store.db,"checklist_guides");
+        var file=bucket.find(eq("filename",guide_id)).first();
+        require(file!=null && file.getLength()<=15*1024*1024,NOT_FOUND);
+        var out=new java.io.ByteArrayOutputStream();
+        bucket.downloadToStream(file.getObjectId(),out);
+        return org.springframework.http.ResponseEntity.ok().header("Content-Type","application/pdf")
+                .header("Content-Security-Policy","sandbox").header("X-Content-Type-Options","nosniff")
+                .header("Content-Disposition","inline; filename=guideline.pdf").body(out.toByteArray());
+    }
+}

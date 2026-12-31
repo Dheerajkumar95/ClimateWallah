@@ -40,7 +40,7 @@ final class Sessions {
                 .path(name.equals("cw_refresh") ? "/api" : "/").build().toString());
     }
 
-    private static void check(Document s, HttpServletRequest req) {
+    static void check(Document s, HttpServletRequest req) {
         String expected = s.getString("csrf");
         if (!expected.equals(cookie(req,"csrf_token")) || !expected.equals(req.getHeader("X-CSRF-Token"))) {
             throw new ResponseStatusException(FORBIDDEN);
@@ -71,6 +71,10 @@ final class Sessions {
     }
 
     Document access(HttpServletRequest req) {
+        return access(req, null);
+    }
+
+    Document access(HttpServletRequest req, HttpServletResponse response) {
         var now = clock.instant();
         String raw = cookie(req, "access_token");
         String header = req.getHeader("Authorization");
@@ -80,6 +84,10 @@ final class Sessions {
         var s = sessions.find(and(eq("_id", claims.getClaim("sid")), eq("uid", claims.getSubject()),
                 eq("role", claims.getClaim("role")), gt("expires", Date.from(now)))).first();
         if (s == null) throw new ResponseStatusException(UNAUTHORIZED);
+        if (response != null) {
+            response.setHeader("X-Idle-Until", Long.toString(s.getDate("expires").toInstant().getEpochSecond()));
+            response.setHeader("X-Access-Until", Long.toString(claims.getExpirationTime().toInstant().getEpochSecond()));
+        }
         return s;
     }
 
@@ -130,6 +138,10 @@ final class Sessions {
     }
 
     void logout(HttpServletRequest req, HttpServletResponse resp) {
+        logout(req, resp, false);
+    }
+
+    void logout(HttpServletRequest req, HttpServletResponse resp, boolean adminOnly) {
         Document s;
         try {
             var p = parts(req);
@@ -137,6 +149,7 @@ final class Sessions {
         } catch (ResponseStatusException invalid) {
             s = access(req);
         }
+        if (adminOnly && !"admin".equals(s.getString("role"))) throw new ResponseStatusException(FORBIDDEN);
         check(s, req);
         sessions.deleteOne(eq("_id", s.get("_id")));
         for (String name : List.of("access_token", "cw_refresh", "csrf_token")) setCookie(resp, name, "", 0);

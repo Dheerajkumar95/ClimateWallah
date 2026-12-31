@@ -162,9 +162,12 @@ def reactor(root):
             require(len(mappings) == len(re.findall(r"@(?:Get|Post|Put|Delete|Patch)Mapping\b", text)),
                     f"Review mapping syntax {file.name}")
             for verb, path in mappings:
-                key = verb.upper() + " " + "".join(prefix) + path
-                require(key not in api, f"Duplicate Java operation {key}")
-                api[key] = module + "/" + file.name
+                match = re.search(r"\{coll:([a-z_]+(?:\|[a-z_]+)+)\}", path)
+                concrete = [path.replace(match[0], name) for name in match[1].split("|")] if match else [path]
+                for route in concrete:
+                    key = verb.upper() + " " + "".join(prefix) + route
+                    require(key not in api, f"Duplicate Java operation {key}")
+                    api[key] = module + "/" + file.name
     owners = ownership(next(base.glob("mongo-migration/src/main/java/**/Ownership.java")).read_text())
     return api, ports, owners
 

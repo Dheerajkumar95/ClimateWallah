@@ -55,6 +55,10 @@ public final class Migration {
                 throw new IllegalStateException("Incomplete GridFS pair");
             }
         }
+        // Reject corrupt source buckets before creating any stage collections.
+        for (String bucket : List.of("uploads_fs", "energy_files")) {
+            if (names.contains(bucket + ".files")) GridIntegrity.check(db, bucket);
+        }
         for (String target : new HashSet<>(targets.values())) {
             var existing = client.getDatabase(target).listCollectionNames().into(new HashSet<>());
             var expected = new HashSet<String>();
@@ -106,7 +110,8 @@ public final class Migration {
         }
         if (name.equals("certification_projects")) {
             var projects = target.getCollection(name);
-            for (var key : List.of(new Document("client_id", 1).append("id", 1).append("_id", 1),
+            for (var key : List.of(new Document("client_id", 1).append("created_at",-1).append("_id",-1),
+                    new Document("client_id", 1).append("id", 1).append("_id", 1),
                     new Document("reviewer_id", 1).append("id", 1).append("_id", 1))) {
                 boolean found = projects.listIndexes().into(new ArrayList<>()).stream()
                         .anyMatch(i -> i.get("key", Document.class).toJson().equals(key.toJson())

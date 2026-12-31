@@ -19,7 +19,7 @@ final class CatalogCache implements AutoCloseable {
     private volatile long retryAt;
 
     CatalogCache(@Value("${cw.catalog.redis:}") String uri, @Value("${cw.catalog.database}") String db) {
-        key = "cw:catalog:v1:" + db + ":active-services";
+        key = "cw:catalog:v2:" + db + ":active-services";
         if (uri.isBlank()) {
             client = null;
         } else {
@@ -41,12 +41,17 @@ final class CatalogCache implements AutoCloseable {
         if (client == null || System.currentTimeMillis() < retryAt) return source.get();
         try {
             String hit = connected().sync().get(key);
-            if (hit != null) return Document.parse(hit).getList("items", Document.class);
+            if (hit != null) {
+                var rows = Document.parse(hit).getList("items", Document.class);
+                if (cacheable(rows)) return rows;
+                connected().sync().del(key);
+            }
         } catch (RuntimeException unavailable) {
             retryAt = System.currentTimeMillis() + 5000;
             return source.get();
         }
         List<Document> rows = source.get();
+        if (!cacheable(rows)) return rows;
         try {
             String encoded = new Document("items",rows).toJson();
             if (encoded.length() <= 262144) connected().sync().setex(key,30,encoded);
@@ -56,8 +61,19 @@ final class CatalogCache implements AutoCloseable {
         return rows;
     }
 
+    static boolean cacheable(List<Document> rows) {
+        return rows != null && rows.size() <= 100 && rows.stream().allMatch(row ->
+                row != null && Boolean.TRUE.equals(row.get("active")) && !row.containsKey("_id"));
+    }
+
     void invalidate() {
-        if (client != null) connected().sync().del(key);
+        if (client == null) return;
+        try {
+            connected().sync().del(key);
+        } catch (RedisException unavailable) {
+            // The database write has committed. Bypass old cache entries until expiry.
+            retryAt = System.currentTimeMillis() + 31000;
+        }
     }
 
     @Override public void close() {
