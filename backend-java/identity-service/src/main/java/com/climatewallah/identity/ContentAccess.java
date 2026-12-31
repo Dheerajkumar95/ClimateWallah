@@ -47,4 +47,18 @@ final class ContentAccess {
         return Map.of("id",account.getString("id"),"role",account.getString("role"),
                 "delegated",!Boolean.FALSE.equals(account.getOrDefault("delegated",false)));
     }
+    @PostMapping("/internal/certification/authorize")
+    Map<String,Object> certification(@RequestParam boolean write,HttpServletRequest request,HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        var session=sessions.access(request);
+        var user=accounts.current(session);
+        if (write) Sessions.check(session,request);
+        String role=user.getString("role");
+        if (!java.util.Set.of("admin","client","reviewer").contains(role)
+                || !Boolean.FALSE.equals(user.getOrDefault("delegated",false))
+                || ("reviewer".equals(role) && !"approved".equals(user.getOrDefault("reviewer_status","approved"))))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return Map.of("id",user.getString("id"),"role",role,"name",java.util.Objects.toString(user.get("name"),role),
+                "batch",Boolean.TRUE.equals(user.get("is_demo"))?java.util.Objects.toString(user.get("demo_batch_id"),"climatewallah-showcase-v04"):"");
+    }
 }
