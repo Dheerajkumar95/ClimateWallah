@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Value;
 @org.springframework.stereotype.Component
 @Profile("payments-preview")
 final class Checkout {
+    private static final String PLAN_CHANGED="Your plan has changed. Refresh your account before paying.";
     final Billing b;
     private final int aiPort;
     private final String token;
@@ -45,7 +46,8 @@ final class Checkout {
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString(data.toJson())).build();
             try{
                 var res=java.net.http.HttpClient.newHttpClient().send(request,java.net.http.HttpResponse.BodyHandlers.ofString());
-                check(res.statusCode()==200&&yes(doc(Document.parse(res.body()),"analysis"),"complete"),CONFLICT);
+                check(res.statusCode()==200&&yes(doc(Document.parse(res.body()),"analysis"),"complete"),BAD_REQUEST,
+                        "Complete the audit form and confirm every energy bill before paying.");
             }catch(InterruptedException e){Thread.currentThread().interrupt();throw new ResponseStatusException(SERVICE_UNAVAILABLE);}
             catch(IOException e){throw new ResponseStatusException(SERVICE_UNAVAILABLE);}
             return;
@@ -67,12 +69,12 @@ final class Checkout {
         }
     }
     static Document response(Document row){
-        return pick(row,"provider transaction_id currency quote").append("order_id",row.get("provider_order_id"))
+        return pick(row,"provider currency quote").append("transaction_id",row.get("transaction_id")).append("key_id",row.get("key_id")).append("order_id",row.get("provider_order_id"))
                 .append("amount",row.get("amount_paise")).append("internal_id",row.get("id"));
     }
     Document create(Actor a,Document input,String pid,boolean energy){
         a.external();
-        check("razorpay".equals(input.getOrDefault("method","razorpay")),BAD_REQUEST);
+        check("razorpay".equals(input.getOrDefault("method","razorpay")),UNPROCESSABLE_ENTITY);
         var s=b.policy();check(yes(s,"paid_mode"),CONFLICT);
         var u=b.person(a);check(!yes(u,"is_demo")&&u.get("demo_batch_id")==null,FORBIDDEN);
         String kind,key;Document quote;
@@ -80,10 +82,11 @@ final class Checkout {
             a.only("reviewer","auditor");kind=a.role()+"_monthly_plan";
             quote=Prices.plan(s,u);
             String previous=doc(u,"subscription").getString("order_id");
-            check("approved".equals(u.get(a.role()+"_status"))&&!yes(quote,"complimentary")
-                    &&integer(input,"expected_days",1,366)==number(quote,"plan_days",0)
+            check(!yes(quote,"complimentary"),CONFLICT,"Complimentary access is active.");
+            check("approved".equals(u.get(a.role()+"_status")),CONFLICT,"Admin approval is required before plan purchase.");
+            check(integer(input,"expected_days",1,366)==number(quote,"plan_days",0)
                     &&integer(input,"expected_limit",0,100000000)==number(quote,"limit",-1)
-                    &&Objects.equals(input.get("previous_order"),previous),CONFLICT);
+                    &&Objects.equals(input.get("previous_order"),previous),CONFLICT,PLAN_CHANGED);
             quote.append("previous_order",previous);key=kind+":"+a.id()+":"+previous;
         }else{
             a.only("client");kind="client_review_fee";
@@ -102,7 +105,8 @@ final class Checkout {
             key="client:"+a.id()+":"+quote.get("product")+":"+pid;
         }
         long amount=number(quote,"total_paise",0);
-        check(amount>0&&amount==integer(input,"expected_paise",1,Long.MAX_VALUE),CONFLICT);
+        check(amount>0&&input.get("expected_paise")!=null&&amount==integer(input,"expected_paise",Long.MIN_VALUE,Long.MAX_VALUE),CONFLICT,
+                pid==null?PLAN_CHANGED:"Pricing changed. Refresh the quote before paying.");
         check(yes(Prices.methods(s),"razorpay_enabled"),SERVICE_UNAVAILABLE);
         var creds=b.credentials(s);
         var existing=b.orders.find(eq("request_key",key)).first();
@@ -160,7 +164,7 @@ final class Checkout {
                 and(eq("status","applying"),eq("transaction_id",payment),lt("updated_at",Instant.now().minusSeconds(120).toString()))));
         String attempt=uid();
         try{
-            check(b.orders.updateOne(guard,combine(set("status","applying"),set("transaction_id",payment),set("capture_time",at),
+            check(b.orders.updateOne(guard,combine(set("status","applying"),set("transaction_id",payment),set("payment_id",payment),set("razorpay_payment_id",payment),set("capture_time",at),
                     set("updated_at",now()),set("attempt",attempt))).getMatchedCount()==1,CONFLICT);
         }catch(com.mongodb.MongoWriteException e){throw new ResponseStatusException(CONFLICT);}
         var lease=and(eq("id",id),eq("status","applying"),eq("attempt",attempt));
@@ -183,14 +187,15 @@ final class Checkout {
                 boolean extend=yes(Prices.subscription(u,false),"active");
                 var start=Instant.parse(extend?previous.getString("ends_at"):at);
                 patch.append("status","active").append("starts_at",extend?previous.get("starts_at",at):at)
-                        .append("ends_at",start.plus(Duration.ofDays(integer(quote,"plan_days",1,366))).toString()).append("updated_at",at);
+                        .append("ends_at",start.plus(Duration.ofDays(integer(quote,"plan_days",1,366))).toString()).append("extended_at",extend?at:null).append("updated_at",at);
                 check(b.users.updateOne(and(eq("_id",u.get("_id")),ne("applied_plan_orders",id),eq("subscription",u.get("subscription"))),
-                        combine(set("subscription",patch),addToSet("applied_plan_orders",id))).getMatchedCount()==1,CONFLICT);
+                        combine(set("subscription",patch),set("requires_subscription",true),set("updated_at",at),addToSet("applied_plan_orders",id))).getMatchedCount()==1,CONFLICT);
+                b.notify(owner,"plan-"+id,"Professional plan activated","Your plan is active until "+patch.getString("ends_at").substring(0,10)+".","success");
             }
             String invoice="CW-"+at.substring(0,7).replace("-","")+"-"+id.replace("-","").toUpperCase(Locale.ROOT);
             check(b.orders.updateOne(lease,combine(set("status","paid"),set("paid_at",at),set("invoice_number",invoice),
                     set("updated_at",now()),unset("attempt"),unset("request_key"))).getMatchedCount()==1,CONFLICT);
-            b.notify(owner,"receipt-"+id,"Payment receipt ready");
+            b.notify(owner,"receipt-"+id,"Payment receipt ready","Payment successful. Receipt "+invoice+" is now available in your account.","success");
         }catch(RuntimeException e){b.orders.updateOne(lease,combine(set("status","apply_failed"),set("updated_at",now())));throw e;}
     }
     void refundFailed(Document e){
@@ -201,10 +206,12 @@ final class Checkout {
                 combine(unset("refund_request"),push("failed_refunds",rid)));
     }
     void refund(Document e){
+        check(e.get("id") instanceof String i&&!i.isBlank()&&e.get("payment_id") instanceof String p&&!p.isBlank()&&number(e,"amount",0)>0
+                &&"processed".equals(e.get("status"))&&"INR".equals(e.get("currency")),BAD_REQUEST,"Invalid processed refund.");
         String rid=str(e,"id",1,100),pid=str(e,"payment_id",1,100);
         long amount=integer(e,"amount",1,Long.MAX_VALUE);
-        check("processed".equals(e.get("status"))&&"INR".equals(e.get("currency")),BAD_REQUEST);
-        var o=found(b.orders.find(and(eq("transaction_id",pid),eq("status","paid"),eq("currency","INR"),eq("provider","razorpay"))).first());
+        var o=b.orders.find(and(eq("transaction_id",pid),eq("status","paid"),eq("currency","INR"),eq("provider","razorpay"))).first();
+        check(o!=null,CONFLICT,"Refund does not match a settled order.");
         for(var old:o.getList("refunds",Document.class,List.of()))if(rid.equals(old.get("id"))){
             check(number(old,"amount_paise",0)==amount,CONFLICT);return;
         }
@@ -225,6 +232,6 @@ final class Checkout {
             if(update.getModifiedCount()==0)check(b.orders.find(and(eq("_id",o.get("_id")),elemMatch("refunds",and(eq("id",rid),
                     eq("amount_paise",amount))))).first()!=null,CONFLICT);
         }catch(com.mongodb.MongoWriteException ex){throw new ResponseStatusException(CONFLICT);}
-        b.notify(o.getString("owner_id"),"refund-"+rid,"Refund processed");
+        b.notify(o.getString("owner_id"),"refund-"+rid,"Refund processed","A refund of "+rupees(amount)+" has been processed.","success");
     }
 }

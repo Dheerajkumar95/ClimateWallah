@@ -224,7 +224,7 @@ final class AuditGrants {
             if (edit && (!"auditor".equals(actor.role()) || !Boolean.TRUE.equals(a.get("auditor_edit"))
                     || !(Set.of("assigned","under_review","changes_requested").contains(a.get("status"))
                     || "draft".equals(a.get("status")) && Boolean.TRUE.equals(a.get("draft_authorized")))))
-                throw new ResponseStatusException(FORBIDDEN);
+                throw new ResponseStatusException(FORBIDDEN,"The owner must allow editing for this assigned audit.");
             return a;
         }
         var a=audits.find(and(eq("id",id),ne("status","deleted"),or(eq("client_id",actor.id()),eq("audit_members.uid",actor.id()))))
@@ -234,11 +234,11 @@ final class AuditGrants {
         if (actor.id().equals(a.get("client_id"))) return a;
         var m=member(a,actor.id());
         if (!active(a,actor,m)) throw new ResponseStatusException(NOT_FOUND);
-        if (!Boolean.TRUE.equals(m.get("accepted"))) throw new ResponseStatusException(FORBIDDEN);
+        if (!Boolean.TRUE.equals(m.get("accepted"))) throw new ResponseStatusException(FORBIDDEN,"Accept your audit invitation first.");
         var levels=m.get("sections",Document.class);
         if (section!=null && (levels==null || !levels.containsKey(section) || edit &&
                 (!"edit".equals(levels.get(section)) || !Set.of("draft","changes_requested").contains(a.get("status")))))
-            throw new ResponseStatusException(FORBIDDEN);
+            throw new ResponseStatusException(FORBIDDEN,"Permission required for this audit section.");
         return a.append("shared",true);
     }
 
@@ -259,7 +259,8 @@ final class AuditGrants {
                         result.put(t.getString("uid"),"portal");
                 });
         if (!Boolean.TRUE.equals(audit.get("is_demo")))
-            admins.find(and(eq("active",true),ne("is_demo",true),ne("delegated",true)))
+            admins.find(and(eq("active",true),ne("is_demo",true),or(ne("delegated",true),
+                    in("permissions.energy","view","manage"))))
                     .projection(new Document("id",1)).forEach(admin -> result.put(admin.getString("id"),"admin"));
         result.remove(null);
         result.remove(actor.id());

@@ -70,11 +70,16 @@ final class PaymentApi extends Secured {
                 in("status","created","applying","failed","apply_failed"))).projection(projection("id quote.label amount_paise status provider_order_id created_at"))
                 .sort(new Document("created_at",-1)).limit(50).into(new ArrayList<>());
     }
+    /** Orders captured before invoice numbers were stored keep the reference that the customer already sees. */
+    private static String invoice(Document order){
+        return order.get("invoice_number") instanceof String number&&!number.isBlank()?number
+                :"CW-"+Objects.toString(order.get("id"),"").substring(0,Math.min(8,Objects.toString(order.get("id"),"").length())).toUpperCase(Locale.ROOT);
+    }
     private List<Document> invoices(Actor a){
         var out=new ArrayList<Document>();
         for(var row:b.orders.find(and(eq("owner_id",a.id()),eq("status","paid"))).sort(new Document("paid_at",-1)).limit(500))
             out.add(pick(row,"id invoice_number kind project_id amount_paise currency provider transaction_id paid_at refunded_paise")
-                    .append("service_label",doc(row,"quote").get("label")));
+                    .append("invoice_number",invoice(row)).append("service_label",doc(row,"quote").get("label")));
         return out;
     }
     @GetMapping("/client/invoices")
@@ -100,7 +105,7 @@ final class PaymentApi extends Secured {
                 stream.beginText();stream.newLineAtOffset(48,735);stream.setFont(font,18);
                 stream.showText("ClimateWallah   /   Payment receipt   /   Preview");
                 stream.setFont(font,11);
-                for(String line:List.of("Invoice     "+o.get("invoice_number"),"Paid     "+o.get("paid_at"),
+                for(String line:List.of("Invoice     "+invoice(o),"Paid     "+o.get("paid_at"),
                         "Account     "+a.id(),"Service     "+quote.get("label"),"Reference     "+o.get("transaction_id"),
                         "Subtotal     "+rupees(quote,"subtotal_paise"),"GST     "+rupees(quote,"gst_paise"),
                         "Collected     "+rupees(o,"amount_paise"),"Refunded     "+rupees(o,"refunded_paise"))){
@@ -109,7 +114,7 @@ final class PaymentApi extends Secured {
                 stream.endText();
             }
             var bytes=new ByteArrayOutputStream();pdf.save(bytes);
-            return ResponseEntity.ok().header("Content-Type","application/pdf").header("Content-Disposition","attachment; filename=receipt.pdf").body(bytes.toByteArray());
+            return ResponseEntity.ok().header("Content-Type","application/pdf").header("Content-Disposition","attachment; filename=\""+(o.get("invoice_number") instanceof String number&&number.matches("[A-Za-z0-9-]{1,60}")?number:"ClimateWallah-Receipt")+".pdf\"").body(bytes.toByteArray());
         }
     }
 }

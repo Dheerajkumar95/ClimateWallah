@@ -42,7 +42,9 @@ final class Billing implements AutoCloseable {
     final Gateway gateway;
     private final byte[] key;
     final String payoutSecret;
-    record Actor(String id,String role,boolean demo){
+    record Actor(String id,String role,boolean demo,boolean delegated,boolean billing,Set<String> blocked){
+        /** Route access is decided by identity. These rules cover fields inside a permitted route. */
+        boolean manages(String action){return !delegated||billing&&!blocked.contains(action);}
         void only(String... roles){check(List.of(roles).contains(role),FORBIDDEN);}
         void external(){check(!demo,FORBIDDEN);}
         void admin(){only("admin");external();}
@@ -73,14 +75,17 @@ final class Billing implements AutoCloseable {
         unique(payouts,"manual_reference");
         orders.createIndex(new Document("owner_id",1).append("status",1).append("created_at",-1));
         orders.createIndex(new Document("created_at",-1).append("id",-1));
+        orders.createIndex(new Document("status",1).append("paid_at",1));
         earnings.createIndex(new Document("reviewer_id",1).append("status",1));
+        payouts.createIndex(new Document("reviewer_id",1).append("created_at",-1));
         settings.updateOne(eq("id","billing"),setOnInsert("paid_mode",false),new UpdateOptions().upsert(true));
     }
     private void unique(MongoCollection<Document> c,String field){
-        c.createIndex(new Document(field,1),new IndexOptions().unique(true).partialFilterExpression(type(field,org.bson.BsonType.STRING)));
+        com.climatewallah.platform.web.Indexes.unique(c,new Document(field,1),gt(field,""));
     }
     public void close(){client.close();}
     static void check(boolean ok,org.springframework.http.HttpStatus code){if(!ok)throw new ResponseStatusException(code);}
+    static void check(boolean ok,org.springframework.http.HttpStatus code,String reason){if(!ok)throw new ResponseStatusException(code,reason);}
     static String now(){return Instant.now().toString();}
     static String uid(){return UUID.randomUUID().toString();}
     static Document doc(Document d,String k){return d.get(k) instanceof Document v?v:new Document();}
@@ -103,20 +108,30 @@ final class Billing implements AutoCloseable {
     static Document found(Document d){check(d!=null,NOT_FOUND);return d;}
     Actor actor(HttpServletRequest req,HttpServletResponse res){
         var node=sessions.authorize(req,res);
-        var a=new Actor(node.path("id").asString(""),node.path("role").asString(""),node.path("is_demo").asBoolean(false));
+        var a=new Actor(node.path("id").asString(""),node.path("role").asString(""),node.path("is_demo").asBoolean(false),
+                node.path("delegated").asBoolean(false),"manage".equals(node.path("permissions").path("billing").asString("")),
+                strings(node.path("blocked_actions")));
         check(!a.id.isBlank(),FORBIDDEN);a.only("client","admin","auditor","reviewer");return a;
+    }
+    private static Set<String> strings(tools.jackson.databind.JsonNode list){
+        var out=new HashSet<String>();list.forEach(v->out.add(v.asString("")));return out;
     }
     Document person(Actor a){return found(users.find(and(eq("id",a.id),eq("role",a.role),ne("active",false))).first());}
     Document policy(){return found(settings.find(eq("id","billing")).first());}
     MongoCollection<Document> projects(boolean audit){return audit?energy.getCollection("energy_audits"):cert.getCollection("certification_projects");}
-    void log(Actor a,String action,String ref){
-        db.getCollection("audit_logs").insertOne(new Document("id",uid()).append("actor_id",a.id).append("action",action)
-                .append("target_id",ref).append("created_at",now()));
+    /** The existing audit page reads these names. Metadata must never contain credentials. */
+    void log(Actor a,String action,String type,String ref,String summary,Document metadata){
+        var who=identity.getCollection("admins").find(eq("id",a.id)).projection(new Document("email",1)).first();
+        db.getCollection("audit_logs").insertOne(new Document("id",uid()).append("actor_id",a.id)
+                .append("actor_email",who==null?null:who.get("email")).append("actor_role",a.role).append("action",action)
+                .append("entity_type",type).append("entity_id",ref).append("summary",summary).append("metadata",metadata)
+                .append("created_at",now()));
     }
-    void notify(String user,String id,String title){
+    static String rupees(long paise){return String.format(Locale.ROOT,"₹%,.2f",paise/100d);}
+    void notify(String user,String id,String title,String message,String level){
         views.getCollection("notifications").updateOne(eq("_id","pay:"+id),new Document("$setOnInsert",new Document("id",uid())
-            .append("key",id).append("user_id",user).append("read",false).append("title",title).append("level","info")
-            .append("message",title).append("created_at",now())),new UpdateOptions().upsert(true));
+            .append("key",id).append("user_id",user).append("read",false).append("title",title).append("level",level)
+            .append("message",message).append("created_at",now())),new UpdateOptions().upsert(true));
     }
     private byte[] crypt(int mode,String context,byte[] data,byte[] iv){
         check(key.length==32,SERVICE_UNAVAILABLE);

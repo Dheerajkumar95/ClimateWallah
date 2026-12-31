@@ -99,42 +99,52 @@ final class CertificationSettings {
         return new Document("template",template).append("status","not_configured").append("version",0);
     }
 
-    private static void number(Document d,String field) {
+    private static void number(Document d,String field,String label) {
         try {
-            double value=Double.parseDouble(String.valueOf(d.getOrDefault(field,0)));
-            require(Double.isFinite(value) && value>=0,BAD_REQUEST);
+            double value=Double.parseDouble(String.valueOf(d.get(field)==null || "".equals(d.get(field))?0:d.get(field)));
+            require(Double.isFinite(value),BAD_REQUEST,label+" must be a valid number.");
+            require(value>=0,BAD_REQUEST,label+" cannot be negative.");
             d.put(field,value);
-        } catch (NumberFormatException e) { throw new ResponseStatusException(BAD_REQUEST); }
+        } catch (NumberFormatException e) { throw new ResponseStatusException(BAD_REQUEST,label+" must be a valid number."); }
+    }
+    private static String named(Document row,String field,int max,String reason) {
+        require(row.get(field) instanceof String s && !s.isBlank() && s.length()<=max,BAD_REQUEST,reason);
+        return row.getString(field).strip();
     }
     private static void validateTemplate(Document t) {
-        text(t,"name",1,240);
+        named(t,"name",240,"Template name is required.");
         var ids=new HashSet<String>();
         var slugs=new HashSet<String>();
         var keys=new HashSet<String>();
-        require(!rows(t,"categories").isEmpty(),BAD_REQUEST);
-        for (var occ:List.of("owner","tenant")) number(doc(t,"total_max"),occ);
+        require(!rows(t,"categories").isEmpty(),BAD_REQUEST,"Add at least one certification section.");
+        for (var occ:List.of("owner","tenant")) number(doc(t,"total_max"),occ,"Total points");
         for (var c:rows(t,"categories")) {
-            String id=text(c,"id",1,150);
-            text(c,"name",1,200);
-            require(ids.add(id) && slugs.add(Objects.toString(c.get("slug"),id).toLowerCase(Locale.ROOT))
-                    && !rows(c,"criteria").isEmpty(),BAD_REQUEST);
-            for (var occ:List.of("owner","tenant")) number(doc(c,"max_points"),occ);
+            named(c,"name",200,"Every section requires a name.");
+            String id=named(c,"id",150,"Every section requires a unique ID.");
+            require(ids.add(id),BAD_REQUEST,"Every section requires a unique ID.");
+            var slug=Objects.toString(c.get("slug"),"").strip();
+            require(slugs.add((slug.isEmpty()?id:slug).toLowerCase(Locale.ROOT)),BAD_REQUEST,"Every section requires a unique slug.");
+            for (var occ:List.of("owner","tenant")) number(doc(c,"max_points"),occ,"Section points");
+            require(!rows(c,"criteria").isEmpty(),BAD_REQUEST,"Every section requires at least one checklist item.");
             for (var row:rows(c,"criteria")) {
-                String key=text(row,"id",1,200);
-                require(keys.add(key) && !key.startsWith("$") && !key.contains(".") && !key.contains("/"),BAD_REQUEST);
-                text(row,"name",1,300);
-                number(row,"max_owner");
-                number(row,"max_tenant");
-                require(row.getOrDefault("mandatory",false) instanceof Boolean && row.getOrDefault("documents",new Document()) instanceof Document,UNPROCESSABLE_ENTITY);
+                require(row.getOrDefault("mandatory",false) instanceof Boolean,UNPROCESSABLE_ENTITY);
+                require(row.getOrDefault("documents",new Document()) instanceof Document,UNPROCESSABLE_ENTITY,"Invalid document guidance.");
                 var docs=doc(row,"documents");
                 for (String stage:List.of("Precertification","Certification")) {
-                    require(docs.getOrDefault(stage,List.of()) instanceof List<?> labels && labels.stream().allMatch(String.class::isInstance),UNPROCESSABLE_ENTITY);
+                    require(docs.getOrDefault(stage,List.of()) instanceof List<?> labels && labels.stream().allMatch(String.class::isInstance),
+                            UNPROCESSABLE_ENTITY,"Enter one document per line.");
                     if (docs.containsKey(stage)) docs.put(stage,docs.getList(stage,String.class).stream().map(String::strip).filter(s->!s.isEmpty()).toList());
                 }
                 String guide=Objects.toString(row.get("guide_id"),"");
-                require(guide.isEmpty() || guide.matches("[a-f0-9]{32}"),UNPROCESSABLE_ENTITY);
+                require(guide.isEmpty() || guide.matches("[a-f0-9]{32}"),UNPROCESSABLE_ENTITY,"Invalid PDF reference.");
                 String url=Objects.toString(row.get("tutorial_url"),"");
-                require(url.isEmpty() || url.matches("https://(?:(?:www[.]|m[.])?youtube[.]com/(?:watch[?]v=|shorts/)|youtu[.]be/)[a-zA-Z0-9_-]{11}(?:[?&]\\S*)?"),UNPROCESSABLE_ENTITY);
+                require(url.isEmpty() || url.matches("https://(?:(?:www[.]|m[.])?youtube[.]com/(?:watch[?]v=|shorts/)|youtu[.]be/)[a-zA-Z0-9_-]{11}(?:[?&]\\S*)?"),
+                        UNPROCESSABLE_ENTITY,"Use a YouTube video link or leave the tutorial blank.");
+                String key=named(row,"id",200,"Every checklist item requires a unique ID.");
+                require(keys.add(key) && !key.startsWith("$") && !key.contains(".") && !key.contains("/"),BAD_REQUEST,"Every checklist item requires a unique ID.");
+                named(row,"name",300,"Every checklist item requires a name.");
+                number(row,"max_owner","Checklist points");
+                number(row,"max_tenant","Checklist points");
             }
         }
     }
@@ -175,10 +185,10 @@ final class CertificationSettings {
     @PostMapping("/admin/portal/checklist-guides")
     Document upload(@RequestAttribute("actor") Actor a,@RequestParam org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
         a.only("admin");
-        require(file.getSize()<=15*1024*1024 && Objects.toString(file.getOriginalFilename(),"").toLowerCase(Locale.ROOT).endsWith(".pdf"),UNPROCESSABLE_ENTITY);
+        require(file.getSize()<=15*1024*1024 && Objects.toString(file.getOriginalFilename(),"").toLowerCase(Locale.ROOT).endsWith(".pdf"),UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit.");
         var data=file.getBytes();
-        try(var pdf=org.apache.pdfbox.Loader.loadPDF(data)) { require(pdf.getNumberOfPages()>0,UNPROCESSABLE_ENTITY); }
-        catch(java.io.IOException e) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY); }
+        try(var pdf=org.apache.pdfbox.Loader.loadPDF(data)) { require(pdf.getNumberOfPages()>0,UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit."); }
+        catch(java.io.IOException e) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY,"Choose a valid PDF within the document size limit."); }
         String id=uid().replace("-","");
         com.mongodb.client.gridfs.GridFSBuckets.create(store.db,"checklist_guides").uploadFromStream(id,new java.io.ByteArrayInputStream(data),
                 new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(new Document("uploaded_by",a.id())));

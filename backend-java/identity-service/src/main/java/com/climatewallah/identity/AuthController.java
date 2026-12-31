@@ -57,17 +57,17 @@ final class AuthController {
     }
 
     @PostMapping("/logout")
-    Map<String,Boolean> logout(HttpServletRequest req, HttpServletResponse resp) {
+    Map<String,String> logout(HttpServletRequest req, HttpServletResponse resp) {
         sessions.logout(req, resp);
-        return Map.of("ok", true);
+        return Map.of("message", "Logged out");
     }
 
     @PostMapping(value="/password/reset", consumes="application/json")
-    Map<String,Boolean> reset(@Valid @RequestBody Reset input) {
+    Map<String,String> reset(@Valid @RequestBody Reset input) {
         if (!input.new_password().equals(input.confirm_password())
                 || input.new_password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         accounts.reset(input.identifier(), input.otp(), input.new_password());
-        return Map.of("ok", true);
+        return Map.of("message", "Password reset successfully. You can now sign in.");
     }
 }

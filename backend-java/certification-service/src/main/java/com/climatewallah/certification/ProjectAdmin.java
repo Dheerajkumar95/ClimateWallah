@@ -22,7 +22,7 @@ final class ProjectAdmin {
     @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
     private static final List<String> ACTIVE=List.of("draft","assigned","under_review","changes_requested");
     private static final List<String> DONE=List.of("forwarded","certified","rejected");
-    private static final String PROFILE="id name email phone city state public_id organization reviewer_status active email_verified available project_types rating_systems specialisation experience_years max_workload requires_subscription created_at updated_at is_demo demo_batch_id";
+    private static final String PROFILE="id name email phone city state public_id organization reviewer_status active email_verified available project_types rating_systems specialisation specialization qualification experience experience_years role address bio designation registration_source reviewer_admin_comment reviewed_at reviewed_by approved_at guidelines_accepted_at last_login_at max_workload requires_subscription created_at updated_at is_demo demo_batch_id";
     private static long num(Document row,String key,long fallback) {
         return row.get(key) instanceof Number n?n.longValue():fallback;
     }
@@ -31,9 +31,10 @@ final class ProjectAdmin {
                 && num(policy,"reviewer_monthly_plan_paise",29900)>0;
     }
     private static Document subscription(Document u,Document policy) {
-        if (!needsPlan(u,policy)) return new Document("active",true).append("status","active").append("grandfathered",true);
+        if (!needsPlan(u,policy)) return new Document("active",true).append("status","active").append("grandfathered",true)
+                .append("ends_at",null).append("days_remaining",null);
         var sub=doc(u,"subscription");
-        var state=pick(sub,"ends_at starts_at");
+        var state=pick(sub,"starts_at").append("ends_at",sub.get("ends_at"));
         try {
             long seconds=java.time.Duration.between(java.time.Instant.now(),java.time.Instant.parse(sub.getString("ends_at"))).getSeconds();
             boolean active=seconds>0 && "active".equals(sub.get("status"));
@@ -57,7 +58,7 @@ final class ProjectAdmin {
     }
     private Document account(String id,String role) {
         var user=store.users.find(and(eq("id",id),eq("role",role))).first();
-        require(user!=null,NOT_FOUND);
+        require(user!=null,NOT_FOUND,role.equals("client")?"Client not found":"Reviewer not found");
         return user;
     }
     private List<Document> directory(String role) {
@@ -81,6 +82,11 @@ final class ProjectAdmin {
                     if (ACTIVE.contains(group.get("status"))) totals[1]+=n;
                     if (DONE.contains(group.get("status"))) totals[2]+=n;
                 });
+        // The existing page filters on these lists, so absent values stay explicit.
+        if (reviewers) users.forEach(u->{
+            for (String key:List.of("project_types","rating_systems")) u.putIfAbsent(key,List.of());
+            u.putIfAbsent("specialisation",null);
+        });
         return users.stream().map(u->{
             var totals=counts.getOrDefault(u.getString("id"),new long[3]);
             return reviewers?reviewer(u,policy,totals[1],totals[2]):pick(u,PROFILE).append("project_count",totals[0]);
@@ -92,12 +98,18 @@ final class ProjectAdmin {
     List<Document> reviewers(@RequestAttribute("actor") Actor a) { a.only("admin"); return directory("reviewer"); }
     @GetMapping("/admin/portal/certification-projects/assignment/options")
     List<Document> options(@RequestAttribute("actor") Actor a) {
-        return reviewers(a).stream().map(u->pick(u,"id name is_demo demo_batch_id specialisation project_types active_assignments max_workload available eligibility_reason")).toList();
+        return reviewers(a).stream().map(u->{
+            var row=new Document();
+            for (String key:"id name is_demo demo_batch_id specialisation project_types active_assignments max_workload available eligibility_reason".split(" "))
+                row.put(key,u.get(key));
+            return row;
+        }).toList();
     }
     private Document profile(String id,String role) {
         var user=account(id,role);
         boolean rev=role.equals("reviewer");
         var counts=new Document();
+        if (!rev) for (String state:"draft submitted assigned under_review changes_requested forwarded certified rejected".split(" ")) counts.put(state,0L);
         var projects=new ArrayList<Document>();
         String other=rev?"client":"reviewer";
         var ids=new HashSet<String>();
@@ -117,10 +129,10 @@ final class ProjectAdmin {
         var out=rev?reviewer(user,store.policy(),ACTIVE.stream().mapToLong(k->num(counts,k,0)).sum(),
                 DONE.stream().mapToLong(k->num(counts,k,0)).sum()):pick(user,PROFILE);
         if (rev) {
-            out.put("documents",store.identity.getCollection("reviewer_documents").find(eq("reviewer_id",id))
-                    .projection(new Document("_id",0).append("key",0)).limit(100).into(new ArrayList<>()));
+            out.put("documents",store.pay.getCollection("reviewer_documents").find(eq("reviewer_id",id))
+                    .projection(new Document("_id",0).append("key",0)).sort(new Document("uploaded_at",-1)).limit(100).into(new ArrayList<>()));
             out.put("earnings",store.pay.getCollection("reviewer_earnings").find(eq("reviewer_id",id))
-                    .projection(new Document("_id",0)).limit(1000).into(new ArrayList<>()));
+                    .projection(new Document("_id",0)).sort(new Document("created_at",-1)).limit(500).into(new ArrayList<>()));
         }
         return out.append("projects",projects).append("project_count",projects.size()).append("status_counts",counts);
     }
@@ -197,21 +209,38 @@ final class ProjectAdmin {
         var p=store.load(id,a,"admin");
         boolean draft="draft".equals(p.get("status")),replace=p.get("reviewer_id")!=null;
         long revision=num(p,"assignment_version",0);
-        require(Objects.equals(p.get("reviewer_id"),b.get("previous_id")) && !target.equals(p.get("reviewer_id"))
-                && b.getOrDefault("assignment_version",0) instanceof Number v && v.doubleValue()==revision,CONFLICT);
-        require((ACTIVE.contains(p.get("status")) || "submitted".equals(p.get("status")))
-                && (!draft || yes(p,"draft_authorized") && !yes(template(p),"under_configuration")),CONFLICT);
-        if (replace) require(yes(b,"confirmed") && !text(b,"reason",1,500).isEmpty(),UNPROCESSABLE_ENTITY);
+        var previous=p.get("reviewer_id");
+        require(Objects.equals(p.get("reviewer_id"),b.get("previous_id"))
+                && b.getOrDefault("assignment_version",0) instanceof Number v && v.doubleValue()==revision,CONFLICT,
+                "The assignment changed. Refresh and select the professional again.");
+        if (replace) require(yes(b,"confirmed") && !text(b,"reason",0,500).isEmpty(),UNPROCESSABLE_ENTITY,
+                "Enter a reason and confirm the transfer of access.");
+        require(!draft || yes(p,"draft_authorized"),CONFLICT,"Client authorization is required for draft assignments.");
+        require(ACTIVE.contains(p.get("status")) || "submitted".equals(p.get("status")),CONFLICT,"Locked or completed work cannot be reassigned.");
+        require(!target.equals(p.get("reviewer_id")),CONFLICT,"This reviewer is already assigned.");
+        require(!draft || !yes(template(p),"under_configuration"),CONFLICT,"Checklist under configuration.");
         var u=account(target,"reviewer");
         var policy=store.policy();
-        require(!Boolean.FALSE.equals(u.get("active")) && yes(reviewer(u,policy,activeCount(target),0),"available"),CONFLICT);
+        require(!Boolean.FALSE.equals(u.get("active")),CONFLICT,"Reviewer account is inactive.");
+        require(!Boolean.FALSE.equals(u.get("available")),CONFLICT,"Reviewer is unavailable.");
+        var candidate=reviewer(u,policy,activeCount(target),0);
+        require(yes(candidate,"eligible"),CONFLICT,candidate.getString("eligibility_reason"));
+        require(yes(candidate,"available"),CONFLICT,"Reviewer has reached the maximum active workload.");
         require(yes(p,"is_demo")==yes(u,"is_demo") && Objects.equals(p.get("demo_batch_id"),u.get("demo_batch_id")),FORBIDDEN);
         String status=replace?p.getString("status"):draft?"draft":"assigned";
-        var assignment=new Document("assigned_at",now()).append("instructions",b.get("instructions")==null?"":text(b,"instructions",0,1000))
-                .append("priority",text(b,"priority",0,30)).append("due_date",b.get("due_date"));
+        var assignment=new Document("assigned_at",now()).append("instructions",b.get("instructions")==null?null:text(b,"instructions",0,1000))
+                .append("priority",b.containsKey("priority")?text(b,"priority",0,30):"normal").append("due_date",b.get("due_date"));
         var history=new Document("id",uid()).append("action",replace?"reassigned":"assigned").append("at",now()).append("by",a.name())
                 .append("previous_reviewer_id",p.get("reviewer_id")).append("reviewer_id",target).append("reviewer_name",u.get("name"))
-                .append("before",p.get("assignment")).append("after",assignment).append("version",revision+1).append("reason",b.get("reason"));
+                .append("version",revision+1);
+        String oldName=null;
+        if (replace) {
+            var prior=store.users.find(eq("id",previous)).projection(new Document("name",1)).first();
+            oldName=prior==null?Objects.toString(previous):named(prior,Objects.toString(previous));
+            history.append("before",p.get("assignment")).append("after",assignment).append("reason",text(b,"reason",1,500))
+                    .append("admin_id",a.id()).append("status",status).append("previous_name",oldName).append("new_name",u.get("name"));
+        } else history.append("due_date",assignment.get("due_date")).append("priority",assignment.get("priority"))
+                .append("instructions",assignment.get("instructions"));
         var set=new Document("reviewer_id",target).append("assignment_version",revision+1).append("assignment",assignment)
                 .append("status",status).append("assisted",draft && (!replace || p.get("expert_request")!=null)).append("draft_submit",false);
         if (draft) set.append("draft_professional",u.get("name")).append("draft_stage","In progress");
@@ -227,7 +256,8 @@ final class ProjectAdmin {
             reserved=r.getModifiedCount()==1;
         }
         try {
-            store.save(p,set,new Document("assignment_history",history).append("timeline",event(p,a,replace?"Reviewer reassigned":"Reviewer Assigned",status)));
+            store.save(p,set,new Document("assignment_history",history).append("timeline",event(p,a,replace?"Reviewer reassigned":"Reviewer Assigned",status,
+                    replace?oldName+" → "+u.get("name"):u.get("name"))));
         } catch (ResponseStatusException ex) {
             if (reserved && store.projects.find(and(eq("id",id),eq("reviewer_id",target))).first()==null)
                 plans.updateOne(eq("_id",key),new Document("$pull",new Document("projects",id)));
@@ -235,19 +265,37 @@ final class ProjectAdmin {
         }
         store.db.getCollection("review_assignments").insertOne(new Document("id",history.get("id")).append("project_id",id)
                 .append("reviewer_id",target).append("assigned_at",history.get("at")).append("assigned_by",a.id()));
-        store.notifyUser(target,"New project assigned",p);
-        store.notifyUser(p.getString("client_id"),replace?"Reviewer reassigned":"Reviewer assigned",p);
-        return new Document("assigned",true).append("reassigned",replace);
+        if (replace) {
+            String name=named(p,"Project");
+            store.notice((String)previous,"Assignment ended",name+" · Your project access has ended.","info",null);
+            store.notice(target,"Project reassigned to you",name+" · Review the existing work and handover.","info","/reviewer/projects/"+id);
+            store.notice(p.getString("client_id"),"Reviewer changed",name+" · "+oldName+" → "+u.get("name"),"info","/portal/projects/"+id);
+            store.audit(a,"reviewer_reassigned",id,"Reviewer changed",new Document("before",previous).append("after",target));
+        } else {
+            store.notice(target,"New project assignment","You have been assigned to "+named(p,"a certification project")
+                    +". Due: "+(b.get("due_date")==null?"not specified":b.get("due_date"))+".","info",null);
+            store.notice(p.getString("client_id"),"Reviewer assigned","A reviewer has been assigned to "+named(p,"your project")+".","success",null);
+            store.audit(a,"reviewer_assigned",id,"Reviewer assignment updated",new Document("reviewer_id",target)
+                    .append("due_date",b.get("due_date")).append("priority",assignment.get("priority")));
+        }
+        var result=new Document("assigned",true).append("reassigned",replace);
+        return replace?result.append("ok",true).append("notifications_sent",true).append("assignment_version",revision+1):result;
     }
     @PostMapping("/admin/portal/projects/{project_id}/unassign")
     Document unassign(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestParam(defaultValue="0") long assignment_version) {
         var p=store.load(project_id,a,"admin");
-        require(p.get("reviewer_id")!=null && assignment_version==num(p,"assignment_version",0)
-                && List.of("assigned","under_review","changes_requested").contains(p.get("status")),CONFLICT);
+        require(p.get("reviewer_id")!=null,CONFLICT,"No reviewer assigned.");
+        require(List.of("submitted","assigned","under_review","changes_requested").contains(p.get("status")),CONFLICT,
+                "A completed review cannot be reopened by unassigning its reviewer.");
+        require(assignment_version==num(p,"assignment_version",0),CONFLICT,"Assignment changed. Refresh before removing.");
+        String previous=p.getString("reviewer_id");
         var history=new Document("id",uid()).append("action","removed").append("reviewer_id",p.get("reviewer_id")).append("at",now()).append("by",a.name());
         store.save(p,new Document("reviewer_id",null).append("assignment",null).append("assisted",false).append("draft_submit",false)
                 .append("status","submitted").append("assignment_version",assignment_version+1),
-                new Document("assignment_history",history).append("timeline",event(p,a,"Reviewer removed","submitted")));
+                new Document("assignment_history",history).append("timeline",event(p,a,"Reviewer Removed","submitted")));
+        store.notice(previous,"Assignment removed","Your assignment for "+named(p,"a project")+" has been removed by Admin.","warning",null);
+        store.notice(p.getString("client_id"),"Reviewer assignment updated","The reviewer assignment for "+named(p,"your project")+" is being updated.","warning",null);
+        store.audit(a,"reviewer_unassigned",project_id,"Reviewer removed from project",new Document("previous_reviewer_id",previous));
         return new Document("unassigned",true);
     }
     private Document statuses() {

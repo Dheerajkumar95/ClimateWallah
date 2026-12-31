@@ -36,6 +36,8 @@ final class ProjectStore {
             projects.createIndex(new Document("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             projects.createIndex(new Document("reviewer_id",1).append("submitted_at",-1));
             projects.createIndex(new Document("client_id",1).append("created_at",-1));
+            for(String field:List.of("created_at","updated_at"))projects.createIndex(new Document(field,1));
+            projects.createIndex(new Document("status",1).append("updated_at",-1));
             for(var p:projects.find(exists("pending_review_earning.id")).projection(new Document("id",1).append("pending_review_earning",1)))
                 ReviewEarnings.deliver(this,p);
             var messages=db.getCollection("room_messages");
@@ -44,6 +46,8 @@ final class ProjectStore {
                 messages.createIndex(new Document("project",1).append("kind",1).append(key,-1).append("id",-1));
                 messages.createIndex(new Document("project",1).append(key,-1).append("id",-1));
             }
+            com.climatewallah.platform.web.Indexes.unique(identity.getCollection("team_members"),new Document("id",1),null);
+            db.getCollection("certification_files.files").createIndex(new Document("metadata.project_id",1).append("metadata.id",1));
             identity.getCollection("team_members").createIndex(new Document("owner",1).append("status",1).append("uid",1));
         }
     }
@@ -90,11 +94,19 @@ final class ProjectStore {
         return yes(p,"complimentary_submission") || yes(doc(p,"expert_request"),"complimentary");
     }
     static void editable(Document p) {
-        require(List.of("draft","changes_requested").contains(p.get("status")) && !yes(template(p),"under_configuration"),CONFLICT);
+        editable(p,"Project can no longer be edited.");
+    }
+    static void editable(Document p,String locked) {
+        require(!yes(template(p),"under_configuration"),CONFLICT,"Checklist under configuration.");
+        require(List.of("draft","changes_requested").contains(p.get("status")),CONFLICT,locked);
     }
     static Document event(Document p,Actor a,String title,String state) {
         return new Document("event",title).append("actor_id",a.id()).append("actor",a.name())
                 .append("at",now()).append("from",p.get("status")).append("to",state);
+    }
+    static Document event(Document p,Actor a,String title,String state,Object note) {
+        var row=event(p,a,title,state);
+        return note==null || note.toString().isEmpty()?row:row.append("note",note);
     }
     void save(Document p,Document set,Document push) {
         var guard=new Document();
@@ -106,13 +118,34 @@ final class ProjectStore {
         require(projects.updateOne(guard,update).getMatchedCount()==1,CONFLICT);
         p.putAll(set);
     }
+    /** Sensitive decisions appear on the existing audit page, which the payment data owner serves. */
+    void audit(Actor a,String action,String project,String summary,Document metadata) {
+        var who=identity.getCollection("admins").find(eq("id",a.id())).projection(new Document("email",1)).first();
+        pay.getCollection("audit_logs").insertOne(new Document("id",uid()).append("actor_id",a.id())
+                .append("actor_email",who==null?null:who.get("email")).append("actor_role",a.role()).append("action",action)
+                .append("entity_type","certification_project").append("entity_id",project).append("summary",summary)
+                .append("metadata",metadata).append("created_at",now()));
+    }
     void notifyUser(String id,String title,Document p) {
         notifyUser(id,title,p,null);
     }
     void notifyUser(String id,String title,Document p,String href) {
+        notice(id,title,Objects.toString(p.get("name"),""),"info",href);
+    }
+    /** Room events link to the workspace, as in the existing application. */
+    void roomNotice(String id,String title,String href) {
+        notice(id,title,"Open the project workspace for details.","info",href);
+    }
+    void notice(String id,String title,String message,String level,String href) {
         if (id==null) return;
         String key=uid();
-        views.getCollection("notifications").insertOne(new Document("id",key).append("key",key).append("user_id",id)
-                .append("title",title).append("href",href).append("message",p.get("name")).append("read",false).append("level","info").append("created_at",now()));
+        var row=new Document("id",key).append("key",key).append("user_id",id).append("title",title).append("message",message)
+                .append("read",false).append("level",level).append("created_at",now());
+        if (href!=null) row.append("href",href);
+        views.getCollection("notifications").insertOne(row);
+    }
+    static String named(Document p,String fallback) {
+        String name=Objects.toString(p.get("name"),"");
+        return name.isBlank()?fallback:name;
     }
 }

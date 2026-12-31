@@ -20,6 +20,10 @@ final class Checklist {
     static void require(boolean ok,org.springframework.http.HttpStatus status) {
         if (!ok) throw new ResponseStatusException(status);
     }
+    /** Use this form where the person needs the reason to correct their input. */
+    static void require(boolean ok,org.springframework.http.HttpStatus status,String reason) {
+        if (!ok) throw new ResponseStatusException(status,reason);
+    }
     static Document doc(Document p,String key) {
         return p.get(key) instanceof Document d?d:new Document();
     }
@@ -91,12 +95,16 @@ final class Checklist {
     static Document score(Document p) { return score(p,doc(p,"responses"),"claimed_points"); }
     static boolean claimed(Document value,String field) { return value.get(field) instanceof Number n && n.doubleValue()>0; }
     static Document validate(Document row,Document input,String field,String occupancy) {
-        require(row!=null && input.getOrDefault("met",false) instanceof Boolean,UNPROCESSABLE_ENTITY);
+        boolean claim=field.equals("claimed_points");
+        require(row!=null,UNPROCESSABLE_ENTITY,claim?"Unknown criterion for this section.":"Unknown score or criterion.");
+        require(input.getOrDefault("met",false) instanceof Boolean,UNPROCESSABLE_ENTITY,"Invalid checklist response.");
         Object points=input.getOrDefault(field,0);
         if (!field.equals("claimed_points") && "".equals(points)) points=0;
         double max=yes(row,"mandatory")?0:((Number)row.get("max_points")).doubleValue();
-        require(points instanceof Number n && n.doubleValue()>=0 && n.doubleValue()<=max &&
-                (!row.getString("id").startsWith("gnb4-") || n.doubleValue()==Math.floor(n.doubleValue())),UNPROCESSABLE_ENTITY);
+        Object limit=yes(row,"mandatory")?0:row.get("max_points");
+        require(points instanceof Number n && n.doubleValue()>=0 && n.doubleValue()<=max,UNPROCESSABLE_ENTITY,"Points must be between 0 and "+limit+".");
+        require(!row.getString("id").startsWith("gnb4-") || ((Number)points).doubleValue()==Math.floor(((Number)points).doubleValue()),
+                UNPROCESSABLE_ENTITY,"Claim whole points for this checklist.");
         if (!field.equals("claimed_points")) {
             var rec=yes(row,"mandatory")?new Document("met",yes(input,"met")):new Document(field,points);
             if (input.containsKey("feedback")) rec.put("feedback",text(input,"feedback",0,2000));
@@ -109,7 +117,8 @@ final class Checklist {
                 case "gnb4-ee-credit-3" -> List.of("onsite","offsite","combined");
                 default -> List.<String>of();
             };
-            require(input.get("pathway") instanceof String path && paths.contains(path),UNPROCESSABLE_ENTITY);
+            require(input.get("pathway") instanceof String path && paths.contains(path),UNPROCESSABLE_ENTITY,
+                    "Invalid calculation method for this criterion and occupancy.");
         }
         require(input.getOrDefault("inputs",List.of()) instanceof List<?> cells && cells.size()<=20 &&
                 cells.stream().allMatch(x->x==null || x instanceof Boolean || x instanceof String s && s.length()<=40),UNPROCESSABLE_ENTITY);

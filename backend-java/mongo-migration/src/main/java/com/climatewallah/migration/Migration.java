@@ -8,7 +8,7 @@ import org.bson.RawBsonDocument;
 import java.util.*;
 
 public final class Migration {
-    enum Mode { PLAN, COPY, VERIFY }
+    enum Mode { PLAN, RECONCILE, COPY, VERIFY }
 
     public static void main(String[] args) {
         try {
@@ -36,6 +36,10 @@ public final class Migration {
 
     static void execute(MongoClient client, String source, String run, Mode mode) {
         var db = client.getDatabase(source);
+        if (mode == Mode.RECONCILE) {
+            Reconcile.run(db).forEach(System.out::println);
+            return;
+        }
         var names = db.listCollectionNames().into(new TreeSet<>());
         var targets = new TreeMap<String, String>();
         for (String name : names) {

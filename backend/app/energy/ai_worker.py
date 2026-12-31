@@ -112,10 +112,10 @@ async def analyze_snapshot(snapshot, provider=gemini, timeout=MODEL_TIMEOUT):
     if snapshot["consent"]:
         status, narrative = await explain(result, provider, timeout)
     stamp = datetime.now(timezone.utc).isoformat()
-    message = {"generated": "Explanation generated from verified results.",
-               "not_requested": "Verified calculations only. No explanation requested.",
-               "not_configured": "AI is not configured. Verified calculations remain available.",
-               "failed": "AI explanation unavailable. Verified calculations remain available."}[status]
+    message = {"generated": "Gemini explanation generated from the calculated findings. Numeric results remain the verified calculation outputs.",
+               "not_requested": "Analysis uses confirmed data and verified calculation rules. Gemini explanation was not requested.",
+               "not_configured": "Gemini is not configured. The verified calculation report is available; an administrator can configure AI in Settings.",
+               "failed": "Gemini explanation is unavailable. Verified calculations remain available; check the configured model, key and quota."}[status]
     return dict(result, id=snapshot["eventId"], audit_id=audit["id"], input_revision=snapshot["revision"],
                 name=audit.get("name"), city=audit.get("city"), start=audit["start"],
                 generated_at=stamp, created_at=stamp, generated_by=snapshot["actor"]["id"],

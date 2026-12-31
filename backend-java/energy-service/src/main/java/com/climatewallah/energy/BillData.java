@@ -21,7 +21,8 @@ final class BillData {
             +"excess_demand_penalty low_pf_surcharge late_fee rebate arrears load_factor meter_multiplier").split(" ");
     private final String token;
     private final URI endpoint;
-    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+    // The Python worker accepts HTTP/1.1. An upgrade offer makes production uvicorn drop the request body.
+    private final HttpClient client=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     BillData(@Value("${CW_AI_BRIDGE_TOKEN:}") String token,@Value("${CW_AI_BRIDGE_PORT:18912}") int port) {

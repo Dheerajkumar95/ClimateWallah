@@ -63,7 +63,7 @@ final class AvatarImage {
                 return out.toByteArray();
             } finally { reader.dispose(); }
         } catch (IOException | ImageProcessingException | RuntimeException bad) {
-            throw new ResponseStatusException(BAD_REQUEST,"Unsupported or invalid profile image");
+            throw new ResponseStatusException(BAD_REQUEST,"The file is not a supported image");
         }
     }
 }

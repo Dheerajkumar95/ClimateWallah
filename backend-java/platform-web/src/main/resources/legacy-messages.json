@@ -1,0 +1,605 @@
+{
+ "DELETE /api/admin/portal/reviewers/{reviewer_id}": {
+  "404": "Active reviewer not found"
+ },
+ "DELETE /api/client/projects/{project_id}": {
+  "404": "Project not found"
+ },
+ "DELETE /api/collaboration/{pid}/members/{uid}": {
+  "403": "Team management permission required.",
+  "409": "Project changed. Reopen the workspace before editing."
+ },
+ "DELETE /api/energy/audits/{id}": {
+  "403": "Audit access denied",
+  "404": "Audit not found"
+ },
+ "GET /api/access/admins/{key}/history": {
+  "404": "Account unavailable."
+ },
+ "GET /api/admin/enquiries/{eid}": {
+  "404": "Not found"
+ },
+ "GET /api/admin/portal/certification-projects/{project_id}": {
+  "404": "Project not found"
+ },
+ "GET /api/admin/portal/checklists/{certification_code}/{project_type}": {
+  "404": "Certification type not found."
+ },
+ "GET /api/admin/portal/checklists/{project_type}": {
+  "404": "Certification type not found."
+ },
+ "GET /api/admin/portal/clients/{client_id}": {
+  "404": "Client not found"
+ },
+ "GET /api/admin/portal/reviewers/{reviewer_id}": {
+  "404": "Reviewer not found"
+ },
+ "GET /api/checklist-guides/{guide_id}": {
+  "404": "Guide not found."
+ },
+ "GET /api/client/invoices/{order_id}/pdf": {
+  "404": "Paid invoice not found."
+ },
+ "GET /api/client/projects/{project_id}": {
+  "404": "Project not found"
+ },
+ "GET /api/client/projects/{project_id}/assessment": {
+  "404": "Project not found"
+ },
+ "GET /api/client/projects/{project_id}/assessment/{slug}": {
+  "403": "This section is locked. Complete the previous sections first.",
+  "409": "Checklist under configuration for this project type."
+ },
+ "GET /api/client/projects/{project_id}/handoff": {
+  "404": "Project not found"
+ },
+ "GET /api/client/projects/{project_id}/review-quote": {
+  "404": "Project not found",
+  "409": "This project is not ready for review submission."
+ },
+ "GET /api/client/projects/{project_id}/template": {
+  "404": "Project not found"
+ },
+ "GET /api/collaboration/{pid}": {
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/access": {
+  "403": "Team management permission required.",
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/agenda": {
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/award/status": {
+  "403": "Owner or administrator required.",
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/draft-work": {
+  "403": "Use the shared workspace.",
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/feed": {
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/library": {
+  "403": "Only the owner of an editable project can reuse evidence.",
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/messages": {
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/project-files": {
+  "403": "Use the assigned assessment sections."
+ },
+ "GET /api/collaboration/{pid}/readiness": {
+  "403": "Owner or review access required.",
+  "404": "Project unavailable."
+ },
+ "GET /api/collaboration/{pid}/v1/passport": {
+  "403": "Project owner, reviewer or administrator required.",
+  "404": "Project unavailable."
+ },
+ "GET /api/energy/auditors/{id}/credentials/{docid}": {
+  "403": "Forbidden",
+  "404": "Credential not found"
+ },
+ "GET /api/energy/audits/{id}": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/access": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/analysis/pdf": {
+  "409": "Generate a current analysis before downloading the report. Changed inputs require regeneration."
+ },
+ "GET /api/energy/audits/{id}/documents": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/draft-work": {
+  "403": "Audit access denied",
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/form": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/professional-reviews": {
+  "403": "Audit access denied",
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/professional-reviews/{rid}/pdf": {
+  "403": "Audit access denied",
+  "409": "This review has not been issued",
+  "410": "Review has been revoked"
+ },
+ "GET /api/energy/audits/{id}/report": {
+  "403": "Audit access denied",
+  "404": "Audit not found",
+  "409": "Generate a current analysis before downloading the report. Changed inputs require regeneration."
+ },
+ "GET /api/energy/audits/{id}/room": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/room/activity": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/room/feed": {
+  "404": "Audit not found"
+ },
+ "GET /api/energy/audits/{id}/v1/monthly-consumption": {
+  "409": "Set the reporting period first."
+ },
+ "GET /api/energy/verify/{rid}": {
+  "404": "Record not found"
+ },
+ "GET /api/payments/orders/{internal_id}/status": {
+  "404": "Payment order not found."
+ },
+ "GET /api/public/blogs/{slug}": {
+  "404": "Post not found"
+ },
+ "GET /api/public/certification-types/{code}": {
+  "404": "Certification type not found"
+ },
+ "GET /api/public/industries/{slug}": {
+  "404": "Industry not found"
+ },
+ "GET /api/public/legal/{slug}": {
+  "404": "Not found"
+ },
+ "GET /api/public/projects/{slug}": {
+  "404": "Project not found"
+ },
+ "GET /api/public/services/{slug}": {
+  "404": "Service not found"
+ },
+ "GET /api/reviewer/invoices/{order_id}/pdf": {
+  "404": "Paid invoice not found."
+ },
+ "GET /api/reviewer/payments/orders/{internal_id}/status": {
+  "404": "Payment order not found."
+ },
+ "GET /api/reviewer/projects/{project_id}": {
+  "404": "Assignment not found"
+ },
+ "GET /api/uploads/documents/{filename}": {
+  "404": "File not found"
+ },
+ "GET /api/uploads/evidence/preview/{pid}/{source}/{fid}": {
+  "404": "Attachment no longer available."
+ },
+ "GET /api/uploads/images/{filename}": {
+  "404": "File not found"
+ },
+ "GET /api/uploads/payment/{filename}": {
+  "404": "File not found"
+ },
+ "GET /api/workspace/dashboard": {
+  "404": "Building not found"
+ },
+ "GET /api/workspace/profile/avatar": {
+  "404": "No profile photo"
+ },
+ "PATCH /api/admin/bookings/{bid}": {
+  "404": "Not found"
+ },
+ "PATCH /api/admin/enquiries/{eid}": {
+  "400": "Nothing to update",
+  "404": "Not found"
+ },
+ "PATCH /api/admin/leads/{lid}": {
+  "404": "Not found"
+ },
+ "PATCH /api/admin/portal/reviewers/{reviewer_id}/password": {
+  "400": "Passwords do not match.",
+  "404": "Active reviewer not found"
+ },
+ "PATCH /api/admin/{coll}/reorder/apply": {
+  "400": "Invalid collection"
+ },
+ "PATCH /api/energy/audits/{id}/actions/{aid}": {
+  "404": "Action not found"
+ },
+ "PATCH /api/energy/audits/{id}/workbook": {
+  "403": "Audit access denied",
+  "409": "Use the building-data steps for this audit"
+ },
+ "POST /api/access/admins": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/auth/change-password": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/auth/login": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/auth/logout": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/capability-profile": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/certification-types": {
+  "400": "A certification code is required.",
+  "404": "Audit not found",
+  "409": "Certification type already exists."
+ },
+ "POST /api/admin/portal/checklist-guides": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/payment-settings/test-razorpay": {
+  "400": "Razorpay credentials are not configured.",
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/payouts/earnings/{earning_id}/approve": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/payouts/{payout_id}/mark-paid": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/reviewer-welcome-pdf": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/portal/reviewers": {
+  "404": "Audit not found",
+  "409": "An account with this email already exists."
+ },
+ "POST /api/admin/uploads": {
+  "404": "Audit not found"
+ },
+ "POST /api/admin/uploads/document": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/client/register": {
+  "404": "Audit not found",
+  "409": "An account with this email already exists."
+ },
+ "POST /api/auth/client/verify-otp": {
+  "409": "An account with this email already exists.",
+  "410": "Code expired. Please request a new one.",
+  "429": "Too many verification attempts. Please try again later."
+ },
+ "POST /api/auth/login": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/logout": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/password/forgot": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/password/resend": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/password/reset": {
+  "404": "Audit not found",
+  "410": "Code expired. Please request a new one.",
+  "429": "Too many verification attempts. Please try again later."
+ },
+ "POST /api/auth/refresh": {
+  "404": "Audit not found"
+ },
+ "POST /api/auth/reviewer/register": {
+  "400": "Select only active certification systems.",
+  "404": "Audit not found",
+  "409": "An account with this email already exists."
+ },
+ "POST /api/auth/reviewer/verify-otp": {
+  "409": "An account with this email already exists.",
+  "410": "Code expired. Please register again.",
+  "429": "Too many verification attempts. Please try again later."
+ },
+ "POST /api/client/notifications/{notification_id}/read": {
+  "404": "Audit not found"
+ },
+ "POST /api/client/projects": {
+  "404": "Audit not found"
+ },
+ "POST /api/client/projects/{project_id}/submit": {
+  "400": "All mandatory criteria must be marked as met before submitting."
+ },
+ "POST /api/collaboration/{pid}/accept": {
+  "404": "Audit not found"
+ },
+ "POST /api/collaboration/{pid}/award/upload": {
+  "409": "Verified record is locked."
+ },
+ "POST /api/collaboration/{pid}/complete-section/{section_id}": {
+  "400": "Complete the mandatory requirements in this section first."
+ },
+ "POST /api/collaboration/{pid}/contribute/file": {
+  "409": "Project changed. Reopen the workspace before editing."
+ },
+ "POST /api/collaboration/{pid}/correction/{key}": {
+  "404": "Audit not found"
+ },
+ "POST /api/collaboration/{pid}/decision/{key}": {
+  "404": "Audit not found"
+ },
+ "POST /api/collaboration/{pid}/decline": {
+  "404": "Audit not found"
+ },
+ "POST /api/collaboration/{pid}/v1/evidence/{fid}/screen": {
+  "413": "AI review accepts files up to 5 MB."
+ },
+ "POST /api/energy/admin/ai-settings/test": {
+  "404": "Audit not found",
+  "409": "Enable AI and save a key first"
+ },
+ "POST /api/energy/auditor/apply": {
+  "404": "Audit not found",
+  "409": "Account already exists; use account recovery",
+  "429": "Please wait before requesting another code"
+ },
+ "POST /api/energy/auditor/credentials": {
+  "400": "PDF document required",
+  "404": "Audit not found",
+  "413": "Credential exceeds 5 MB"
+ },
+ "POST /api/energy/auditor/notifications/{id}/read": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/auditor/verify": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/auditors": {
+  "404": "Audit not found",
+  "409": "Email already registered"
+ },
+ "POST /api/energy/audits": {
+  "400": "Choose a valid starting month"
+ },
+ "POST /api/energy/audits/{id}/actions": {
+  "400": "Choose a valid deadline",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/analysis/generate": {
+  "400": "Choose the first month of the twelve-month audit period",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/assets": {
+  "400": "Asset tag required",
+  "404": "Audit not found",
+  "409": "Asset tag already exists"
+ },
+ "POST /api/energy/audits/{id}/assets/scan": {
+  "404": "Audit not found",
+  "413": "Image exceeds 5 MB"
+ },
+ "POST /api/energy/audits/{id}/assign": {
+  "400": "Approved auditor required",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/bills": {
+  "404": "Audit not found",
+  "413": "Bill exceeds 10 MB"
+ },
+ "POST /api/energy/audits/{id}/documents": {
+  "404": "Audit not found",
+  "409": "This audit already has 100 supporting files",
+  "413": "Document exceeds 10 MB"
+ },
+ "POST /api/energy/audits/{id}/messages": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/professional-review": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/professional-reviews/{rid}/revoke": {
+  "404": "Audit not found",
+  "409": "Review not found or already revoked"
+ },
+ "POST /api/energy/audits/{id}/professional-reviews/{rid}/sign": {
+  "404": "Audit not found",
+  "413": "Image exceeds 1 MB"
+ },
+ "POST /api/energy/audits/{id}/requests": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/requests/{rid}/resolve": {
+  "400": "Describe how the request was resolved",
+  "404": "Audit not found",
+  "409": "Request not found or already resolved"
+ },
+ "POST /api/energy/audits/{id}/requests/{rid}/respond": {
+  "400": "Write a response before submitting",
+  "404": "Audit not found",
+  "409": "Request not found or already resolved"
+ },
+ "POST /api/energy/audits/{id}/review/start": {
+  "404": "Audit not found",
+  "409": "This audit is already under review or cannot be started in its current state."
+ },
+ "POST /api/energy/audits/{id}/room/messages": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/scenarios": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/submit": {
+  "400": "Choose the first month of the twelve-month audit period",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/visits": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/visits/{vid}/accept": {
+  "400": "Invalid slot",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/audits/{id}/visits/{vid}/cancel": {
+  "404": "Audit not found",
+  "409": "Visit cannot be cancelled"
+ },
+ "POST /api/energy/audits/{id}/visits/{vid}/complete": {
+  "404": "Audit not found",
+  "409": "Confirmed visit must take place before completion"
+ },
+ "POST /api/energy/audits/{id}/workbook": {
+  "400": "Invalid workbook or template",
+  "404": "Audit not found",
+  "409": "Use the building-data steps for this audit; Excel import is not available",
+  "413": "Workbook exceeds 5 MB"
+ },
+ "POST /api/energy/buildings": {
+  "404": "Audit not found"
+ },
+ "POST /api/energy/drafts": {
+  "400": "Choose a valid starting month",
+  "404": "Audit not found"
+ },
+ "POST /api/energy/tariffs": {
+  "404": "Audit not found",
+  "409": "Overlapping approved tariff period"
+ },
+ "POST /api/professional/auditor-order": {
+  "400": "Unsupported payment method."
+ },
+ "POST /api/public/assessment": {
+  "404": "Audit not found"
+ },
+ "POST /api/public/bookings": {
+  "404": "Audit not found",
+  "429": "Too many submissions. Please try again shortly."
+ },
+ "POST /api/public/certification-finder": {
+  "404": "Audit not found"
+ },
+ "POST /api/public/enquiries": {
+  "400": "Duplicate submission detected.",
+  "404": "Audit not found",
+  "429": "Too many submissions. Please try again shortly."
+ },
+ "POST /api/reviewer/notifications/{notification_id}/read": {
+  "404": "Audit not found"
+ },
+ "POST /api/reviewer/onboarding/documents": {
+  "404": "Audit not found"
+ },
+ "POST /api/reviewer/onboarding/submit": {
+  "404": "Audit not found"
+ },
+ "POST /api/reviewer/plan-order": {
+  "400": "Unsupported payment method."
+ },
+ "POST /api/reviewer/projects/{project_id}/forward": {
+  "400": "Mark all mandatory criteria as met in your recommendation before forwarding."
+ },
+ "POST /api/reviewer/projects/{project_id}/submit-draft": {
+  "400": "All mandatory criteria must be marked as met before submitting."
+ },
+ "POST /api/team": {
+  "404": "Audit not found",
+  "409": "This person is already in your team or has an invitation."
+ },
+ "POST /api/tools/ghg/calculate": {
+  "404": "Audit not found"
+ },
+ "POST /api/webhooks/razorpayx": {
+  "404": "Audit not found"
+ },
+ "POST /api/workspace/notifications/read-all": {
+  "404": "Audit not found"
+ },
+ "POST /api/workspace/profile/avatar": {
+  "404": "Audit not found",
+  "413": "Profile photo must be 2 MB or smaller"
+ },
+ "PUT /api/access/admins/{key}": {
+  "404": "Delegated account not found."
+ },
+ "PUT /api/admin/overview/cards": {
+  "404": "Administrator unavailable."
+ },
+ "PUT /api/admin/portal/billing-settings": {
+  "403": "Only the Super Admin can set prices and plans."
+ },
+ "PUT /api/admin/portal/certification-types/{code}": {
+  "404": "Certification type not found"
+ },
+ "PUT /api/admin/portal/checklists/{certification_code}/{project_type}": {
+  "404": "Certification type not found."
+ },
+ "PUT /api/admin/portal/checklists/{project_type}": {
+  "404": "Certification type not found."
+ },
+ "PUT /api/client/projects/{project_id}/assessment/{slug}": {
+  "400": "Complete all mandatory (prerequisite) items in this section before continuing.",
+  "403": "This section is locked."
+ },
+ "PUT /api/client/projects/{project_id}/contacts": {
+  "404": "Project not found",
+  "409": "Project changed or locked. Refresh before editing."
+ },
+ "PUT /api/client/projects/{project_id}/responses": {
+  "404": "Project not found"
+ },
+ "PUT /api/collaboration/{pid}/access": {
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/assistance": {
+  "403": "Cannot change assistance.",
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/contribute": {
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/draft-work": {
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/info": {
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/members/{uid}": {
+  "403": "Cannot change this access.",
+  "404": "Project unavailable.",
+  "409": "Project changed. Reopen the workspace before editing."
+ },
+ "PUT /api/collaboration/{pid}/receipts": {
+  "404": "Project unavailable."
+ },
+ "PUT /api/collaboration/{pid}/tasks/{mid}": {
+  "403": "Read only."
+ },
+ "PUT /api/energy/audits/{id}/access": {
+  "404": "Audit not found"
+ },
+ "PUT /api/energy/audits/{id}/bills/{bid}/file": {
+  "400": "Only PDF bills are supported",
+  "413": "Bill exceeds 10 MB"
+ },
+ "PUT /api/energy/audits/{id}/draft-work": {
+  "404": "Audit not found"
+ },
+ "PUT /api/energy/audits/{id}/room/receipts": {
+  "404": "Audit not found"
+ },
+ "PUT /api/reviewer/projects/{project_id}/recommendations": {
+  "404": "Assignment not found"
+ },
+ "PUT /api/workspace/dashboard/preferences": {
+  "404": "Account not found"
+ },
+ "PUT /api/workspace/profile": {
+  "404": "Account not found"
+ }
+}

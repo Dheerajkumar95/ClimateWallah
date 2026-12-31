@@ -76,7 +76,7 @@ final class EnergyForms {
                 catch (ResponseStatusException e) { skipped.add(key); }
             }
             if (!skipped.isEmpty()) notes.add(new Document("section_id",name).append("cells",skipped)
-                    .append("message","Some older workbook values need re-entry. The original workbook has been preserved."));
+                    .append("message","Some older workbook values need re-entry in the typed form. The original workbook has been preserved."));
             if (!normalized.isEmpty()) sections.put(name,entry(normalized,false,false,"").append("source","legacy_workbook"));
         }
         sections.putIfAbsent(PROJECT,entry(new Document(),false,false,""));
@@ -86,7 +86,7 @@ final class EnergyForms {
         });
         if (audit.get("area")!=null && cells.get("D39")==null && cells.get("D42")==null)
             notes.add(new Document("section_id",PROJECT).append("cells",List.of("D39","D42"))
-                    .append("message","Confirm the gross and conditioned areas. The original area has been preserved."));
+                    .append("message","The previous audit stored an applicable area without identifying its basis. Enter the actual gross and conditioned areas; the original applicable area is preserved until then."));
         if (!notes.isEmpty()) result.put("migration_notes",notes);
         return result;
     }
@@ -103,26 +103,13 @@ final class EnergyForms {
                 .limit(300).into(new ArrayList<>());
     }
 
-    private static Document monthly(List<String> expected,List<Document> bills,boolean strict) {
+    private static Document monthly(List<String> expected,List<Document> bills) {
         var confirmed=new HashMap<String,Document>();
-        var meters=new HashSet<String>();
-        var accounts=new HashSet<String>();
         for (var bill:bills) {
             var month=bill.getString("month");
             if (!Boolean.TRUE.equals(bill.get("confirmed")) || !expected.contains(month)) continue;
-            var data=bill.get("data",new Document());
-            var existing=confirmed.put(month,data);
-            if (strict) {
-                if (existing!=null || !month.equals(data.get("month")) || !(data.get("provider") instanceof String provider)
-                        || provider.isBlank() || !(data.get("account") instanceof String account) || account.isBlank()
-                        || !(data.get("kwh") instanceof Number) || !(data.get("payable") instanceof Number))
-                    throw new ResponseStatusException(CONFLICT);
-                accounts.add(account);
-                if (data.get("meter") instanceof String meter && !meter.isBlank()) meters.add(meter.strip().toLowerCase(Locale.ROOT));
-            }
+            confirmed.put(month,bill.get("data",new Document()));
         }
-        if (strict && (expected.size()!=12 || confirmed.size()!=12 || accounts.size()!=1 || meters.size()>1))
-            throw new ResponseStatusException(CONFLICT);
         var derived=new Document();
         for (int i=0;i<expected.size();i++) {
             var row=confirmed.getOrDefault(expected.get(i),new Document());
@@ -155,7 +142,7 @@ final class EnergyForms {
             var inputs=new Document(cells(sections,sid));
             var derived=new Document();
             if (BILLS.equals(sid)) {
-                derived=monthly(expected,bills,false);
+                derived=monthly(expected,bills);
                 inputs.putAll(derived);
                 var coverage=new HashSet<String>();
                 for (var bill:bills) if (Boolean.TRUE.equals(bill.get("confirmed"))) coverage.add(bill.getString("month"));
@@ -192,9 +179,10 @@ final class EnergyForms {
             throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var definition=schema.definition(sid);
         var next=Objects.toString(data.get("current_section"),sid);
-        if (definition==null || schema.definition(next)==null) throw new ResponseStatusException(NOT_FOUND);
+        if (definition==null || schema.definition(next)==null) throw new ResponseStatusException(NOT_FOUND,"Unknown building-data section");
         var form=form(audit);
-        if (!rev.equals(form.get("revision"))) throw new ResponseStatusException(CONFLICT);
+        if (!rev.equals(form.get("revision"))) throw new ResponseStatusException(CONFLICT,
+                "This draft changed in another window. Reload the latest saved draft before saving again.");
         var cells=validate(definition,raw,complete,na,notes);
         var sections=form.get("sections",Document.class);
         var stamp=Instant.now().toString();
@@ -212,11 +200,12 @@ final class EnergyForms {
             if ("draft".equals(audit.get("status"))) constraints.add(eq("draft_authorized",true));
         }
         if (data.containsKey("start")) {
-            if (!PROJECT.equals(sid)) throw new ResponseStatusException(BAD_REQUEST);
+            if (!PROJECT.equals(sid)) throw new ResponseStatusException(BAD_REQUEST,"The audit period can be changed only in Project & Site");
             var start=(String)data.get("start");
             var months=start==null || start.isEmpty()?List.<String>of():EnergyInput.months(start);
             if (!Objects.equals(start,audit.get("start"))) {
-                if (Boolean.TRUE.equals(audit.get("bill_period_locked")) || !bills(audit).isEmpty()) throw new ResponseStatusException(CONFLICT);
+                if (Boolean.TRUE.equals(audit.get("bill_period_locked")) || !bills(audit).isEmpty()) throw new ResponseStatusException(CONFLICT,
+                        "The audit period is locked after bills have been uploaded. Keep this period or create a separate audit.");
                 constraints.add(ne("bill_period_locked",true));
                 before.put("start",audit.get("start"));
                 after.put("start",start);
@@ -225,14 +214,14 @@ final class EnergyForms {
         }
         if (PROJECT.equals(sid)) {
             if (complete && Objects.toString(patch.getOrDefault("start",audit.get("start")),"").isBlank())
-                throw new ResponseStatusException(BAD_REQUEST);
+                throw new ResponseStatusException(BAD_REQUEST,"Choose the first consumption month");
             patch.append("name",Objects.toString(cells.get("D6"),"Untitled audit")).append("city",Objects.toString(cells.get("D15"),""))
                     .append("address",Objects.toString(cells.get("D8"),""));
             var area=cells.get("D42") instanceof Number a && a.doubleValue()>0?a:cells.get("D39");
             if (area instanceof Number n && n.doubleValue()>0) patch.put("area",area);
             else if (audit.getInteger("workflow_version",1)>=2) patch.put("area",null);
         }
-        if (BILLS.equals(sid) && complete) monthly(audit.getList("expected",String.class,List.of()),bills(audit),true);
+        if (BILLS.equals(sid) && complete) EnergyAnalysis.confirmed(audit.getList("expected",String.class,List.of()),bills(audit));
         sections.put(sid,updated);
         form.append("revision",rev+1).append("current_section",next);
         patch.put("form",form);

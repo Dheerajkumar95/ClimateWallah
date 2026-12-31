@@ -32,7 +32,7 @@ final class Finance extends Secured {
     @GetMapping("/admin/portal/transactions")
     List<Document> transactions(@RequestAttribute("actor") Actor a){
         a.admin();
-        var list=b.orders.find().projection(projection("id kind quote owner_id project_id amount_paise currency created_at updated_at provider_order_id razorpay_order_id provider status transaction_id invoice_number paid_at refunded_paise refunds refund_request"))
+        var list=b.orders.find().projection(projection("id kind quote owner_id project_id amount_paise currency created_at updated_at provider_order_id razorpay_order_id provider status transaction_id payment_id razorpay_payment_id invoice_number paid_at refunded_paise refunds refund_request"))
                 .sort(new Document("created_at",-1)).limit(3000).into(new ArrayList<>());
         people(b,list,"owner_id","owner");return list;
     }
@@ -70,6 +70,7 @@ final class Finance extends Secured {
                 .append("product","$quote.product");
         stages.add(Aggregates.project(fields));
         stages.add(Document.parse("{$set:{service:{$cond:[{$eq:['$role','client']},{$cond:[{$eq:['$product','energy']},'energy','certification']},'$role']}}}"));
+        stages.add(Aggregates.unset("product"));
         for(var entry:Map.of("role","client reviewer auditor","service","certification energy reviewer auditor other","state","successful failed refunded attention pending").entrySet()){
             String k=entry.getKey(),v=f.getOrDefault(k,"");
             if(v.isEmpty())continue;
@@ -100,30 +101,30 @@ final class Finance extends Secured {
         var result=found(b.orders.aggregate(stages).allowDiskUse(true).first());
         fill(result.getList("rows",Document.class));
         long count=result.getList("groups",Document.class).stream().mapToLong(g->number(g,"count",0)).sum();
-        return result.append("total",count).append("page_size",10).append("can_export",true);
+        return result.append("total",count).append("page_size",10).append("can_export",a.manages(""));
     }
     static String csv(Object input){
         String v=Objects.toString(input,"");
         if(v.stripLeading().matches("(?s)^[=+@-].*")||v.matches("(?s)^[\\t\\r\\n].*"))v="'"+v;
-        return "\""+v.replace("\"","\"\"")+"\"";
+        return v.matches("(?s).*[\",\r\n].*")?"\""+v.replace("\"","\"\"")+"\"":v;
     }
     private void write(PrintWriter w,List<Document> batch){
         fill(batch);
         for(var row:batch){
             var cells=new ArrayList<String>();
-            for(String k:"created_at id reference invoice_number name public_id role service plan provider state".split(" "))cells.add(csv(row.get(k)));
+            for(String k:"created_at id reference invoice_number name public_id role service plan provider status".split(" "))cells.add(csv(row.get(k)));
             long amount=number(row,"amount_paise",0),gross="successful".equals(row.get("state"))?amount:0,refund=number(row,"refunded_paise",0);
             for(long v:new long[]{amount,gross,refund,gross-refund})cells.add(BigDecimal.valueOf(v,2).toPlainString());
-            w.println(String.join(",",cells));
+            w.print(String.join(",",cells)+"\r\n");
         }
         batch.clear();
     }
     @GetMapping("/admin/portal/billing-report/export")
     void export(@RequestAttribute("actor") Actor a,@RequestParam Map<String,String> filters,HttpServletResponse res)throws IOException{
-        a.admin();var stages=query(filters);
-        b.log(a,"billing_export","transactions");res.setContentType("text/csv;charset=UTF-8");
+        a.admin();check(a.manages(""),FORBIDDEN,"Billing access required.");var stages=query(filters);
+        b.log(a,"billing_export","billing","transactions","CSV transaction report requested",new Document());res.setContentType("text/csv;charset=UTF-8");
         res.setHeader("Content-Disposition","attachment; filename=climatewallah-transactions.csv");
-        var w=res.getWriter();w.println("\ufeffCreated (UTC),Order ID,Reference,Invoice,Customer,Account,Role,Service,Plan,Provider,Status,Order INR,Collected INR,Refunded INR,Net INR");
+        var w=res.getWriter();w.print("\ufeffCreated (UTC),Order ID,Reference,Invoice,Customer,Account,Role,Service,Plan,Provider,Status,Order INR,Collected INR,Refunded INR,Net INR\r\n");
         var batch=new ArrayList<Document>();
         try(var cur=b.orders.aggregate(stages).allowDiskUse(true).batchSize(250).iterator()){
             while(cur.hasNext()){batch.add(cur.next());if(batch.size()==250)write(w,batch);}

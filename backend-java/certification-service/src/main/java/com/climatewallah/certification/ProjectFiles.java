@@ -29,6 +29,7 @@ final class ProjectFiles {
     @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
 
     private static final int LIMIT=15*1024*1024;
+    private static final Set<String> ALLOWED=Set.of(".pdf",".doc",".docx",".xls",".xlsx",".csv",".png",".jpg",".jpeg",".webp",".dwg",".zip");
     private GridFSBucket bucket() { return GridFSBuckets.create(store.db,"certification_files"); }
 
     private static List<Document> files(Document p,String key) {
@@ -52,6 +53,19 @@ final class ProjectFiles {
             case "doc","docx","xls","xlsx","zip","dwg" -> "application/octet-stream";
             default -> throw new ResponseStatusException(BAD_REQUEST);
         };
+    }
+    /** Advisory checks for the readiness page. The digest finds the same file under two requirements. */
+    static Document screening(String ext,byte[] bytes) {
+        var flags=new ArrayList<String>();
+        if (!Set.of(".pdf",".jpg",".jpeg",".png",".docx",".xlsx",".webp").contains(ext)) flags.add("Format needs manual review");
+        else if (ext.equals(".pdf")) {
+            var text=new String(bytes,java.nio.charset.StandardCharsets.ISO_8859_1);
+            if (!text.substring(Math.max(0,text.length()-4096)).contains("%%EOF")) flags.add("PDF may be incomplete");
+            if (text.contains("/Encrypt")) flags.add("Check PDF access restrictions");
+        }
+        try {
+            return new Document("digest",HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))).append("flags",flags);
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
     static void inspect(String ext,byte[] bytes) {
         var magic=new String(bytes,0,Math.min(12,bytes.length),java.nio.charset.StandardCharsets.ISO_8859_1);
@@ -78,46 +92,50 @@ final class ProjectFiles {
     }
     Document persist(Document p,Actor a,MultipartFile file,String scope,String criterion_id,String replace_id,String stage,
                      String document,Document fields,Document event,String source) throws IOException {
-        require(file.getSize()>0 && file.getSize()<=LIMIT,UNPROCESSABLE_ENTITY);
+        require(file.getSize()>0,UNPROCESSABLE_ENTITY,"Choose a non-empty file.");
+        require(file.getSize()<=LIMIT,BAD_REQUEST,"File too large (max 15 MB).");
         return persistBytes(p,a,Objects.toString(file.getOriginalFilename(),""),file.getBytes(),scope,criterion_id,replace_id,stage,document,fields,event,source);
     }
     private Document persistBytes(Document p,Actor a,String name,byte[] raw,String scope,String criterion_id,String replace_id,
                                   String stage,String document,Document fields,Document event,String source) {
         String project_id=p.getString("id");
-        require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY);
+        require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY,"Choose the attachment destination.");
         var records=new ArrayList<>(files(p,criterion_id));
-        var old=replace_id==null?null:find(records,replace_id);
+        var old=replace_id==null?null:records.stream().filter(r->replace_id.equals(r.get("id"))).findFirst().orElse(null);
+        require(replace_id==null || old!=null,CONFLICT,"Attachment changed. Refresh to continue.");
         if (old!=null) {
             stage=old.getString("stage");
             document=old.getString("document");
         }
         if (criterion_id!=null) {
-            if (stage==null) stage=p.getString("evidence_stage");
             if (stage!=null) require(Set.of("Certification","Precertification").contains(stage)
-                    && p.getList("evidence_stages",String.class,List.of(stage)).contains(stage),UNPROCESSABLE_ENTITY);
+                    && p.getList("evidence_stages",String.class,List.of(stage)).contains(stage),UNPROCESSABLE_ENTITY,"Unknown document stage.");
             if (document!=null && !document.isEmpty()) require(stage!=null &&
-                    doc(criteria(p).get(criterion_id),"documents").getList(stage,String.class,List.of()).contains(document),UNPROCESSABLE_ENTITY);
+                    doc(criteria(p).get(criterion_id),"documents").getList(stage,String.class,List.of()).contains(document),UNPROCESSABLE_ENTITY,"Unknown evidence label.");
         }
         require(name.length()<=255 && name.lastIndexOf('.')>0 && !name.matches(".*[\\p{Cntrl}/\\\\].*"),BAD_REQUEST);
         var ext=name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);
+        require(ALLOWED.contains(ext),BAD_REQUEST,"File type "+ext+" not allowed.");
         inspect(ext,raw);
         String id=uid().replace("-",""),filename=id+ext;
         var row=new Document("id",id).append("original_name",name).append("filename",filename).append("uploaded_by",a.id())
                 .append("scope",scope).append("uploaded_at",now()).append("content_type",mime(filename)).append("size",raw.length)
                 .append("url","/api/uploads/evidence/"+project_id+"/"+filename).append("status","pending").append("review",null)
-                .append("screening",new Document("status","manual_review"));
+                .append("screening",screening(ext,raw));
         if (criterion_id!=null) row.append("criterion_id",criterion_id).append("stage",stage).append("document",document);
         if(source!=null)row.put("source_file",source);
+        if("Reviewer update".equals(event==null?null:event.get("kind")))row.put("uploaded_role",a.role());
         if (old==null) records.add(row); else records.set(records.indexOf(old),row);
         var meta=new Document("project_id",project_id).append("id",id);
         var fid=bucket().uploadFromStream(filename,new ByteArrayInputStream(raw),
                 new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(meta));
         try {
             fields.putAll(field(p,criterion_id,records));
-            if(event==null)event=doc(ProjectReview.history(criterion_id,a,source!=null?"Reused evidence":old==null?"Evidence":"Evidence replaced",
+            if(event==null)event=doc(ProjectReview.history(criterion_id,a,old!=null&&!a.id().equals(p.get("client_id"))?"Evidence replaced":"Evidence",
                     old==null?null:new Document("file",old.get("original_name")),new Document("file",name).append("id",id)),"score_history");
             event.append("file_id",id).append("file",name);
-            store.save(p,fields,new Document("score_history",event));
+            // General project media has no requirement, so it does not belong to the assessment history.
+            store.save(p,fields,criterion_id==null?new Document():new Document("score_history",event));
         } catch (ResponseStatusException ex) { bucket().delete(fid); throw ex; }
         if (old!=null) discardDraft(p,old);
         return row;
@@ -137,7 +155,8 @@ final class ProjectFiles {
         var records=new ArrayList<>(files(p,criterion_id));
         var old=find(records,file_id);
         records.remove(old);
-        store.save(p,field(p,criterion_id,records),ProjectReview.history(criterion_id,a,"File removed",new Document("file",old.get("original_name")),null));
+        store.save(p,field(p,criterion_id,records),criterion_id==null?new Document():ProjectReview.history(criterion_id,a,"Evidence",
+                new Document("file",old.get("original_name")),new Document("file","Removed").append("id",file_id),file_id));
         discardDraft(p,old);
         return new Document("deleted",true);
     }
@@ -153,7 +172,7 @@ final class ProjectFiles {
         var review=new Document("status",state).append("comment",b.get("comment")==null?null:text(b,"comment",0,4000))
                 .append("by",a.name()).append("at",now());
         files.set(files.indexOf(old),new Document(old).append("status",state).append("review",review));
-        store.save(p,field(p,key,files),ProjectReview.history(key,a,"File review",pick(old,"id original_name status"),review));
+        store.save(p,field(p,key,files),ProjectReview.history(key,a,"File review",pick(old,"id original_name status").append("file",old.get("original_name")),review,file_id));
         return new Document("updated",true).append("review",review);
     }
 
@@ -170,9 +189,14 @@ final class ProjectFiles {
         for (String key:doc(p,"evidence").keySet()) rows.addAll(rows(doc(p,"evidence"),key));
         return rows;
     }
-    private static ResponseEntity<byte[]> attachment(byte[] data,String mime,String filename) {
-        return ResponseEntity.ok().header("Content-Type",mime).header("X-Content-Type-Options","nosniff")
-                .header("Content-Disposition","attachment; filename=\""+filename+"\"").body(data);
+    /** Images and PDFs open in the browser under their original name. Every other type downloads. */
+    private static ResponseEntity<byte[]> stored(byte[] data,String mime,String original) {
+        String kind=mime.startsWith("image/")||mime.equals("application/pdf")?"inline":"attachment";
+        String plain=original.replaceAll("[^A-Za-z0-9._ -]","").strip();
+        if(plain.isEmpty())plain="download";
+        return ResponseEntity.ok().header("Content-Type",mime).header("X-Content-Type-Options","nosniff").header("Content-Security-Policy","sandbox")
+                .header("Content-Disposition",kind+"; filename=\""+plain.substring(0,Math.min(120,plain.length()))+"\"; filename*=UTF-8''"
+                        +java.net.URLEncoder.encode(original,java.nio.charset.StandardCharsets.UTF_8).replace("+","%20")).body(data);
     }
     @GetMapping("/uploads/evidence/{project_id}/{filename}")
     ResponseEntity<byte[]> get(@PathVariable String project_id,@PathVariable String filename,@RequestAttribute("actor") Actor a) {
@@ -183,7 +207,7 @@ final class ProjectFiles {
         for(String key:doc(p,"evidence").keySet())if(room.permitted(key,"download"))files.addAll(rows(doc(p,"evidence"),key));
         if(room.member()==null)files.addAll(rows(p,"media"));
         require(filename.matches("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+"),NOT_FOUND);
-        for (var f:files) if (filename.equals(f.get("filename"))) return attachment(read(p,f),mime(filename),filename);
+        for (var f:files) if (filename.equals(f.get("filename"))) return stored(read(p,f),mime(filename),Objects.toString(f.get("original_name"),filename));
         throw new ResponseStatusException(NOT_FOUND);
     }
     @GetMapping("/uploads/evidence/preview/{pid}/{source}/{fid}")
@@ -280,7 +304,9 @@ final class ProjectFiles {
                 }
             }
             pdf.save(stream);
-            return attachment(stream.toByteArray(),"application/pdf",filename);
+            String title=suffix.equals("-certificate.pdf")?"RES-Certificate.pdf":suffix.equals("-docket.pdf")?"RES-Docket.pdf":"ClimateWallah-Review-Report.pdf";
+            return ResponseEntity.ok().header("Content-Type","application/pdf").header("X-Content-Type-Options","nosniff")
+                    .header("Content-Disposition","inline; filename=\""+title+"\"; filename*=UTF-8''"+title).body(stream.toByteArray());
         }
     }
 
@@ -292,7 +318,8 @@ final class ProjectFiles {
     @GetMapping("/client/projects/{project_id}/handoff")
     void handoff(@PathVariable String project_id,@RequestAttribute("actor") Actor a,HttpServletResponse response) throws IOException {
         var p=store.load(project_id,a,"client");
-        require("certified".equals(p.get("status")) && "certified".equals(doc(p,"official_record").get("decision")),CONFLICT);
+        require("certified".equals(p.get("status")) && "certified".equals(doc(p,"official_record").get("decision")),CONFLICT,
+                "Internal assessment approval required.");
         var overview=pick(p,"name project_type certification_type occupancy_type building_info location version submitted_at final_score");
         var sections=new ArrayList<Document>();
         overview.append("checklist_version",template(p).get("version")).append("sections",sections);
@@ -332,7 +359,7 @@ final class ProjectFiles {
                 entry(zip,"README.txt","Internal assessment only. Check all evidence before manual submission. No external filing or award.".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
             response.setContentType("application/zip");
-            response.setHeader("Content-Disposition","attachment; filename=assessment.zip");
+            response.setHeader("Content-Disposition","attachment; filename=\"ClimateWallah-assessment.zip\"");
             java.nio.file.Files.copy(path,response.getOutputStream());
         } finally { java.nio.file.Files.deleteIfExists(path); }
     }
@@ -346,7 +373,10 @@ final class ProjectFiles {
     }
     @GetMapping("/collaboration/{pid}/library")
     List<Document> library(@PathVariable String pid,@RequestAttribute("actor") Actor a){
-        var p=target(pid,a);
+        String denied="Only the owner of an editable project can reuse evidence.";
+        require(Room.open(store,pid,a).owner(),FORBIDDEN,denied);
+        var p=store.load(pid,a,"client");
+        require(Set.of("draft","changes_requested").contains(p.get("status")),FORBIDDEN,denied);
         var valid=criteria(p);
         var list=new ArrayList<Document>();
         for(var src:store.projects.find(and(eq("client_id",a.id()),ne("status","deleted"),ne("id",pid)))
@@ -372,7 +402,9 @@ final class ProjectFiles {
                 require(files(p,key).stream().noneMatch(x->fid.equals(x.get("source_file"))),CONFLICT);
                 String stage=f.getString("stage"),label=f.getString("document");
                 if(stage==null||label==null||!doc(item.getValue(),"documents").getList(stage,String.class,List.of()).contains(label))label=null;
-                persistBytes(p,a,f.getString("original_name"),read(src,f),"evidence",key,null,stage,label,new Document(),null,fid);
+                persistBytes(p,a,f.getString("original_name"),read(src,f),"evidence",key,null,stage,label,new Document(),new Document("kind","Reused evidence").append("criterion",key)
+                        .append("actor_id",a.id()).append("actor",a.name()).append("role",a.role()).append("at",now())
+                        .append("after",new Document("file",f.get("original_name"))),fid);
                 return new Document("saved",true);
             }
         }

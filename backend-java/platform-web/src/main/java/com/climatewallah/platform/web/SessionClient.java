@@ -7,6 +7,7 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerMapping;
 import tools.jackson.databind.json.JsonMapper;
 import static org.springframework.http.HttpStatus.*;
 
@@ -17,7 +18,7 @@ public final class SessionClient {
     private final String url;
 
     public enum Target {
-        PAYMENTS("payments"), CERTIFICATION("certification"), CREDENTIALS("credentials"), ENERGY("energy"), CONTENT("content"), NOTIFICATIONS("notifications");
+        PAYMENTS("payments"), CERTIFICATION("certification"), CREDENTIALS("credentials"), ENERGY("energy"), CONTENT("content"), NOTIFICATIONS("notifications"), OVERVIEW("overview");
         final String path;
         Target(String path) { this.path = path; }
     }
@@ -37,6 +38,11 @@ public final class SessionClient {
         return value;
     }
 
+    private static String reason(String body) {
+        var problem = JSON.readTree(body);
+        return problem != null && problem.path("detail").isString() ? problem.path("detail").asString() : null;
+    }
+
     public tools.jackson.databind.JsonNode authorize(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control","private, no-store");
         if ("cross-site".equals(request.getHeader("Sec-Fetch-Site"))) throw new ResponseStatusException(FORBIDDEN);
@@ -44,17 +50,21 @@ public final class SessionClient {
         String access = cookie(request,"access_token");
         if (access == null || !access.matches("[A-Za-z0-9_.-]{1,4096}")) throw new ResponseStatusException(UNAUTHORIZED);
         var call = HttpRequest.newBuilder(URI.create(url + write)).timeout(Duration.ofSeconds(3))
-                .header("Authorization","Bearer " + access).POST(HttpRequest.BodyPublishers.noBody());
+                .header("Authorization","Bearer " + access)
+                .header("X-CW-Method",request.getMethod()).POST(HttpRequest.BodyPublishers.noBody());
+        // The matched template decides delegated access, so encoded or ambiguous browser paths cannot.
+        if (request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String route)
+            call.header("X-CW-Route",route);
         if (write) {
             var csrf = cookie(request,"csrf_token");
             if (csrf == null || !csrf.matches("[A-Za-z0-9_-]{1,128}") || !csrf.equals(request.getHeader("X-CSRF-Token")))
-                throw new ResponseStatusException(FORBIDDEN);
+                throw new ResponseStatusException(FORBIDDEN,"Invalid CSRF token");
             call.header("Cookie","csrf_token="+csrf).header("X-CSRF-Token",csrf);
         }
         try {
             var result = http.send(call.build(), HttpResponse.BodyHandlers.ofString());
             if (result.statusCode()==401) throw new ResponseStatusException(UNAUTHORIZED);
-            if (result.statusCode()==403) throw new ResponseStatusException(FORBIDDEN);
+            if (result.statusCode()==403) throw new ResponseStatusException(FORBIDDEN,reason(result.body()));
             if (result.statusCode()!=200) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
             var data = JSON.readTree(result.body());
             if (data == null || !data.isObject()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);

@@ -159,7 +159,8 @@ final class PublicCatalog {
         return find("public_staff",eq("active",true))
                 .projection(new Document("_id",0).append("id",1).append("name",1).append("designation",1)
                         .append("credentials",1).append("biography",1).append("profile_image",1)
-                        .append("linkedin_url",1).append("display_order",1).append("active",1))
+                        .append("linkedin_url",1).append("display_order",1).append("active",1)
+                        .append("created_at",1).append("updated_at",1))
                 .sort(new Document("display_order",1)).limit(100).into(new ArrayList<>());
     }
 

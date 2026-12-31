@@ -1,5 +1,7 @@
 package com.climatewallah.platform.web;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
@@ -9,17 +11,32 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
 final class ApiErrors extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
 
-    record Problem(String code, String message, String traceId, Map<String, String> fields) {}
+    /** Existing clients read detail and request_id. The remaining fields are the Java error envelope. */
+    record Problem(String code, String message, String traceId, Map<String, String> fields,
+                   Object detail, @JsonProperty("request_id") String requestId) {
+        static Problem of(String code, String message, Map<String, String> fields, Object detail) {
+            String id = MDC.get("requestId");
+            return new Problem(code, message, id, fields, detail, id);
+        }
+    }
 
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object ignored,
@@ -29,6 +46,11 @@ final class ApiErrors extends ResponseEntityExceptionHandler {
             status = HttpStatus.UNPROCESSABLE_CONTENT;
             validation.getBindingResult().getFieldErrors()
                     .forEach(error -> fields.put(error.getField(), "Invalid value"));
+        } else if (ex instanceof HttpMessageNotReadableException || ex instanceof TypeMismatchException
+                || ex instanceof ServletRequestBindingException || ex instanceof MissingServletRequestPartException
+                || ex instanceof HttpMediaTypeNotSupportedException) {
+            // The existing API reports every malformed parameter or body as a validation failure.
+            status = HttpStatus.UNPROCESSABLE_CONTENT;
         }
         HttpStatus known = HttpStatus.resolve(status.value());
         String code = switch (status.value()) {
@@ -37,14 +59,27 @@ final class ApiErrors extends ResponseEntityExceptionHandler {
             default -> known == null ? "REQUEST_FAILED" : known.name();
         };
         String message = known == null ? "Request failed" : known.getReasonPhrase();
-        return new ResponseEntity<>(new Problem(code, message, MDC.get("requestId"), fields),
-                headers, status);
+        Object detail = message;
+        if (status.is5xxServerError()) detail = "Service unavailable. Please retry shortly.";
+        else if (!fields.isEmpty()) detail = fields.keySet().stream().limit(10)
+                .map(name -> Map.of("loc", List.of("body", name), "msg", "Invalid value", "type", "value_error")).toList();
+        else if (ex instanceof ResponseStatusException failure && failure.getReason() != null) detail = failure.getReason();
+        else detail = ErrorText.of(status.value(), request, message);
+        return new ResponseEntity<>(Problem.of(code, message, fields, detail), headers, status);
+    }
+
+    /** A plain body on an upload route is a client error, not a server failure. */
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<Object> upload(MultipartException error, WebRequest request) {
+        var status = error instanceof MaxUploadSizeExceededException ? HttpStatus.CONTENT_TOO_LARGE : HttpStatus.UNPROCESSABLE_CONTENT;
+        return handleExceptionInternal(error, null, new HttpHeaders(), status, request);
     }
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Problem> unexpected(Exception error) {
         LOG.error("Unhandled request failure, type={}", error.getClass().getName());
-        return ResponseEntity.internalServerError().body(new Problem(
-                "INTERNAL_ERROR", "Unable to complete request", MDC.get("requestId"), Map.of()));
+        return ResponseEntity.internalServerError().body(Problem.of(
+                "INTERNAL_ERROR", "Unable to complete request", Map.of(),
+                "Service unavailable. Please retry shortly."));
     }
 }

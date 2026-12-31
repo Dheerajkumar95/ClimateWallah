@@ -33,7 +33,8 @@ final class EnergyWorkspace {
         sessions=new SessionClient(port,SessionClient.Target.ENERGY);
     }
 
-    record Actor(String id,String role,String name,String batch) {
+    record Actor(String id,String role,String name,String batch,boolean viewer,boolean approved) {
+        Actor(String id,String role,String name,String batch) { this(id,role,name,batch,false,true); }
         void require(String... allowed) {
             if (!List.of(allowed).contains(role)) throw new ResponseStatusException(FORBIDDEN);
         }
@@ -47,8 +48,12 @@ final class EnergyWorkspace {
         String role=data.path("role").asString();
         String name=data.path("name").isString() ? data.path("name").asString() : "";
         var actor=new Actor(data.path("id").asString(),role,name.isBlank() ? role : name,
-                data.path("demo_batch_id").isString() ? data.path("demo_batch_id").asString() : null);
+                data.path("demo_batch_id").isString() ? data.path("demo_batch_id").asString() : null,
+                data.path("delegated").asBoolean(false) && !"manage".equals(data.path("permissions").path("energy").asString("")),
+                !data.path("awaiting_approval").asBoolean(false));
         actor.require("admin","client","auditor");
+        if (!actor.approved() && !("GET".equals(request.getMethod()) && "/api/energy/audits".equals(request.getRequestURI())))
+            throw new ResponseStatusException(FORBIDDEN,"Forbidden");
         request.setAttribute("actor",actor);
     }
 
@@ -209,6 +214,7 @@ final class EnergyWorkspace {
     @PostMapping("/drafts")
     Document draft(@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> data) {
         actor.require("client");
+        if (!Set.of("start").containsAll(data.keySet())) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var start=data.get("start");
         if (start!=null && !(start instanceof String)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var expected=start==null || start.equals("") ? List.of() : EnergyInput.months((String)start);

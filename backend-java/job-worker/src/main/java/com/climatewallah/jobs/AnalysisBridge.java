@@ -13,7 +13,8 @@ import static com.mongodb.client.model.Updates.*;
 
 /** Only server-owned rehearsal snapshots are eligible. RabbitMQ carries the job reference alone. */
 final class AnalysisBridge {
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+    // The Python worker accepts HTTP/1.1. An upgrade offer makes production uvicorn drop the request body.
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final MongoCollection<Document> requests;
     private final URI endpoint;

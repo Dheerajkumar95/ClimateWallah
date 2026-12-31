@@ -50,7 +50,7 @@ final class RoomChat {
         ids.remove(null);
         for(var id:ids){
             String prefix=id.equals(p.get("client_id"))?"/portal/projects/":id.equals(p.get("reviewer_id"))?"/reviewer/projects/":"/portal/shared/";
-            store.notifyUser(id,kind+" · "+p.get("name"),p,prefix+p.get("id")+"?chat="+kind);
+            store.roomNotice(id,kind+" · "+p.get("name"),prefix+p.get("id")+"?chat="+kind);
         }
     }
     @PostMapping("/collaboration/{pid}/messages")

@@ -26,7 +26,7 @@ final class Professionals extends Secured {
     Professionals(Billing b){super(b);}
     private MongoCollection<Document> docs(){return b.db.getCollection("reviewer_documents");}
     private GridFSBucket bucket(){return GridFSBuckets.create(b.db,"professional_files");}
-    private static final String PROFILE="id role name public_id organization phone email designation reviewer_status auditor_status requires_subscription reviewer_admin_comment guidelines_accepted_at address city state active created_at experience qualification specialization max_workload available";
+    private static final String PROFILE="id role name public_id organization phone email designation reviewer_status auditor_status requires_subscription reviewer_admin_comment guidelines_accepted_at address city state active created_at experience experience_years qualification specialization specialisation project_types rating_systems max_workload available updated_at bio credential approved_at email_verified registration_source reviewed_at reviewed_by is_demo";
     private static Document bank(Document user){
         return pick(doc(user,"payout_profile"),"account_holder_name bank_last4 ifsc upi_masked pan_last4 gstin gst_registered verified updated_at");
     }
@@ -52,7 +52,7 @@ final class Professionals extends Secured {
     synchronized Document upload(@RequestAttribute("actor") Actor a,@RequestParam String document_type,@RequestParam MultipartFile file)throws IOException{
         a.only("reviewer");var user=b.person(a);
         check(Set.of("pending_documents","changes_requested").contains(user.get("reviewer_status","")),CONFLICT);
-        check(Set.of("identity","qualification").contains(document_type),BAD_REQUEST);
+        check(Set.of("identity","qualification").contains(document_type),BAD_REQUEST,"Document type must be identity or qualification.");
         var d=file(file,a.id(),document_type).append("reviewer_id",a.id()).append("document_type",document_type).append("status","pending");
         String key=a.id()+"|"+document_type;
         var old=docs().findOneAndReplace(eq("_id",key),d.append("_id",key),new FindOneAndReplaceOptions().upsert(true));
@@ -69,7 +69,8 @@ final class Professionals extends Secured {
         check(f!=null&&f.getLength()<=15728640,NOT_FOUND);
         var bytes=new ByteArrayOutputStream();bucket().downloadToStream(f.getObjectId(),bytes);
         return ResponseEntity.ok().header("Content-Type",d.getString("content_type")).header("X-Content-Type-Options","nosniff")
-                .header("Content-Security-Policy","sandbox").header("Content-Disposition","inline").body(bytes.toByteArray());
+                .header("Content-Security-Policy","sandbox").header("Content-Disposition",org.springframework.http.ContentDisposition.inline()
+                        .filename(Objects.toString(d.get("original_name"),"document"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(bytes.toByteArray());
     }
     @GetMapping("/reviewer/documents/{document_id}")
     ResponseEntity<byte[]> mine(@RequestAttribute("actor") Actor a,@PathVariable String document_id){
@@ -103,7 +104,7 @@ final class Professionals extends Secured {
             files.computeIfAbsent(d.getString("reviewer_id"),k->new ArrayList<>()).add(d);
         for(var u:list){
             u.put("payout_profile",bank(u));u.put("documents",files.getOrDefault(u.getString("id"),List.of()));
-            u.put("subscription_state",Prices.subscription(u,yes(Prices.plan(policy,u),"complimentary")));
+            u.put("subscription_state",Prices.subscription(u,!yes(u,"requires_subscription")));
         }
         return list;
     }
@@ -121,27 +122,35 @@ final class Professionals extends Secured {
         String at=now();
         check(b.users.updateOne(and(eq("_id",u.get("_id")),eq("reviewer_status",u.get("reviewer_status"))),
                 combine(set("reviewer_status",action),set("reviewer_admin_comment",comment),set("reviewed_at",at),set("reviewed_by",a.id()),set("updated_at",at))).getMatchedCount()==1,CONFLICT);
-        var changes=combine(set("status",action),set("reviewed_by",a.id()),set("reviewed_at",at));
+        var changes=combine(set("status",action),set("reviewed_by",a.id()),set("reviewed_at",at),set("updated_at",at));
         b.db.getCollection("reviewer_applications").updateOne(eq("reviewer_id",reviewer_id),combine(changes,set("comment",comment),
                 set("welcome_pdf_id",welcome),set("welcome_message",message)));
         docs().updateMany(eq("reviewer_id",reviewer_id),changes);
-        b.log(a,"reviewer_"+action,reviewer_id);b.notify(reviewer_id,"decision-"+uid(),"Reviewer profile "+action);
+        b.log(a,"reviewer_"+action,"reviewer",reviewer_id,"Reviewer profile "+action.replace('_',' '),new Document("decision",action));
+        b.notify(reviewer_id,"decision-"+uid(),"Reviewer profile update",comment.isEmpty()?"Your reviewer profile is "+action.replace('_',' ')+".":comment,
+                switch(action){case "approved"->"success";case "changes_requested"->"warning";default->"error";});
         return new Document("status",action);
     }
     @PutMapping("/reviewer/payout-profile")
     Document profile(@RequestAttribute("actor") Actor a,@RequestBody Document data){
         a.only("reviewer","auditor");a.external();
-        String holder=str(data,"account_holder_name",2,150),account=str(data,"account_number",0,40).replaceAll("\\s",""),
-                ifsc=str(data,"ifsc",0,11).toUpperCase(Locale.ROOT),upi=str(data,"upi_id",0,128).toLowerCase(Locale.ROOT),
-                pan=str(data,"pan",0,10).toUpperCase(Locale.ROOT),gst=str(data,"gstin",0,15).toUpperCase(Locale.ROOT);
-        if(upi.isEmpty())check(account.matches("[0-9]{8,20}")&&account.equals(str(data,"confirm_account_number",1,40).replaceAll("\\s",""))
-                &&ifsc.matches("[A-Z]{4}0[A-Z0-9]{6}"),BAD_REQUEST);
-        else check(upi.matches("[a-z0-9._-]{2,}@[a-z]{2,}")&&account.isEmpty()&&ifsc.isEmpty(),BAD_REQUEST);
-        check(pan.isEmpty()||pan.matches("[A-Z]{5}[0-9]{4}[A-Z]"),BAD_REQUEST);
-        check(gst.isEmpty()?!yes(data,"gst_registered"):gst.matches("[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]"),BAD_REQUEST);
+        String holder=str(data,"account_holder_name",0,150),account=str(data,"account_number",0,40).replaceAll("\\s",""),
+                again=str(data,"confirm_account_number",0,40).replaceAll("\\s",""),ifsc=str(data,"ifsc",0,40).toUpperCase(Locale.ROOT),
+                upi=str(data,"upi_id",0,128).toLowerCase(Locale.ROOT),pan=str(data,"pan",0,40).toUpperCase(Locale.ROOT),
+                gst=str(data,"gstin",0,40).toUpperCase(Locale.ROOT);
+        check(holder.length()>=2,BAD_REQUEST,"Enter the account holder's full name.");
+        if(upi.isEmpty()){
+            check(!account.isEmpty()&&!again.isEmpty()&&!ifsc.isEmpty(),BAD_REQUEST,"Provide bank account details or a UPI ID.");
+            check(account.equals(again),BAD_REQUEST,"Bank account numbers do not match.");
+            check(account.matches("[0-9]{8,20}"),BAD_REQUEST,"Bank account number must contain 8 to 20 digits.");
+            check(ifsc.matches("[A-Z]{4}0[A-Z0-9]{6}"),BAD_REQUEST,"Enter a valid IFSC code.");
+        }else check(upi.matches("[a-z0-9._-]{2,}@[a-z]{2,}"),BAD_REQUEST,"Enter a valid UPI ID.");
+        check(pan.isEmpty()||pan.matches("[A-Z]{5}[0-9]{4}[A-Z]"),BAD_REQUEST,"Enter a valid PAN.");
+        check(!yes(data,"gst_registered")||!gst.isEmpty(),BAD_REQUEST,"GSTIN is required when GST registration is enabled.");
+        check(gst.isEmpty()||gst.matches("[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]"),BAD_REQUEST,"Enter a valid GSTIN.");
         var d=new Document("account_holder_name",holder).append("bank_last4",account.isEmpty()?null:account.substring(account.length()-4))
-                .append("ifsc",ifsc).append("upi_masked",upi.isEmpty()?null:upi.substring(0,2)+"***"+upi.substring(upi.indexOf('@')))
-                .append("pan_last4",pan.isEmpty()?null:pan.substring(6)).append("gstin",gst).append("gst_registered",yes(data,"gst_registered"))
+                .append("ifsc",ifsc.isEmpty()?null:ifsc).append("upi_masked",upi.isEmpty()?null:upi.substring(0,2)+"***"+upi.substring(upi.indexOf('@')))
+                .append("pan_last4",pan.isEmpty()?null:pan.substring(6)).append("gstin",gst.isEmpty()?null:gst).append("gst_registered",yes(data,"gst_registered"))
                 .append("verified",false).append("updated_at",now());
         var secret=pick(d,"account_holder_name ifsc gstin gst_registered").append("account_number",account).append("pan",pan).append("upi_id",upi);
         d.put("encrypted",b.seal("profile:"+a.id(),secret));
@@ -154,6 +163,7 @@ final class Professionals extends Secured {
         var plan=new Prices(b).professional(a);
         var profile=pick(user,PROFILE).append("reviewer_status",user.get(a.role()+"_status")).append("payout_profile",bank(user))
                 .append("requires_subscription",!yes(plan,"complimentary")).append("complimentary",yes(plan,"complimentary"));
+        if(user.get("subscription")!=null)profile.append("subscription",user.get("subscription"));
         var filter=eq("reviewer_id",a.id());
         var portfolio=Outcomes.metrics(b,a);
         var totals=new Document("available_paise",0).append("paid_paise",0).append("pending_paise",0).append("processing_paise",0)

@@ -23,9 +23,10 @@ final class ProjectReview {
     private static final Set<String> REVIEW=Set.of("submitted","assigned","under_review");
     private static final Set<String> FINAL=Set.of("Approved","Partial approval","Rejected");
 
-    private Document active(String id,Actor a) {
+    private static final String CLOSED="This project is no longer open for review.";
+    private Document active(String id,Actor a,String closed) {
         var p=store.load(id,a,"reviewer");
-        require(REVIEW.contains(p.get("status")),CONFLICT);
+        require(REVIEW.contains(p.get("status")),CONFLICT,closed);
         return p;
     }
 
@@ -70,25 +71,28 @@ final class ProjectReview {
     @PostMapping("/reviewer/projects/{project_id}/submit-draft")
     Document prepared(@PathVariable String project_id,@RequestAttribute("actor") Actor a) {
         var p=store.load(project_id,a,"reviewer");
-        require("draft".equals(p.get("status")) && yes(p,"draft_authorized") && yes(p,"assisted") && yes(p,"draft_submit"),FORBIDDEN);
+        require("draft".equals(p.get("status")) && yes(p,"draft_authorized") && yes(p,"assisted") && yes(p,"draft_submit"),FORBIDDEN,
+                "The owner must grant editing and submission permission.");
         return submitChecked(p,a);
     }
 
     private Document submitChecked(Document p,Actor a) {
-        editable(p);
-        boolean assigned=p.get("reviewer_id")!=null;
-        require(assigned || p.get("expert_request")==null,CONFLICT);
+        boolean assigned=p.get("reviewer_id")!=null,authorized=yes(p,"draft_authorized");
+        require(!"draft".equals(p.get("status")) || assigned || p.get("expert_request")==null,CONFLICT,
+                "Your expert request is awaiting assignment. You can keep editing the draft.");
+        editable(p,"Project is already under review.");
         var score=score(p);
-        require(yes(score,"mandatory_ok"),BAD_REQUEST);
-        require(missing(p,doc(p,"responses"),"claimed_points").isEmpty(),UNPROCESSABLE_ENTITY);
+        require(yes(score,"mandatory_ok"),BAD_REQUEST,"All mandatory criteria must be marked as met before submitting.");
+        var gaps=missing(p,doc(p,"responses"),"claimed_points");
+        require(gaps.isEmpty(),UNPROCESSABLE_ENTITY,"Missing "+p.get("evidence_stage")+" evidence: "+String.join(", ",gaps));
         int version=((Number)p.getOrDefault("version",0)).intValue()+1;
         String status=assigned?"under_review":"submitted",at=now();
         var snapshot=pick(p,"responses evidence media").append("version",version).append("score",score).append("submitted_at",at);
         var set=new Document("submitted_at",at).append("submitted_by",a.id()).append("version",version).append("status",status)
                 .append("draft_submit",false).append("draft_stage","").append("complimentary_submission",complimentary(p,a,false));
-        if (yes(p,"draft_authorized")) set.append("assisted",false).append("draft_authorized",false);
+        if (authorized) set.append("assisted",false).append("draft_authorized",false);
         store.save(p,set,new Document("snapshots",snapshot).append("timeline",event(p,a,"Submitted",status)));
-        if (assigned) store.notifyUser(p.getString(a.role().equals("client")?"reviewer_id":"client_id"),"Project submitted for review",p);
+        if (assigned && authorized) store.notifyUser(p.getString(a.role().equals("client")?"reviewer_id":"client_id"),"Project submitted for review",p);
         return new Document("submitted",true).append("version",version).append("score",score).append("status",status);
     }
 
@@ -159,21 +163,24 @@ final class ProjectReview {
         });
         return result;
     }
+    private static String first(List<String> codes) { return String.join(", ",codes.subList(0,Math.min(6,codes.size()))); }
     private static Document confirmed(Document p,boolean strict) {
         var result=new Document();
+        var pending=new ArrayList<String>();
         criteria(p).forEach((key,row)->{
             var decision=doc(doc(p,"decisions"),key);
             String state=Objects.toString(decision.get("status"),"");
             if (FINAL.contains(state)) result.put(key,pick(decision,"recommended_points met feedback"));
-            else if (strict) require(!yes(row,"mandatory") && !claimed(doc(doc(p,"responses"),key),"claimed_points")
-                    && !Set.of("Changes requested","Resubmitted").contains(state),CONFLICT);
+            else if (strict && (yes(row,"mandatory") || claimed(doc(doc(p,"responses"),key),"claimed_points")
+                    || Set.of("Changes requested","Resubmitted").contains(state))) pending.add(row.getString("code"));
         });
+        require(pending.isEmpty(),CONFLICT,"Confirm outstanding decisions for "+first(pending));
         return result;
     }
 
     @PutMapping("/reviewer/projects/{project_id}/recommendations")
     Document recommend(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestBody Map<String,Object> data) {
-        var p=active(project_id,a);
+        var p=active(project_id,a,CLOSED);
         var b=body(data);
         var merged=new Document(doc(p,"reviewer_recommendations"));
         merged.putAll(doc(b,"recommendations"));
@@ -187,13 +194,14 @@ final class ProjectReview {
 
     @PostMapping("/collaboration/{pid}/decision/{key}")
     Document decide(@PathVariable String pid,@PathVariable String key,@RequestAttribute("actor") Actor a,@RequestBody Document data) {
-        var p=active(pid,a);
+        var p=store.load(pid,a,"reviewer");
         var row=criteria(p).get(key);
-        require(row!=null,FORBIDDEN);
+        require(row!=null && REVIEW.contains(p.get("status")),FORBIDDEN,"An active assignment is required.");
         var decisions=new Document(doc(p,"decisions"));
         var previous=doc(decisions,key);
         require(p.get("updated_at")!=null && p.get("updated_at").equals(data.get("version"))
-                && !"Changes requested".equals(previous.get("status")),CONFLICT);
+                && !"Changes requested".equals(previous.get("status")),CONFLICT,
+                "Project changed. Refresh before confirming.");
         var claim=doc(doc(p,"responses"),key);
         require(data.getOrDefault("points",0) instanceof Integer n && n>=0,UNPROCESSABLE_ENTITY);
         var result=new AssessmentRules().decision(new AssessmentRules.Decision(yes(row,"mandatory"),
@@ -205,9 +213,48 @@ final class ProjectReview {
         else rec.put(key,pick(decision,"recommended_points met feedback"));
         decisions.put(key,decision);
         store.save(p,new Document("status","under_review").append("decisions",decisions).append("reviewer_recommendations",rec),
-                history(key,a,decision.getString("status"),previous,decision));
-        store.notifyUser(p.getString("client_id"),row.get("code")+" · "+decision.get("status"),p);
+                roomEvent(history(key,a,decision.getString("status"),previous,decision),a));
+        String title=p.get("name")+" · "+row.get("code")+" · "+decision.get("status"),query="?credit="+java.net.URLEncoder.encode(key,java.nio.charset.StandardCharsets.UTF_8);
+        store.roomNotice(p.getString("client_id"),title,"/portal/projects/"+pid+query);
+        // Collaborators who may edit this criterion receive the correction request as well.
+        if ("Changes requested".equals(decision.get("status"))) for (var m:rows(p,"members"))
+            if (yes(m,"accepted") && !yes(m,"blocked") && new Room(store,p,a,m.getString("level"),m,Room.rights(m)).permitted(key,"edit"))
+                store.roomNotice(m.getString("id"),title,"/portal/shared/"+pid+query);
         return decision;
+    }
+    private static Document roomEvent(Document push,Actor a) {
+        doc(push,"score_history").append("role",a.role());
+        return push;
+    }
+    /** One entry for each value that changed, as in the existing score timeline. */
+    private static Document changes(Document before,Document after,Actor a,String kind) {
+        var list=new ArrayList<Document>();
+        after.forEach((key,value)->{
+            if (!Objects.equals(before.get(key),value)) list.add(new Document("criterion",key).append("kind",kind).append("at",now())
+                    .append("actor",a.name()).append("actor_id",a.id()).append("before",before.get(key)).append("after",value));
+        });
+        return list.isEmpty()?new Document():new Document("score_history",new Document("$each",list));
+    }
+    /** Client-visible result per criterion. It carries no reviewer identity. */
+    private static Document shared(Document p,Document recommendations) {
+        var shared=new Document();
+        criteria(p).forEach((key,row)->{
+            var rec=doc(recommendations,key);
+            if (rec.isEmpty()) { shared.put(key,null); return; }
+            double requested=((Number)doc(doc(p,"responses"),key).getOrDefault("claimed_points",0)).doubleValue();
+            double recommended=((Number)rec.getOrDefault("recommended_points",0)).doubleValue();
+            String state=yes(row,"mandatory")?(yes(rec,"met")?"Met":"Changes needed"):
+                    requested==0 && recommended==0?"Not claimed":recommended==0?"Rejected":recommended<requested?"Partially accepted":"Accepted";
+            var view=new Document("status",state);
+            view.putAll(rec);
+            shared.put(key,view);
+        });
+        return shared;
+    }
+    static Document history(String key,Actor a,String kind,Document before,Document after,String file) {
+        var push=history(key,a,kind,before,after);
+        doc(push,"score_history").append("file_id",file);
+        return push;
     }
     static Document history(String key,Actor a,String kind,Document before,Document after) {
         return new Document("score_history",new Document("criterion",key).append("actor",a.name()).append("actor_id",a.id())
@@ -224,53 +271,56 @@ final class ProjectReview {
         var decisions=new Document(doc(p,"decisions"));
         var old=doc(decisions,key);
         var row=criteria(p).get(key);
-        require(row!=null && "under_review".equals(p.get("status")) && "Changes requested".equals(old.get("status")),FORBIDDEN);
-        require(p.get("updated_at")!=null && p.get("updated_at").equals(b.get("version")),CONFLICT);
+        require(row!=null && "under_review".equals(p.get("status")) && "Changes requested".equals(old.get("status")),FORBIDDEN,
+                "Only a requested correction is editable.");
+        String reply=text(b,"reply",0,1500);
+        require(b.get("reply")!=null && !b.get("reply").equals(""),UNPROCESSABLE_ENTITY);
+        require(p.get("updated_at")!=null && p.get("updated_at").equals(b.get("version")) && !reply.isEmpty(),CONFLICT,
+                "Check your reply and refresh the latest version.");
         var answer=validate(row,doc(b,"response"),"claimed_points",p.getString("occupancy_type"));
-        require(yes(row,"mandatory")?yes(answer,"met"):claimed(answer,"claimed_points"),UNPROCESSABLE_ENTITY);
+        require(yes(row,"mandatory") || claimed(answer,"claimed_points"),UNPROCESSABLE_ENTITY,"Enter a positive claim for resubmission.");
+        require(!yes(row,"mandatory") || yes(answer,"met"),UNPROCESSABLE_ENTITY,"Confirm mandatory compliance before resubmitting.");
         var responses=new Document(doc(p,"responses"));
         var previous=doc(responses,key);
         RoomWork.claim(room,key,answer);
         responses.put(key,answer);
-        decisions.put(key,new Document(old).append("status","Resubmitted").append("reply",text(b,"reply",1,1500))
+        decisions.put(key,new Document(old).append("status","Resubmitted").append("reply",reply)
                 .append("author",a.name()).append("at",now()).append("previous",previous));
-        store.save(p,new Document("responses",responses).append("decisions",decisions),history(key,a,"Correction submitted",previous,answer));
-        store.notifyUser(p.getString("reviewer_id"),row.get("code")+" · Resubmitted",p);
+        store.save(p,new Document("responses",responses).append("decisions",decisions),roomEvent(history(key,a,"Correction submitted",previous,answer),a));
+        store.roomNotice(p.getString("reviewer_id"),row.get("name")+" · Resubmitted","/reviewer/projects/"+pid+"?credit="
+                +java.net.URLEncoder.encode(key,java.nio.charset.StandardCharsets.UTF_8));
         return new Document("saved",true);
     }
 
     @PostMapping("/reviewer/projects/{project_id}/request-changes")
     Document request(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestBody Document data) {
-        var p=active(project_id,a);
-        require(doc(p,"decisions").isEmpty(),CONFLICT);
-        var shared=new Document();
-        criteria(p).forEach((key,row)->{
-            var rec=doc(doc(p,"reviewer_recommendations"),key);
-            if (rec.isEmpty()) return;
-            double requested=((Number)doc(doc(p,"responses"),key).getOrDefault("claimed_points",0)).doubleValue();
-            double recommended=((Number)rec.getOrDefault("recommended_points",0)).doubleValue();
-            String state=yes(row,"mandatory")?(yes(rec,"met")?"Met":"Changes needed"):
-                    requested==0 && recommended==0?"Not claimed":recommended==0?"Rejected":recommended<requested?"Partially accepted":"Accepted";
-            shared.put(key,new Document(rec).append("status",state));
-        });
-        var update=new Document("status","changes_requested").append("shared_review",shared).append("reviewer_comment",text(data,"comment",1,10000));
-        store.save(p,update,new Document("timeline",event(p,a,"Changes Requested","changes_requested")));
-        store.notifyUser(p.getString("client_id"),"Changes requested",p);
+        var p=active(project_id,a,CLOSED);
+        require(doc(p,"decisions").isEmpty(),CONFLICT,"Request changes on the individual criterion.");
+        String comment=text(data,"comment",0,10000);
+        require(!comment.isEmpty(),UNPROCESSABLE_ENTITY,"Describe the changes requested.");
+        var shared=shared(p,doc(p,"reviewer_recommendations"));
+        var update=new Document("status","changes_requested").append("shared_review",shared).append("reviewer_comment",comment);
+        var push=changes(doc(p,"shared_review"),shared,a,"Review");
+        store.save(p,update,push.append("timeline",event(p,a,"Changes Requested","changes_requested",comment)));
+        store.notice(p.getString("client_id"),"Changes requested","Reviewer requested changes for "+named(p,"your project")+".","warning",null);
         return new Document("status","changes_requested");
     }
 
     @PostMapping("/reviewer/projects/{project_id}/forward")
     Document forward(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestBody Document data) {
-        var p=active(project_id,a);
+        var p=active(project_id,a,"This project cannot be forwarded from its current state.");
         var rec=checked(p,confirmed(p,true),"recommended_points");
-        require(missing(p,rec,"recommended_points").isEmpty(),CONFLICT);
+        var gaps=missing(p,rec,"recommended_points");
+        require(gaps.isEmpty(),CONFLICT,"Complete missing or rejected evidence before forwarding: "+first(gaps));
         var result=score(p,rec,"recommended_points");
-        require(yes(result,"mandatory_ok"),BAD_REQUEST);
+        require(yes(result,"mandatory_ok"),BAD_REQUEST,"Mark all mandatory criteria as met in your recommendation before forwarding.");
+        var shared=shared(p,rec);
         var set=new Document("status","forwarded").append("forwarded_by",a.id()).append("forwarded_at",now())
-                .append("reviewer_recommendations",rec).append("recommended_score",result).append("shared_review",doc(p,"decisions"));
+                .append("reviewer_recommendations",rec).append("recommended_score",result).append("shared_review",shared);
         if (data.get("comment")!=null) set.put("reviewer_comment",text(data,"comment",0,10000));
-        store.save(p,set,new Document("timeline",event(p,a,"Forwarded to Admin","forwarded")));
-        store.notifyUser(p.getString("client_id"),"Review completed",p);
+        store.save(p,set,changes(doc(p,"shared_review"),shared,a,"Review").append("timeline",event(p,a,"Forwarded to Admin","forwarded")));
+        store.notice(p.getString("client_id"),"Review completed","Reviewer completed the assessment of "+named(p,"your project")
+                +" and forwarded it for the final decision.","success",null);
         return new Document("status","forwarded").append("recommended_score",result);
     }
 
@@ -278,7 +328,8 @@ final class ProjectReview {
     Document finalizeProject(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestBody Map<String,Object> data) {
         var p=store.load(project_id,a,"admin");
         require(!yes(p,"is_demo") && p.get("demo_batch_id")==null,FORBIDDEN);
-        require("forwarded".equals(p.get("status")) && !yes(template(p),"under_configuration"),CONFLICT);
+        require(!yes(template(p),"under_configuration"),CONFLICT,"This project type has no configured checklist.");
+        require("forwarded".equals(p.get("status")),CONFLICT,"Only a forwarded review may be finalised.");
         var b=body(data);
         String decision=text(b,"decision",1,15);
         require(Set.of("certified","rejected").contains(decision),UNPROCESSABLE_ENTITY);
@@ -287,9 +338,11 @@ final class ProjectReview {
         var cert=doc(b,"certificate");
         boolean approved=decision.equals("certified");
         if (approved) {
-            require(missing(p,answers,"final_points").isEmpty(),CONFLICT);
-            require(!Set.of("Pending","Uncertified").contains(result.get("band")),UNPROCESSABLE_ENTITY);
-            require(yes(result,"mandatory_ok") && !text(cert,"number",1,200).isBlank(),BAD_REQUEST);
+            var gaps=missing(p,answers,"final_points");
+            require(gaps.isEmpty(),CONFLICT,"Evidence missing for final points: "+first(gaps));
+            require(!Set.of("Pending","Uncertified").contains(result.get("band")),UNPROCESSABLE_ENTITY,"The minimum rating threshold has not been met.");
+            require(yes(result,"mandatory_ok"),BAD_REQUEST,"All mandatory criteria must be met to certify this project.");
+            require(!text(cert,"number",0,200).isEmpty(),BAD_REQUEST,"A certificate number is required to certify this project.");
         }
         var record=pick(cert,"issued_date valid_until notes").append("certificate_number",cert.get("number"))
                 .append("decision",decision).append("band",approved?result.get("band"):"Rejected")
@@ -302,9 +355,15 @@ final class ProjectReview {
         var changes=new Document(update).append("final_responses",answers);
         ReviewEarnings.stage(store,p,changes);
         store.save(p,changes,
-                new Document("timeline",event(p,a,approved?"Internal assessment approved":"Internal assessment rejected",decision)));
+                changes(new Document(),answers,a,"Final").append("timeline",
+                        event(p,a,approved?"Internal assessment approved":"Internal assessment rejected",decision,cert.get("number"))));
         ReviewEarnings.deliver(store,p);
-        store.notifyUser(p.getString("client_id"),"Internal assessment "+decision,p);
+        String outcome=approved?"approved":"rejected";
+        store.notice(p.getString("client_id"),approved?"Internal assessment approved":"Project decision completed","Internal review of "+named(p,"your project")
+                +" was "+outcome+"."+(cert.get("number")==null?"":" Certificate: "+cert.get("number")+"."),approved?"success":"warning",null);
+        store.notice(p.getString("reviewer_id"),"Review completed","Admin finalized "+named(p,"the project")+" as "+outcome+".","success",null);
+        store.audit(a,"project_finalized",project_id,"Project "+decision,new Document("decision",decision)
+                .append("certificate_number",cert.get("number")).append("final_total",result.get("claimed_total")));
         return update;
     }
 }

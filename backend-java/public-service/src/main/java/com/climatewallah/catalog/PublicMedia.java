@@ -52,6 +52,7 @@ final class PublicMedia {
         limit=mb*1024*1024;
         media=db.getCollection("media");
         media.createIndex(new Document("created_at",-1));
+        media.createIndex(new Document("id",1));
         documents=db.getCollection("documents");
         documents.createIndex(new Document("id",1),new IndexOptions().unique(true));
         var storage=client.getDatabase(db.getName().replace("cw_public_","cw_docs_"));
@@ -159,11 +160,13 @@ final class PublicMedia {
         String type=TYPES.getOrDefault(extension(filename),"application/octet-stream");
         String original=file.getMetadata()==null?filename:Objects.toString(file.getMetadata().get("originalName"),filename);
         String disposition=type.startsWith("image/") || type.equals("application/pdf")?"inline":"attachment";
+        String fallback=original.replaceAll("[^A-Za-z0-9._ -]","").strip();
+        fallback=fallback.isEmpty()?"download":fallback.substring(0,Math.min(120,fallback.length()));
         var buffer=new ByteArrayOutputStream();
         bucket.downloadToStream(file.getObjectId(),buffer);
         return ResponseEntity.ok().header("Content-Type",type).header("Content-Security-Policy","sandbox")
                 .header("X-Content-Type-Options","nosniff").header("Cache-Control","public, max-age=86400")
-                .header("Content-Disposition",disposition+"; filename*=UTF-8''"+URLEncoder.encode(original,StandardCharsets.UTF_8).replace("+","%20"))
+                .header("Content-Disposition",disposition+"; filename=\""+fallback+"\"; filename*=UTF-8''"+URLEncoder.encode(original,StandardCharsets.UTF_8).replace("+","%20"))
                 .body(buffer.toByteArray());
     }
 }

@@ -105,9 +105,12 @@ final class EnergyDetail {
             request.putIfAbsent("responses",List.of());
         }
         var timeline=children("events",id,1000);
+        var actors=portfolio.people(timeline.stream().filter(e->e.get("actor_name")==null && e.get("actor_id") instanceof String)
+                .map(e->e.getString("actor_id")).collect(java.util.stream.Collectors.toSet()));
         for (var event:timeline) {
-            event.putIfAbsent("actor_name","Project team");
-            event.putIfAbsent("actor_role","");
+            var person=actors.get(event.get("actor_id"));
+            event.putIfAbsent("actor_name",person!=null && person.get("name") instanceof String name && !name.isBlank()?name:"Project team");
+            event.putIfAbsent("actor_role",person==null?"":person.getOrDefault("role","admin"));
             event.putIfAbsent("details",new Document());
         }
         if (messages) result.put("messages",children("messages",id,300));

@@ -34,8 +34,7 @@ final class ContentStore {
             var rows = collection(name);
             rows.createIndex(new Document("id",1), new IndexOptions().unique(true));
             rows.createIndex(new Document("display_order",1));
-            if (SLUGS.contains(name)) rows.createIndex(new Document("slug",1),
-                    new IndexOptions().unique(true).sparse(true));
+            if (SLUGS.contains(name)) com.climatewallah.platform.web.Indexes.unique(rows,new Document("slug",1),exists("slug"));
         }
         for (var name : SINGLE.keySet())
             collection(name).createIndex(new Document("id",1), new IndexOptions().unique(true));

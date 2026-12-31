@@ -83,8 +83,8 @@ record Room(ProjectStore store,Document p,Actor a,String role,Document member,Se
     boolean owner(){return role.equals("owner");}
     boolean locked(){return Set.of("forwarded","certified","rejected").contains(p.get("status"));}
     boolean expert(){return "draft".equals(p.get("status")) && !doc(p,"expert_request").isEmpty();}
-    void need(String action){require(rights.contains(action),FORBIDDEN);}
-    void manage(){require(owner() || rights.contains("manage_team"),FORBIDDEN);}
+    void need(String action){require(rights.contains(action),FORBIDDEN,"Your project access does not allow this action.");}
+    void manage(){require(owner() || rights.contains("manage_team"),FORBIDDEN,"Team management permission required.");}
     String scope(Document c){
         if(member==null || member.get("sections")==null)return "edit";
         return doc(member,"sections").get(c.getString("slug"),"none");

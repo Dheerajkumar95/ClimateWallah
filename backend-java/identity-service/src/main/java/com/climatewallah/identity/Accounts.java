@@ -52,7 +52,7 @@ final class Accounts {
             account = admin.append("role", "admin");
         } else if (adminOnly || !userMatch || account == null || "admin".equals(account.get("role"))
                 || !valid(account, account.getString("role"))) {
-            throw new ResponseStatusException(UNAUTHORIZED);
+            throw new ResponseStatusException(UNAUTHORIZED, "Invalid credentials");
         }
         attempts.deleteOne(eq("_id", key));
         return account;
@@ -69,24 +69,37 @@ final class Accounts {
         return account.append("role", role);
     }
 
+    private static final String NO_REQUEST = "Invalid or expired verification request.", EXPIRED = "Code expired. Please request a new one.",
+            TRIES = "Too many verification attempts. Please try again later.";
+
+    private static ResponseStatusException reject(org.springframework.http.HttpStatus status, String reason) {
+        return new ResponseStatusException(status, reason);
+    }
+
     void reset(String identifier, String otp, String password) {
         var account = user(identifier.strip().toLowerCase(Locale.ROOT));
         if (account == null || !Set.of("client","reviewer","auditor").contains(account.getString("role"))) {
-            throw new ResponseStatusException(BAD_REQUEST);
+            throw reject(BAD_REQUEST, NO_REQUEST);
         }
         var pending = db.getCollection("pending_password_resets");
         String uid = account.getString("id");
-        var challenge = pending.findOneAndUpdate(and(eq("user_id", uid), lt("attempts", 5)), inc("attempts", 1));
-        if (challenge == null || !Instant.parse(challenge.getString("expires_at")).isAfter(clock.instant())
-                || !passwords.matches(otp, challenge.getString("otp_hash"))
-                || !Instant.parse(challenge.getString("expires_at")).isAfter(clock.instant())) {
-            throw new ResponseStatusException(BAD_REQUEST);
+        var row = pending.find(eq("user_id", uid)).first();
+        if (row == null) throw reject(BAD_REQUEST, NO_REQUEST);
+        if (!Instant.parse(row.getString("expires_at")).isAfter(clock.instant())) throw reject(GONE, EXPIRED);
+        var challenge = pending.findOneAndUpdate(and(eq("_id", row.get("_id")), eq("user_id", uid), lt("attempts", 5)), inc("attempts", 1));
+        if (challenge == null) throw reject(TOO_MANY_REQUESTS, TRIES);
+        if (!passwords.matches(otp, challenge.getString("otp_hash"))) {
+            int left = 4 - challenge.getInteger("attempts", 0);
+            if (left <= 0) throw reject(TOO_MANY_REQUESTS, TRIES);
+            throw reject(BAD_REQUEST, "Invalid code. " + left + " attempt(s) left.");
         }
+        if (!Instant.parse(challenge.getString("expires_at")).isAfter(clock.instant())) throw reject(GONE, EXPIRED);
         var consumed = pending.findOneAndDelete(and(eq("_id", challenge.get("_id")),
                 eq("otp_hash", challenge.getString("otp_hash")), eq("user_id", uid)));
-        if (consumed == null) throw new ResponseStatusException(BAD_REQUEST);
+        if (consumed == null) throw reject(BAD_REQUEST, NO_REQUEST);
         var result = db.getCollection("users").updateOne(and(eq("id", uid),
-                eq("password_hash", account.getString("password_hash"))), set("password_hash", passwords.encode(password)));
+                eq("password_hash", account.getString("password_hash"))), combine(set("password_hash", passwords.encode(password)),
+                set("email_verified", true), set("updated_at", clock.instant().toString())));
         if (result.getModifiedCount() != 1) throw new ResponseStatusException(CONFLICT);
         db.getCollection("auth_sessions").deleteMany(and(eq("uid", uid), eq("role", account.getString("role"))));
     }

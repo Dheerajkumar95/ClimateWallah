@@ -38,6 +38,7 @@ public class IdentityApplication {
                     new IndexOptions().expireAfter(0L, TimeUnit.SECONDS));
         }
         db.getCollection("auth_sessions").createIndex(new Document("uid", 1).append("role", 1));
+        db.getCollection("users").createIndex(new Document("role", 1).append("created_at", 1));
         return db;
     }
 }

@@ -85,8 +85,12 @@ class FoundationTest {
     @Test
     void malformedRequestIsNotEchoed() throws Exception {
         var res = call("/test-only", "private-input");
-        assertEquals(400, res.statusCode());
+        // The FastAPI baseline returns 422 with detail and request_id for an unreadable body.
+        assertEquals(422, res.statusCode());
         assertFalse(res.body().contains("private-input"));
+        var data = json.readTree(res.body());
+        assertTrue(data.hasNonNull("detail"));
+        assertEquals(data.get("traceId").asString(), data.get("request_id").asString());
     }
 
     @Test

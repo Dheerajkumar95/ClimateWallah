@@ -46,4 +46,14 @@ class PermissionsTest {
         assertFalse(rules.admin(admin,"billing","pay",true));
         assertFalse(rules.admin(admin,"people","list",false));
     }
+
+    @Test void configuredIdentityTakesPrecedenceOverBootstrapLogin() {
+        var bootstrap = new Document("id","first").append("role","admin").append("login_id","admin");
+        assertTrue(new Permissions("","admin").root(bootstrap));
+        assertFalse(new Permissions("other","admin").root(bootstrap));
+        assertFalse(new Permissions("","").root(bootstrap));
+        assertFalse(new Permissions("","admin").root(new Document(bootstrap).append("delegated",true)));
+        assertFalse(new Permissions("","admin").root(new Document(bootstrap).append("active",false)));
+        assertFalse(new Permissions("","admin").root(new Document(bootstrap).append("role","client")));
+    }
 }
