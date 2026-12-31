@@ -173,7 +173,7 @@ final class EnergyPdf implements AutoCloseable {
         var out=new ByteArrayOutputStream();
         pdf.save(out);
         return ResponseEntity.ok().header("Content-Type","application/pdf").header("Cache-Control","no-store")
-                .header("X-Content-Type-Options","nosniff").header("Content-Disposition","attachment; filename="+filename)
+                .header("X-Content-Type-Options","nosniff").header("Content-Disposition","attachment; filename=\""+filename+"\"")
                 .body(out.toByteArray());
     }
 

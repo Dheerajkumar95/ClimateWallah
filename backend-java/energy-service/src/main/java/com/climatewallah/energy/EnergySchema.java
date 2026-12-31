@@ -34,7 +34,7 @@ final class EnergySchema {
     ResponseEntity<String> schema() { return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(json); }
 
     ResponseEntity<ClassPathResource> workbook() {
-        return ResponseEntity.ok().header("Content-Disposition","attachment; filename=Building_Simulation_Data_Collection_Template.xlsx")
+        return ResponseEntity.ok().header("Content-Disposition","attachment; filename=\"Building_Simulation_Data_Collection_Template.xlsx\"")
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(new ClassPathResource("template.xlsx"));
     }

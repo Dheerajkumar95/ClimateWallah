@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerMapping;
 import static com.mongodb.client.model.Filters.*;
 import static org.springframework.http.HttpStatus.*;
 
@@ -38,7 +39,10 @@ final class WorkspaceProfile {
         shared.headers(response,request);
         var session = sessions.access(request);
         if (!Set.of("GET","HEAD").contains(request.getMethod())) Sessions.check(session,request);
-        request.setAttribute("account",accounts.current(session));
+        var account = accounts.current(session);
+        AdminGrants.enforce(account,request.getMethod(),
+                (String)request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+        request.setAttribute("account",account);
     }
 
     static Document validate(Map<String,Object> body) {

@@ -72,11 +72,12 @@ final class ProjectAssessment {
     @DeleteMapping("/client/projects/{project_id}")
     Document delete(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestBody Document b) {
         var p=store.load(project_id,a,"client");
-        require("DELETE".equals(b.get("confirmation")),UNPROCESSABLE_ENTITY);
+        require("DELETE".equals(b.get("confirmation")),UNPROCESSABLE_ENTITY,"Type DELETE to confirm.");
         require("draft".equals(p.get("status")) && p.get("reviewer_id")==null && p.get("submitted_at")==null
-                && rows(p,"snapshots").isEmpty() && !"paid".equals(doc(p,"review_payment").get("status")),CONFLICT);
+                && rows(p,"snapshots").isEmpty() && !"paid".equals(doc(p,"review_payment").get("status")),CONFLICT,
+                "Only unsubmitted drafts can be deleted.");
         require(store.pay.getCollection("payment_orders").find(and(eq("project_id",project_id),
-                nin("status","failed","cancelled","expired"))).first()==null,CONFLICT);
+                nin("status","failed","cancelled","expired"))).first()==null,CONFLICT,"Resolve the project payment before deleting this draft.");
         store.save(p,new Document("status","deleted").append("deleted_at",now()),new Document("timeline",event(p,a,"Draft removed","deleted")));
         return new Document("deleted",true);
     }
@@ -90,11 +91,11 @@ final class ProjectAssessment {
         var team=new ArrayList<Document>();
         for (var contact:contacts) {
             String email=text(contact,"email",3,254).toLowerCase(Locale.ROOT);
-            require(email.matches("[^@\\s]+@[^@\\s]+[.][^@\\s]+") && seen.add(email),UNPROCESSABLE_ENTITY);
+            require(email.matches("[^@\\s]+@[^@\\s]+[.][^@\\s]+") && seen.add(email),UNPROCESSABLE_ENTITY,"Use distinct contacts with names, up to 100.");
             team.add(new Document("email",email).append("role",text(contact,"role",0,80)).append("name",text(contact,"name",1,100)));
         }
         store.save(p,new Document("team",team),new Document("timeline",event(p,a,"Project contacts updated","draft"))
-                .append("room_history",new Document("kind","Project contacts").append("actor_id",a.id()).append("at",now())
+                .append("room_history",new Document("kind","Project contacts").append("actor_id",a.id()).append("actor",a.name()).append("at",now())
                         .append("before",p.get("team")).append("after",team).append("private",true)));
         return team;
     }
@@ -102,8 +103,8 @@ final class ProjectAssessment {
     @GetMapping("/client/projects/{project_id}")
     Document detail(@PathVariable String project_id,@RequestAttribute("actor") Actor a) {
         var p=store.load(project_id,a,"client");
-        var out=pick(p,"id name client_id project_type certification_type occupancy_type building_info location privacy settings evidence_stage evidence_stages team media evidence rating_system_id template_snapshot under_configuration status responses completed_categories current_category_index version reviewer_id created_at updated_at timeline review_payment decisions official_record assignment_version expert_request draft_stage draft_authorized draft_submit draft_note assisted");
-        if ("changes_requested".equals(p.get("status"))) out.put("reviewer_comment",p.get("reviewer_comment"));
+        var out=pick(p,"id name client_id project_type certification_type occupancy_type building_id reporting_year submitted_at forwarded_at snapshots score_history assignment draft_professional draft_reply edit_authorized building_info location privacy settings evidence_stage evidence_stages team media evidence rating_system_id template_snapshot under_configuration status responses completed_categories current_category_index version reviewer_id created_at updated_at timeline review_payment decisions official_record assignment_version expert_request draft_stage draft_authorized draft_submit draft_note assisted");
+        if (p.containsKey("reviewer_comment")) out.put("reviewer_comment",p.get("reviewer_comment"));
         if (p.get("official_record")!=null) out.put("final_score",score(p,doc(p,"final_responses"),"final_points"));
         return out.append("score",score(p));
     }
@@ -165,12 +166,15 @@ final class ProjectAssessment {
     @GetMapping("/client/projects/{project_id}/assessment")
     Document assessment(@PathVariable String project_id,@RequestAttribute("actor") Actor a) {
         var p=store.load(project_id,a,"client");
-        var info=pick(p,"id name project_type occupancy_type status certification_type reviewer_id assignment_version updated_at expert_request draft_reply draft_professional draft_stage draft_authorized draft_submit draft_note assisted");
+        var info=pick(p,"id name project_type occupancy_type status certification_type");
+        for (String key:"reviewer_id assignment_version updated_at expert_request draft_reply draft_professional draft_stage draft_authorized draft_submit draft_note assisted".split(" "))
+            info.put(key,p.get(key));
         var result=overview(p).append("project",info.append("rating_system",template(p).get("name")).append("version",template(p).get("version")))
                 .append("missing_evidence",missing(p,doc(p,"responses"),"claimed_points")).append("decisions",doc(p,"decisions"))
                 .append("under_configuration",yes(template(p),"under_configuration")).append("complimentary",!yes(store.policy(),"paid_mode") || free(p));
-        result.putAll(pick(p,"timeline team media official_record review_payment"));
-        if ("changes_requested".equals(p.get("status"))) result.put("reviewer_comment",p.get("reviewer_comment"));
+        for (String key:List.of("timeline","team","media")) result.put(key,p.getOrDefault(key,List.of()));
+        for (String key:List.of("official_record","review_payment")) result.put(key,p.get(key));
+        result.put("reviewer_comment","changes_requested".equals(p.get("status"))?p.get("reviewer_comment"):null);
         return result;
     }
 
@@ -229,7 +233,8 @@ final class ProjectAssessment {
         var revisions=new Document(doc(p,"section_revisions"));
         String revision=null;
         if (expert(p)) {
-            require(revisions.getOrDefault("s"+i,"").equals(data.get("section_revision")),CONFLICT);
+            require(revisions.getOrDefault("s"+i,"").equals(data.get("section_revision")),CONFLICT,
+                    "Someone changed this section. Copy your edits and reload before saving.");
             revision=uid();
             revisions.put("s"+i,revision);
         }
@@ -238,15 +243,17 @@ final class ProjectAssessment {
         require(data.getOrDefault("responses",new Document()) instanceof Document,UNPROCESSABLE_ENTITY);
         doc(data,"responses").forEach((key,value)->{
             require(value instanceof Document,UNPROCESSABLE_ENTITY);
+            require(i>=0||allowed.containsKey(key),UNPROCESSABLE_ENTITY,"Unknown or locked requirement.");
             var answer=validate(allowed.get(key),(Document)value,"claimed_points",p.getString("occupancy_type"));
             Object before=merged.put(key,answer);
             if (!answer.equals(before)) changes.add(new Document("criterion",key).append("at",now()).append("actor_id",a.id())
-                    .append("actor",a.name()).append("before",before).append("after",answer).append("kind","draft".equals(p.get("status"))?"Draft":"Revision"));
+                    .append("actor",a.name()).append("before",before).append("after",answer).append("kind",i<0?"Edit":"draft".equals(p.get("status"))?"Draft":"Revision"));
         });
         var set=new Document("responses",merged).append("section_revisions",revisions);
         boolean proceed=i>=0 && data.get("completed_categories") instanceof List<?> done && !done.isEmpty();
         if (proceed) {
-            for (var row:allowed.values()) require(!yes(row,"mandatory") || yes(doc(merged,row.getString("id")),"met"),BAD_REQUEST);
+            for (var row:allowed.values()) require(!yes(row,"mandatory") || yes(doc(merged,row.getString("id")),"met"),BAD_REQUEST,
+                    "Complete all mandatory (prerequisite) items in this section before continuing.");
             var completed=new LinkedHashSet<>(p.getList("completed_categories",String.class,List.of()));
             completed.add(cats.get(i).getString("id"));
             set.append("completed_categories",new ArrayList<>(completed)).append("current_category_index",Math.max(current(p),Math.min(cats.size()-1,i+1)));

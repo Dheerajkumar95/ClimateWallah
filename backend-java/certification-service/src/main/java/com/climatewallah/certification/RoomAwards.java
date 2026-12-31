@@ -32,9 +32,10 @@ final class RoomAwards {
                 .append("events",events).append("next",FilingRules.NEXT.getOrDefault(status,List.of()));
     }
     private Room admin(String pid,Actor a){
-        a.only("admin");
+        require("admin".equals(a.role()),FORBIDDEN,"An approved IGBC assessment and administrator access are required.");
         var r=Room.open(store,pid,a);var p=r.p();
-        require(!yes(p,"is_demo")&&a.batch().isBlank()&&"certified".equals(p.get("status"))&&"IGBC".equals(p.get("certification_type")),FORBIDDEN);
+        require(!yes(p,"is_demo")&&a.batch().isBlank()&&"certified".equals(p.get("status"))&&"IGBC".equals(p.get("certification_type")),FORBIDDEN,
+                "An approved IGBC assessment and administrator access are required.");
         return r;
     }
     @GetMapping("/collaboration/{pid}/award/status")
@@ -67,7 +68,7 @@ final class RoomAwards {
             push.append("superseded_awards",award);
         }
         store.save(p,patch,push);
-        store.notifyUser(p.getString("client_id"),"IGBC filing · "+next.status(),p);
+        store.roomNotice(p.getString("client_id"),"IGBC filing · "+next.status(),"/portal/projects/"+pid);
         return new Document("recorded",true);
     }
     private GridFSBucket bucket(){return GridFSBuckets.create(store.db,"authority_awards");}
@@ -106,13 +107,14 @@ final class RoomAwards {
     Document publish(@PathVariable String pid,@PathVariable String aid,@RequestAttribute("actor") Actor a,@RequestBody Document b){
         var r=admin(pid,a);var p=r.p();var award=doc(p,"authority_award");
         require(yes(b,"verified_against_authority"),UNPROCESSABLE_ENTITY);
-        require(!"Declined".equals(state(p).get("status"))&&aid.equals(award.get("id"))&&text(b,"number",1,120).equals(award.get("number")),FORBIDDEN);
+        require(!"Declined".equals(state(p).get("status"))&&aid.equals(award.get("id"))&&text(b,"number",1,120).equals(award.get("number")),FORBIDDEN,
+                "Check administrator rights and certificate reference.");
         require(!yes(award,"verified")&&!List.of("sending","sent").contains(award.get("delivery","")),CONFLICT);
         require(store.users.find(and(eq("id",p.get("client_id")),eq("active",true),eq("email_verified",true))).first()!=null,CONFLICT);
         bytes(pid,award);
         var verified=new Document(award).append("verified",true).append("verified_by",a.id()).append("verified_at",now()).append("delivery","failed");
         r.change(new Document("authority_award",verified),r.log("Administrator verified award").append("award",aid));
-        store.notifyUser(p.getString("client_id"),"Official certificate available",p);
+        store.roomNotice(p.getString("client_id"),"Official certificate available","/portal/projects/"+pid);
         return pick(verified,"delivery");
     }
 }

@@ -30,7 +30,7 @@ final class RoomViews {
         if((view.equals("full")||view.equals("checklist"))&&(r.rights().contains("assessment")||r.rights().contains("documents")))
             for(var c:rows(template(p),"categories")){
                 if(r.scope(c).equals("none")||c.getInteger("order",0)>p.getInteger("current_category_index",0))continue;
-                sections.add(new Document(c).append("can_edit",r.scope(c).equals("edit")&&r.rights().contains("edit")));
+                sections.add(new Document(c).append("can_edit",r.scope(c).equals("edit")));
                 for(var row:rows(c,"criteria"))keys.add(row.getString("id"));
             }
         var out=pick(p,"name status").append("me",a.id()).append("role",r.role()).append("locked",r.locked())
@@ -90,6 +90,7 @@ final class RoomViews {
         var page=list.stream().limit(10).toList();
         for(var e:page){
             String key=e.getString("criterion");
+            e.putIfAbsent("title","");
             if(key==null||!index.containsKey(key))continue;
             e.put("title",index.get(key).get("name"));
             if(!r.permitted(key,"documents"))continue;
@@ -164,7 +165,7 @@ final class RoomViews {
         return pick(p,"name status").append("schema","climatewallah.building-passport.v1").append("project",pid).append("city",doc(p,"location").get("city"))
                 .append("occupancy",p.get("occupancy_type")).append("system",p.get("certification_type")).append("rating_version",template(p).get("version"))
                 .append("claimed",score.get("claimed_total")).append("maximum",score.get("total_max")).append("categories",categories).append("submissions",versions)
-                .append("internal",pick(decision,"decision band").append("points",decision.get("final_total")).append("at",decision.get("finalized_at")))
+                .append("internal",new Document("decision",decision.get("decision")).append("band",decision.get("band")).append("points",decision.get("final_total")).append("at",decision.get("finalized_at")))
                 .append("authority",yes(award,"verified")?pick(award,"level number verified_at"):null);
     }
     static Document report(Document p){

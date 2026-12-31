@@ -28,11 +28,15 @@ final class EnergyAnalysis {
     private final MongoDatabase db;
     private final int port;
     private final String token;
-    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    // The Python worker accepts HTTP/1.1. An upgrade offer makes production uvicorn drop the request body.
+    private final HttpClient http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
     private final JsonMapper json=JsonMapper.builder().build();
 
-    EnergyAnalysis(EnergyWorkspace workspace,EnergyActivity activity,MongoDatabase db,
+    private final EnergySchema schema;
+
+    EnergyAnalysis(EnergySchema schema,EnergyWorkspace workspace,EnergyActivity activity,MongoDatabase db,
                    @Value("${CW_AI_BRIDGE_PORT:18912}") int port,@Value("${CW_AI_BRIDGE_TOKEN:}") String token) {
+        this.schema=schema;
         this.workspace=workspace;
         this.activity=activity;
         this.db=db;
@@ -77,6 +81,41 @@ final class EnergyAnalysis {
 
     Document bridge(String operation,Document payload) {
         return exchange(operation,json.writeValueAsBytes(payload),true);
+    }
+
+    /** The worker repeats these checks. This gives the person the exact step that is still open. */
+    void assertReady(Document audit,List<Document> bills) {
+        confirmed(audit.getList("expected",String.class,List.of()),bills);
+        if (audit.getInteger("workflow_version",1)<2) return;
+        var done=audit.get("form",new Document()).get("sections",new Document());
+        for (var section:schema.sections())
+            require(done.get(section.getString("id"),new Document()).getBoolean("complete",false),
+                    "Complete the building-data steps before continuing: "+section.get("title"));
+    }
+
+    static void confirmed(List<String> expected,List<Document> bills) {
+        if (expected.size()!=12) throw new ResponseStatusException(BAD_REQUEST,"Choose the first month of the twelve-month audit period");
+        var selected=bills.stream().filter(b -> Boolean.TRUE.equals(b.get("confirmed")) && expected.contains(b.get("month"))
+                && b.get("data") instanceof Document).map(b -> b.get("data",Document.class)).toList();
+        var months=new HashSet<Object>();
+        var accounts=new HashSet<String>();
+        var meters=new HashSet<String>();
+        for (var data:selected) {
+            months.add(data.get("month"));
+            if (data.get("account") instanceof String s && !s.isEmpty()) accounts.add(s);
+            if (data.get("meter") instanceof String s && !s.isEmpty()) meters.add(s.strip().toLowerCase(Locale.ROOT));
+        }
+        require(selected.size()==12 && months.containsAll(expected) && accounts.size()<=1,
+                "Upload and confirm all twelve monthly bills for the same electricity account before continuing");
+        for (var data:selected) for (var key:List.of("provider","account"))
+            require(data.get(key) instanceof String s && !s.isEmpty(),"Confirm the electricity provider and consumer account on each monthly bill");
+        for (var data:selected) require(data.get("kwh")!=null && data.get("payable")!=null,
+                "Confirm the energy (kWh) and bill amount for every month; missing values cannot be treated as zero");
+        require(meters.size()<=1,"These bills contain different meter identifiers. Reconcile meter replacements or create separate connection audits before generating a report.");
+    }
+
+    private static void require(boolean ok,String reason) {
+        if (!ok) throw new ResponseStatusException(CONFLICT,reason);
     }
 
     private Document exchange(String operation,byte[] data,boolean fingerprint) {
@@ -141,10 +180,14 @@ final class EnergyAnalysis {
         if (consent && (actor.batch()!=null || Boolean.TRUE.equals(audit.get("is_demo")) || audit.get("demo_batch_id")!=null))
             throw new ResponseStatusException(FORBIDDEN);
         var rid=UUID.randomUUID().toString();
-        var payload=snapshot(audit).append("eventId",rid).append("consent",consent)
+        double headroom=fraction(body.getOrDefault("headroom_fraction",0.25),0.1);
+        double shift=fraction(body.getOrDefault("tod_shift_fraction",0.2),Double.MIN_VALUE);
+        var payload=snapshot(audit);
+        assertReady(audit,payload.getList("bills",Document.class));
+        payload.append("eventId",rid).append("consent",consent)
                 .append("actor",new Document("id",actor.id()).append("role",actor.role()))
-                .append("headroom_fraction",fraction(body.getOrDefault("headroom_fraction",0.25),0.1))
-                .append("tod_shift_fraction",fraction(body.getOrDefault("tod_shift_fraction",0.2),Double.MIN_VALUE));
+                .append("headroom_fraction",headroom)
+                .append("tod_shift_fraction",shift);
         if ("generating".equals(workspace.generation(id,actor).get("status"))) throw new ResponseStatusException(CONFLICT);
         var audits=db.getCollection("energy_audits");
         var scope=and(eq("id",id),ne("status","deleted"),eq("client_id",audit.get("client_id")),eq("auditor_id",audit.get("auditor_id")));
@@ -214,17 +257,17 @@ final class EnergyAnalysis {
             if (row.get("demand_unit")!=null && row.get("recorded_demand") instanceof Number recorded) {
                 if (row.get("contract_demand") instanceof Number contracted && contracted.doubleValue()>0
                         && recorded.doubleValue()/contracted.doubleValue()<.75)
-                    findings.add(new Document("month",month).append("type","Demand review").append("detail","Recorded demand below 75% of contract demand. Verify annual peak and tariff floor."));
+                    findings.add(new Document("month",month).append("type","Demand review").append("detail","Recorded demand below 75% of comparable contract demand; investigate annual peak and tariff floor before reducing contract."));
                 if (row.get("billed_demand") instanceof Number billed && billed.doubleValue()>recorded.doubleValue())
-                    findings.add(new Document("month",month).append("type","Billing floor").append("detail","Billed demand exceeds recorded demand. Check the minimum demand rule."));
+                    findings.add(new Document("month",month).append("type","Billing floor").append("detail","Billed demand exceeds recorded demand; verify applicable minimum demand rule."));
             }
             if (row.get("pf") instanceof Number pf && pf.doubleValue()<.9)
-                findings.add(new Document("month",month).append("type","Power factor").append("detail","Verify tariff and investigate the electrical system."));
+                findings.add(new Document("month",month).append("type","Power factor").append("detail","Low PF screening flag; verify tariff and investigate electrical system."));
             if (row.get("wheeling_kwh") instanceof Number wheeling && wheeling.doubleValue()>0)
-                findings.add(new Document("month",month).append("type","Open access").append("detail","Request supplier invoice and settlement statement before calculating savings."));
+                findings.add(new Document("month",month).append("type","Open access").append("detail","Request supplier invoice and settlement statement before calculating total procurement savings."));
         }
         boolean mismatch=accounts.size()>1;
-        if (mismatch) findings.add(new Document("month","Multiple").append("type","Account mismatch").append("detail","Separate and reconcile before aggregating."));
+        if (mismatch) findings.add(new Document("month","Multiple").append("type","Account mismatch").append("detail","More than one account in a single-connection audit. Separate and reconcile before aggregating."));
         boolean complete=missing.isEmpty() && !mismatch;
         Double kwh=mismatch?null:total(rows,"kwh");
         Double epi=complete && rows.size()==expected.size() && kwh!=null && area instanceof Number size && size.doubleValue()>0

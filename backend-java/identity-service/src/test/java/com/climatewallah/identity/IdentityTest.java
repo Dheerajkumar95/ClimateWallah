@@ -159,7 +159,7 @@ class IdentityTest {
         assertEquals(401, call(prefix+"login", LOGIN, Map.of(), false).statusCode());
         assertEquals(0, db.getCollection("auth_sessions").countDocuments());
         var client = login();
-        assertEquals(403, call(prefix+"me", null, client, false).statusCode());
+        assertEquals(401, call(prefix+"me", null, client, false).statusCode());
         assertEquals(403, call(prefix+"logout", "", client, true).statusCode());
         assertEquals(200, call("me", null, client, false).statusCode());
         db.getCollection("admins").insertOne(new Document("id","admin-1").append("login_id","operator")
@@ -182,7 +182,7 @@ class IdentityTest {
         var inbox = "/internal/notifications/authorize?write=true";
         assertEquals(403,call(inbox,"",client,false).statusCode());
         assertEquals(200,call(inbox,"",client,true).statusCode());
-        assertEquals(403,call(path+"false","",client,false).statusCode());
+        assertEquals(401,call(path+"false","",client,false).statusCode());
         var admins = db.getCollection("admins");
         admins.insertOne(new Document("id","cms").append("login_id","writer")
                 .append("email","writer@example.org").append("password_hash",bcrypt.encode("Testing987")));
@@ -230,7 +230,7 @@ class IdentityTest {
         var change = new Document("current_password","Testing987").append("new_password","NewSecret456")
                 .append("confirm_password","NewSecret456");
         String path = prefix+"change-password";
-        assertEquals(403,call(path,change.toJson(),login(),true).statusCode());
+        assertEquals(401,call(path,change.toJson(),login(),true).statusCode());
         assertEquals(403,call(path,change.toJson(),cookies,false).statusCode());
         assertEquals(400,call(path,change.toJson().replace("Testing987","incorrect"),cookies,true).statusCode());
         assertEquals(200,call(path,change.toJson(),cookies,true).statusCode());

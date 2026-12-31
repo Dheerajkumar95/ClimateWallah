@@ -47,6 +47,9 @@ final class AuditLifecycle {
         response.setHeader("Cache-Control","no-store");
     }
 
+    private static void check(boolean valid,org.springframework.http.HttpStatus error,String reason) {
+        if (!valid) throw new ResponseStatusException(error,reason);
+    }
     private static void check(boolean valid,org.springframework.http.HttpStatus error) {
         if (!valid) throw new ResponseStatusException(error);
     }
@@ -120,6 +123,7 @@ final class AuditLifecycle {
                 .append("decision_at",now()).append("decision_reason",text(body,"reason",3,500)),actor);
     }
 
+    private static final String STALE="The assignment changed. Refresh and select the professional again.";
     private Document load(String id,Actor actor) {
         var scope=workspace.audit(id,actor);
         var a=audits.find(and(eq("_id",scope.get("_id")),eq("client_id",scope.get("client_id")),
@@ -133,10 +137,10 @@ final class AuditLifecycle {
             where.put(k,a.get(k));
         return where;
     }
-    private static void version(Document a,Document body) {
+    private static void version(Document a,Document body,String reason) {
         Object v=body.getOrDefault("assignment_version",0);
         check(v instanceof Integer || v instanceof Long,UNPROCESSABLE_ENTITY);
-        check(((Number)v).longValue()==((Number)a.getOrDefault("assignment_version",0)).longValue(),CONFLICT);
+        check(((Number)v).longValue()==((Number)a.getOrDefault("assignment_version",0)).longValue(),CONFLICT,reason);
     }
     private Document policy() {
         var settings=pay.getCollection("marketplace_settings").find(eq("id","billing")).first();
@@ -161,63 +165,70 @@ final class AuditLifecycle {
         return expert;
     }
 
+    private static final String DENIED="You cannot perform this draft action.";
     @PutMapping("/audits/{id}/draft-work")
     Document draft(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Document body) {
         actor.require("client","auditor");
         var a=load(id,actor);
-        check("draft".equals(a.get("status")),CONFLICT);
+        check("draft".equals(a.get("status")),CONFLICT,"This draft is closed.");
         boolean owner=actor.role().equals("client"), assigned=a.get("auditor_id")!=null, expert=a.get("expert_request")!=null;
         String action=text(body,"action",1,32),note=text(body,"note",0,500),title;
         var patch=new Document();
         switch(action) {
             case "request_expert" -> {
-                check(owner,FORBIDDEN);
-                check(yes(body,"confirmed"),UNPROCESSABLE_ENTITY);
-                check(!assigned && !expert && !yes(a,"under_configuration") && !yes(nested(a,"template_snapshot"),"under_configuration"),CONFLICT);
+                check(owner,FORBIDDEN,"Only the client owner may request expert assistance.");
+                check(yes(body,"confirmed"),UNPROCESSABLE_ENTITY,"Confirm collaborative editing before requesting assistance.");
+                check(!assigned && !expert && !yes(a,"under_configuration") && !yes(nested(a,"template_snapshot"),"under_configuration"),CONFLICT,"This draft is already assigned, requested or unavailable.");
                 patch.append("draft_authorized",true).append("draft_submit",false).append("draft_stage","Awaiting assignment")
                         .append("expert_request",new Document("complimentary",fee(a,actor,true)).append("by",actor.id())
                                 .append("at",now()).append("role","auditor").append("note",note));
                 title="Expert assistance requested";
             }
             case "authorize","cancel" -> {
-                check(owner && !assigned,FORBIDDEN);
-                check(!expert,CONFLICT);
+                check(owner && !assigned,FORBIDDEN,DENIED);
+                check(!expert,CONFLICT,"Expert assistance is already requested.");
                 boolean enable=action.equals("authorize");
                 patch.append("draft_authorized",enable).append("draft_submit",false).append("draft_stage",enable?"Awaiting assignment":"");
                 title=enable?"Draft assignment authorized":"Draft authorization cancelled";
             }
             case "allow_submit","deny_submit" -> {
-                check(owner && assigned,FORBIDDEN);
-                version(a,body);
+                check(owner && assigned,FORBIDDEN,DENIED);
+                version(a,body,"Professional changed. Refresh before granting submission access.");
                 boolean grant=action.equals("allow_submit");
-                if (grant) { check(yes(a,"auditor_edit"),CONFLICT); fee(a,actor,false); }
+                if (grant) { check(yes(a,"auditor_edit"),CONFLICT,"Enable editing in Team & access first."); fee(a,actor,false); }
                 patch.append("draft_submit",grant);
                 title=grant?"Submission allowed":"Submission disabled";
             }
             case "in_progress","awaiting_information" -> {
-                check(!owner && assigned && yes(a,"draft_authorized"),FORBIDDEN);
+                check(!owner && assigned && yes(a,"draft_authorized"),FORBIDDEN,DENIED);
                 boolean waiting=action.equals("awaiting_information");
-                check(!waiting || !note.isEmpty(),UNPROCESSABLE_ENTITY);
+                check(!waiting || !note.isEmpty(),UNPROCESSABLE_ENTITY,"Describe the information needed.");
                 title=waiting?"Awaiting information":"In progress";
                 patch.append("draft_stage",title).append("draft_note",waiting?note:"");
                 if (expert) patch.append("draft_reply","");
             }
             case "reply" -> {
-                check(owner && expert && assigned,FORBIDDEN);
-                check("Awaiting information".equals(a.get("draft_stage")) && !note.isEmpty(),UNPROCESSABLE_ENTITY);
+                check(owner && expert && assigned,FORBIDDEN,DENIED);
+                check("Awaiting information".equals(a.get("draft_stage")) && !note.isEmpty(),UNPROCESSABLE_ENTITY,"Reply to an open information request.");
                 patch.append("draft_stage","In progress").append("draft_reply",note);
                 title="Client supplied information";
             }
             default -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         }
         var history=new Document("event",title).append("actor_id",actor.id()).append("actor",actor.name()).append("at",now()).append("note",note);
-        var event=EnergyActivity.event(a,actor,title,new Document(),title);
+        String entry=switch(action) {
+            case "request_expert","reply" -> title;
+            default -> "Draft "+action.replace('_',' ');
+        };
+        String recipient=owner?a.getString("auditor_id"):a.getString("client_id");
+        var event=EnergyActivity.event(a,actor,entry,new Document(),null);
+        if (recipient!=null && !Set.of("request_expert","authorize","cancel").contains(action)) event.append("alerts",List.of(alert(recipient,title,a)));
         if ("request_expert".equals(action)) {
             var admins=identity.getCollection("admins").find(and(ne("active",false),or(ne("delegated",true),
                     and(eq("permissions.energy","manage"),ne("blocked_actions","assign_audits"))))).projection(new Document("id",1));
             var alerts=new ArrayList<Document>();
             for (var admin:admins) if (admin.get("id") instanceof String target)
-                alerts.add(alert(target,title,a).append("href","/admin/energy?audit="+id));
+                alerts.add(alert(target,title,a).append("href","/admin/energy?audit="+id).append("level","info"));
             event.append("alerts",alerts);
         }
         activity.change("energy_audits",guard(a),new Document("$set",new Document(patch).append("updated_at",now()))
@@ -235,26 +246,29 @@ final class AuditLifecycle {
     synchronized Document assign(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Document body) {
         actor.require("admin");
         var a=load(id,actor);
-        version(a,body);
+        version(a,body,STALE);
         String previous=a.getString("auditor_id"),target=text(body,"auditor_id",1,150),reason=text(body,"reason",0,500);
-        check(Objects.equals(previous,body.get("previous_id")) && !target.equals(previous),CONFLICT);
+        check(Objects.equals(previous,body.get("previous_id")),CONFLICT,STALE);
         boolean draft="draft".equals(a.get("status")),replace=previous!=null;
-        check(Set.of("draft","submitted","assigned","under_review","changes_requested").contains(a.getString("status")),CONFLICT);
-        check(!draft || yes(a,"draft_authorized"),CONFLICT);
-        if (replace) check(yes(body,"confirmed") && !reason.isEmpty(),UNPROCESSABLE_ENTITY);
-        var person=professional(target);
-        check(yes(person,"active") && "approved".equals(person.get("auditor_status")),BAD_REQUEST);
+        if (replace) check(yes(body,"confirmed") && !reason.isEmpty(),UNPROCESSABLE_ENTITY,"Enter a reason and confirm the transfer of access.");
+        check(!draft || yes(a,"draft_authorized"),CONFLICT,"Client authorization is required for draft assignments.");
+        check(Set.of("draft","submitted","assigned","under_review","changes_requested").contains(a.getString("status")),CONFLICT,
+                "Locked or completed work cannot be reassigned.");
+        var person=users.find(and(eq("id",target),eq("role","auditor"))).first();
+        check(person!=null && yes(person,"active") && "approved".equals(person.get("auditor_status")),BAD_REQUEST,"Approved auditor required");
+        check(!target.equals(previous),CONFLICT,"This auditor is already assigned");
         check(Objects.equals(workspace.batch(a),workspace.batch(person)),FORBIDDEN);
         var settings=policy();
         var price=(Number)settings.getOrDefault("auditor_monthly_plan_paise",settings.getOrDefault("reviewer_monthly_plan_paise",29900));
         if (yes(settings,"paid_mode") && !yes(person,"is_demo") && price.longValue()>0) {
             var sub=nested(person,"subscription");
             try {
-                check("active".equals(sub.get("status")) && Instant.parse(Objects.toString(sub.get("ends_at"),"")).isAfter(Instant.now()),CONFLICT);
-            } catch (java.time.DateTimeException ex) { throw new ResponseStatusException(CONFLICT); }
+                check("active".equals(sub.get("status")) && Instant.parse(Objects.toString(sub.get("ends_at"),"")).isAfter(Instant.now()),CONFLICT,"Auditor subscription inactive");
+            } catch (java.time.DateTimeException ex) { throw new ResponseStatusException(CONFLICT,"Auditor subscription inactive"); }
         }
         long count=audits.countDocuments(and(eq("auditor_id",target),in("status","draft","assigned","under_review","changes_requested")));
-        check(!Boolean.FALSE.equals(person.get("available")) && count<((Number)person.getOrDefault("max_workload",5)).intValue(),CONFLICT);
+        check(!Boolean.FALSE.equals(person.get("available")) && count<((Number)person.getOrDefault("max_workload",5)).intValue(),CONFLICT,
+                "Auditor is unavailable or at capacity.");
         String at=now();
         var assignment=new Document("instructions",text(body,"instructions",0,1000)).append("assigned_at",at);
         var changes=new Document("auditor_id",target).append("auditor_edit",draft && (!replace || a.get("expert_request")!=null))
@@ -264,10 +278,24 @@ final class AuditLifecycle {
                 .append("action",replace?"reassigned":"assigned").append("previous_auditor_id",previous).append("auditor_id",target)
                 .append("before",a.get("assignment")).append("after",assignment).append("reason",reason).append("new_name",person.get("name"))
                 .append("version",((Number)a.getOrDefault("assignment_version",0)).longValue()+1);
-        var event=EnergyActivity.event(a,actor,replace?"Auditor reassigned":"Auditor assigned",history,"Energy auditor assigned");
-        event.append("alerts",List.of(alert(target,draft?"New audit draft assigned":"New audit assigned",a)));
-        var mutation=new Document("$set",changes).append("$inc",new Document("assignment_version",1).append("access_version",1))
-                .append("$push",new Document("assignment_history",history));
+        var old=replace?users.find(eq("id",previous)).projection(new Document("name",1)).first():null;
+        String oldName=old==null?previous:Objects.toString(old.get("name"),previous);
+        if (replace) history.append("previous_name",oldName).append("status",a.get("status"));
+        var details=new Document("auditor_id",target).append("auditor_name",person.get("name")).append("previous_auditor_id",previous);
+        if (replace) details.append("before",new Document("auditor",oldName)).append("after",new Document("auditor",person.get("name")));
+        var event=EnergyActivity.event(a,actor,replace?"Auditor reassigned":"Auditor assigned",details,replace || draft?null:"Energy auditor assigned");
+        String name=Objects.toString(a.get("name"),"Project");
+        if (replace) event.append("alerts",List.of(
+                alert(previous,"Assignment ended",a).append("message",name+" · Your project access has ended.").append("level","info"),
+                alert(target,"Project reassigned to you",a).append("message",name+" · Review the existing work and handover.").append("level","info")
+                        .append("href","/auditor/energy?audit="+id),
+                alert(a.getString("client_id"),"Auditor changed",a).append("message",name+" · "+oldName+" → "+person.get("name")).append("level","info")
+                        .append("href","/portal/energy?audit="+id)));
+        else if (draft) event.append("alerts",List.of(alert(target,"New audit draft assigned",a),alert(a.getString("client_id"),"Auditor assigned to draft",a)));
+        else event.append("alerts",List.of(alert(target,"New audit assigned",a).append("message","New audit assigned")));
+        var mutation=new Document("$set",changes).append("$inc",new Document("assignment_version",1).append("access_version",1));
+        // The first assignment is on the timeline. This list holds the transfers, as the portal shows them.
+        if (replace) mutation.append("$push",new Document("assignment_history",history));
         int limit=((Number)settings.getOrDefault("auditor_monthly_limit",0)).intValue();
         if (limit<=0 || !yes(settings,"paid_mode") || yes(person,"is_demo")) {
             activity.change("energy_audits",guard(a),mutation,event);
@@ -284,13 +312,16 @@ final class AuditLifecycle {
                 throw ex;
             }
         }
-        return new Document("ok",true);
+        return replace?new Document("ok",true).append("assigned",true).append("reassigned",true).append("notifications_sent",true)
+                .append("assignment_version",history.get("version")):new Document("ok",true);
     }
 
     private Document ready(Document a,Actor actor) {
         var input=analysis.inputs(a.getString("id"),actor);
         check(Objects.equals(input.get("input_revision"),a.get("input_revision")),CONFLICT);
-        var payload=analysis.snapshot(input).append("actor",new Document("id",actor.id()).append("role",actor.role()))
+        var payload=analysis.snapshot(input);
+        analysis.assertReady(input,payload.getList("bills",Document.class));
+        payload.append("actor",new Document("id",actor.id()).append("role",actor.role()))
                 .append("eventId",uid()).append("consent",false);
         var result=analysis.bridge("review",payload);
         var evidence=new ArrayList<Document>();
@@ -303,18 +334,20 @@ final class AuditLifecycle {
     Document submit(@PathVariable String id,@RequestAttribute("actor") Actor actor) {
         actor.require("client","auditor");
         var a=load(id,actor);
-        check("draft".equals(a.get("status")),CONFLICT);
+        check("draft".equals(a.get("status")),CONFLICT,"Audit already submitted");
         boolean assigned=a.get("auditor_id")!=null;
-        check(assigned || a.get("expert_request")==null,CONFLICT);
-        if (actor.role().equals("auditor")) check(yes(a,"draft_authorized") && yes(a,"auditor_edit") && yes(a,"draft_submit"),FORBIDDEN);
+        check(assigned || a.get("expert_request")==null,CONFLICT,"Your expert request is awaiting assignment. You can keep editing the draft.");
+        if (actor.role().equals("auditor")) check(yes(a,"draft_authorized") && yes(a,"auditor_edit") && yes(a,"draft_submit"),FORBIDDEN,
+                "The owner must grant editing and submission permission.");
         if (((Number)a.getOrDefault("workflow_version",1)).intValue()>=2) ready(a,actor);
         String at=now();
         var fields=new Document("status",assigned?"assigned":"submitted").append("auditor_edit",false)
                 .append("draft_authorized",false).append("draft_submit",false).append("draft_stage","")
                 .append("submitted_by",actor.id()).append("submitted_at",at).append("updated_at",at)
                 .append("complimentary_submission",fee(a,actor,false));
-        activity.change("energy_audits",guard(a),new Document("$set",fields),
-                EnergyActivity.event(a,actor,"Audit submitted",new Document(),assigned?"Audit submitted for review":null));
+        var event=EnergyActivity.event(a,actor,"Audit submitted",new Document(),null);
+        if (assigned) event.append("alerts",List.of(alert(a.getString(actor.role().equals("auditor")?"client_id":"auditor_id"),"Audit submitted for review",a)));
+        activity.change("energy_audits",guard(a),new Document("$set",fields),event);
         return new Document("ok",true);
     }
 
@@ -324,8 +357,10 @@ final class AuditLifecycle {
         var a=load(id,actor);
         var user=professional(actor.id());
         check(yes(user,"active") && "approved".equals(user.get("auditor_status")),FORBIDDEN);
-        check(yes(body,"attested") && !Objects.toString(user.get("credential"),"").isBlank(),BAD_REQUEST);
-        check(Set.of("assigned","under_review","changes_requested").contains(a.getString("status")),CONFLICT);
+        check(yes(body,"attested") && !Objects.toString(user.get("credential"),"").isBlank(),BAD_REQUEST,
+                "Explicit attestation and verified credential required");
+        check(Set.of("assigned","under_review","changes_requested").contains(a.getString("status")),CONFLICT,
+                "Start or resume the assigned audit review before issuing a professional review");
         var review=new Document("id",uid()).append("audit_id",id).append("building",a.get("name"))
                 .append("auditor_id",actor.id()).append("auditor_name",user.get("name")).append("credential",user.get("credential"))
                 .append("scope",text(body,"scope",10,2000)).append("limitations",text(body,"limitations",5,2000))
@@ -334,7 +369,8 @@ final class AuditLifecycle {
                 .append("assignment_version",a.get("assignment_version")).append("created_at",now());
         if (yes(a,"is_demo")) review.append("is_demo",true).append("demo_batch_id",a.get("demo_batch_id"));
         review.putAll(ready(a,actor));
-        check(db.getCollection("energy_requests").find(and(eq("audit_id",id),ne("status","resolved"))).first()==null,CONFLICT);
+        check(db.getCollection("energy_requests").find(and(eq("audit_id",id),ne("status","resolved"))).first()==null,CONFLICT,
+                "Resolve the outstanding information requests before completing the review");
         var settings=policy();
         var reviews=db.getCollection("energy_reviews");
         reviews.insertOne(review);

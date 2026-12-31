@@ -94,10 +94,12 @@ final class AssessmentRules {
     Map<String,Object> decision(@RequestBody Decision d) {
         var outcomes = Map.of("approve","Approved","reject","Rejected","partial","Partial approval","request","Changes requested");
         String feedback = Objects.toString(d.feedback(),"").strip();
-        if (d.action()==null || !outcomes.containsKey(d.action()) || (!d.mandatory() && d.claimed_points()<=0)
-                || (!"approve".equals(d.action()) && feedback.isEmpty()) || feedback.length()>2000
-                || ("partial".equals(d.action()) && (d.mandatory() || d.points()<1 || d.points()>=d.claimed_points())))
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        String error = d.action()==null || !outcomes.containsKey(d.action()) || feedback.length()>2000 ? ""
+                : !d.mandatory() && d.claimed_points()<=0 ? "Add the authorised claim before reviewing it."
+                : !"approve".equals(d.action()) && feedback.isEmpty() ? "Please explain the decision."
+                : "partial".equals(d.action()) && (d.mandatory() || d.points()<1 || d.points()>=d.claimed_points())
+                        ? "Select fewer points than claimed and at least one." : null;
+        if (error != null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,error.isEmpty()?null:error);
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("status",outcomes.get(d.action()));
         result.put("feedback",feedback);

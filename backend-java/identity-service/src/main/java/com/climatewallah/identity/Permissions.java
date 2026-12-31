@@ -2,6 +2,7 @@ package com.climatewallah.identity;
 
 import java.util.*;
 import org.bson.Document;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -12,14 +13,22 @@ final class Permissions {
     record Resource(Domain domain, String project, String section, String document) {}
     record Grant(String user, String role, Resource scope, Set<Action> actions, boolean accepted, boolean blocked) {}
 
-    private final String rootId;
-    Permissions(@Value("${cw.identity.root:}") String rootId) {
+    private final String rootId,bootstrapLogin;
+
+    Permissions(String rootId) { this(rootId,""); }
+
+    /** A configured identity always wins. The bootstrap login only applies when no identity is configured. */
+    @Autowired
+    Permissions(@Value("${cw.identity.root:${SUPER_ADMIN_ID:}}") String rootId,
+                @Value("${cw.identity.root-login:${ADMIN_LOGIN_ID:admin}}") String bootstrapLogin) {
         this.rootId = rootId;
+        this.bootstrapLogin = bootstrapLogin;
     }
 
     boolean root(Document a) {
-        return "admin".equals(a.get("role")) && !rootId.isBlank() && rootId.equals(a.get("id"))
-                && !a.getBoolean("delegated", false) && a.getBoolean("active", true);
+        if (!"admin".equals(a.get("role")) || AdminGrants.delegated(a) || !a.getBoolean("active", true)) return false;
+        return rootId.isBlank() ? !bootstrapLogin.isBlank() && bootstrapLogin.equals(a.get("login_id"))
+                : rootId.equals(a.get("id"));
     }
 
     boolean admin(Document a, String module, String action, boolean write) {

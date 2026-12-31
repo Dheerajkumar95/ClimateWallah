@@ -47,7 +47,8 @@ final class Notifications {
 
     record Actor(String id,String role,boolean delegated) {
         String require(String... allowed) {
-            if (delegated || !List.of(allowed).contains(role)) throw new ResponseStatusException(FORBIDDEN);
+            if (!List.of(allowed).contains(role)) throw new ResponseStatusException(FORBIDDEN);
+            if (delegated) throw new ResponseStatusException(FORBIDDEN,"This action is outside your assigned permissions.");
             return id;
         }
     }

@@ -26,17 +26,17 @@ final class Refunds extends Secured {
     Refunds(Billing b,Checkout checkout){super(b);this.checkout=checkout;}
     @PostMapping("/admin/portal/transactions/{id}/cancel")
     Document cancel(@RequestAttribute("actor") Actor a,@PathVariable String id,@RequestBody Document d){
-        a.admin();check(yes(d,"confirmed"),UNPROCESSABLE_ENTITY);
+        a.admin();check(!a.delegated(),FORBIDDEN);check(yes(d,"confirmed"),UNPROCESSABLE_ENTITY);
         String reason=str(d,"reason",1,500);
         var row=b.orders.findOneAndUpdate(and(eq("id",id),in("status","failed","created"),eq("transaction_id",null)),
                 combine(set("status","cancelled"),set("cancel_reason",reason),set("cancelled_by",a.id()),set("updated_at",now()),unset("request_key")));
-        check(row!=null,CONFLICT);b.log(a,"checkout_cancelled",id);
-        b.notify(row.getString("owner_id"),"cancel-"+id,"Checkout cancelled");
+        check(row!=null,CONFLICT);b.log(a,"checkout_cancelled","payment_order",id,"Unpaid checkout cancelled",new Document());
+        b.notify(row.getString("owner_id"),"cancel-"+id,"Checkout cancelled","Your unpaid checkout was cancelled. No payment was taken.","info");
         return new Document("status","cancelled").append("scope","local_checkout");
     }
     @PostMapping("/admin/portal/transactions/{id}/refund")
     Document refund(@RequestAttribute("actor") Actor a,@PathVariable String id,@RequestBody Document d){
-        a.admin();check(yes(d,"confirmed"),UNPROCESSABLE_ENTITY);
+        a.admin();check(!a.delegated(),FORBIDDEN);check(yes(d,"confirmed"),UNPROCESSABLE_ENTITY);
         var s=b.policy();check(yes(s,"paid_mode"),CONFLICT);
         var credentials=b.credentials(s);
         String reason=str(d,"reason",1,500),key=str(d,"request_id",10,36);
@@ -59,7 +59,7 @@ final class Refunds extends Secured {
                     .append("by",a.id()).append("at",now());
             check(b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refund_request",null),eq("refunded_paise",o.get("refunded_paise"))),
                     set("refund_request",current)).getMatchedCount()==1,CONFLICT);
-            b.log(a,"refund_requested",id);
+            b.log(a,"refund_requested","payment_order",id,"Refund requested",new Document());
         }
         var request=new Document("amount",amount).append("speed","normal").append("receipt",key);
         var reply=b.gateway.call(credentials,"payments/"+payment+"/refund",request,key);

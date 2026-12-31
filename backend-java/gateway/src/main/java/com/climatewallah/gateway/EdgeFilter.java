@@ -56,8 +56,10 @@ final class EdgeFilter implements WebFilter {
                     response.setStatusCode(status);
                     response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
                     String problem = """
-                            {"code":"%s","message":"%s","traceId":"%s","fields":{}}
-                            """.formatted(status.name(), status.getReasonPhrase(), id);
+                            {"code":"%s","message":"%s","traceId":"%s","fields":{},"detail":"%s","request_id":"%s"}
+                            """.formatted(status.name(), status.getReasonPhrase(), id,
+                            status.is5xxServerError() ? "Service unavailable. Please retry shortly."
+                                    : status.getReasonPhrase(), id);
                     var bytes = problem.getBytes(StandardCharsets.UTF_8);
                     response.getHeaders().setContentLength(bytes.length);
                     return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));

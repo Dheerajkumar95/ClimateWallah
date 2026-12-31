@@ -67,4 +67,59 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named="CW_TEST_MONGO", matches="true")
+    void reconciliationReportsProblemsAndWritesNothing() {
+        String name = "fixture_r" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        try (var client = MongoClients.create("mongodb://127.0.0.1:" + System.getenv().getOrDefault("CW_TEST_PORT", "27017"))) {
+            var db = client.getDatabase(name);
+            try {
+                String hash = "$2b$12$" + "a".repeat(53);
+                db.getCollection("users").insertMany(List.of(new Document("id", "u1").append("password_hash", hash),
+                        new Document("id", "u2").append("password_hash", "pbkdf2:private-value")));
+                db.getCollection("admins").insertOne(new Document("id", "a1").append("password_hash", hash));
+                var bucket = com.mongodb.client.gridfs.GridFSBuckets.create(db, "uploads_fs");
+                bucket.uploadFromStream("evidence/p1/one.pdf", new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}));
+                var energy = com.mongodb.client.gridfs.GridFSBuckets.create(db, "energy_files");
+                var bill = energy.uploadFromStream("b1", new java.io.ByteArrayInputStream(new byte[]{4}));
+                energy.uploadFromStream("b2", new java.io.ByteArrayInputStream(new byte[]{5}));
+                db.getCollection("certification_projects").insertMany(List.of(
+                        new Document("id", "p1").append("client_id", "u1").append("reviewer_id", null)
+                                .append("evidence", new Document("credit", List.of(new Document("filename", "one.pdf"),
+                                        new Document("filename", "lost.pdf")))),
+                        new Document("id", "p1").append("client_id", "private-missing-user")));
+                db.getCollection("energy_audits").insertOne(new Document("id", "e1").append("client_id", "u1"));
+                db.getCollection("energy_bills").insertMany(List.of(
+                        new Document("id", "b1").append("audit_id", "e1").append("file_id", bill.toHexString()),
+                        new Document("id", "b2").append("audit_id", "gone").append("file_id", "ffffffffffffffffffffffff")));
+                db.getCollection("notifications").insertMany(List.of(new Document("id", "n1").append("user_id", "a1"),
+                        new Document("id", "n2").append("user_id", "gone")));
+                db.getCollection("energy_ai_settings").insertOne(new Document("id", "s").append("encrypted_key", "gAAAAprivate"));
+                db.getCollection("energy_files.chunks").deleteOne(new Document("files_id", new Document("$ne", bill)));
+                var before = db.runCommand(new Document("dbHash", 1)).get("md5");
+
+                var found = new HashMap<String, List<Long>>();
+                for (var row : Reconcile.run(db)) found.put(row.check() + " " + row.subject().split(" ")[0], List.of(row.total(), row.problems()));
+
+                assertEquals(before, db.runCommand(new Document("dbHash", 1)).get("md5"));
+                assertEquals(List.of(2L, 2L), found.get("OWNER users->unresolved"));
+                assertEquals(List.of(2L, 0L), found.get("OWNER certification_projects->cw_cert"));
+                assertEquals(List.of(2L, 1L), found.get("DUPLICATE_ID certification_projects"));
+                assertEquals(List.of(1L, 0L), found.get("FILE_DIGEST uploads_fs"));
+                assertEquals(List.of(2L, 1L), found.get("FILE_DIGEST energy_files"));
+                assertEquals(List.of(2L, 1L), found.get("REFERENCE certification_projects.client_id->users"));
+                assertEquals(List.of(0L, 0L), found.get("REFERENCE certification_projects.reviewer_id->users"));
+                assertEquals(List.of(2L, 1L), found.get("REFERENCE notifications.user_id->users/admins"));
+                assertEquals(List.of(2L, 1L), found.get("REFERENCE energy_bills.audit_id->energy_audits"));
+                assertEquals(List.of(2L, 1L), found.get("FILE_REFERENCE energy_bills.file_id"));
+                assertEquals(List.of(2L, 1L), found.get("FILE_REFERENCE certification_projects.evidence"));
+                assertEquals(List.of(2L, 1L), found.get("PASSWORD_FORMAT users"));
+                assertEquals(List.of(1L, 1L), found.get("ENCRYPTED_FIELD energy_ai_settings.encrypted_key"));
+                assertFalse(Reconcile.run(db).toString().contains("private"));
+            } finally {
+                db.drop();
+            }
+        }
+    }
 }

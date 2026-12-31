@@ -26,7 +26,8 @@ final class RoomAdvice {
     private final ProjectFiles files;
     private final int port;
     private final String token;
-    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    // The Python worker accepts HTTP/1.1. An upgrade offer makes production uvicorn drop the request body.
+    private final HttpClient http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
     RoomAdvice(ProjectStore store,ProjectFiles files,@Value("${CW_AI_BRIDGE_PORT:18912}") int port,@Value("${CW_AI_BRIDGE_TOKEN:}") String token){
         this.store=store;this.files=files;this.port=port;this.token=token;
     }
@@ -49,7 +50,8 @@ final class RoomAdvice {
     @PostMapping("/collaboration/{pid}/copilot")
     Document copilot(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestBody Document b){
         var r=Room.open(store,pid,a);
-        require(yes(b,"consent")&&r.member()==null&&!yes(r.p(),"is_demo")&&a.batch().isBlank(),FORBIDDEN);
+        require(yes(b,"consent")&&r.member()==null,FORBIDDEN,"Owner, reviewer or admin consent required.");
+        require(!yes(r.p(),"is_demo")&&a.batch().isBlank(),FORBIDDEN);
         var report=RoomViews.report(r.p());
         var result=ask(new Document("consent",true).append("question",text(b,"question",4,500)).append("points",report.get("points"))
                 .append("missing",report.getList("missing",String.class).size()).append("gaps",report.getList("gaps",String.class).size()));

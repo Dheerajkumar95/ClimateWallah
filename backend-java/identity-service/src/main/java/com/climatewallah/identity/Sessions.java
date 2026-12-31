@@ -43,7 +43,7 @@ final class Sessions {
     static void check(Document s, HttpServletRequest req) {
         String expected = s.getString("csrf");
         if (!expected.equals(cookie(req,"csrf_token")) || !expected.equals(req.getHeader("X-CSRF-Token"))) {
-            throw new ResponseStatusException(FORBIDDEN);
+            throw new ResponseStatusException(FORBIDDEN,"Invalid CSRF token");
         }
     }
 
@@ -100,7 +100,7 @@ final class Sessions {
 
     private String[] parts(HttpServletRequest req) {
         String[] parts = cookie(req,"cw_refresh").split("[.]", 2);
-        if (parts.length != 2 || parts[1].isBlank()) throw new ResponseStatusException(UNAUTHORIZED);
+        if (parts.length != 2 || parts[1].isBlank()) throw new ResponseStatusException(UNAUTHORIZED, "Session expired");
         return new String[]{parts[0], Tokens.digest(parts[1])};
     }
 

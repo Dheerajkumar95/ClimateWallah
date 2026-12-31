@@ -302,6 +302,17 @@ class CertificationHttpTest {
         String upload=path+"contribute/file?key=gnb4-ssp-mr-1";
         assertEquals(403,photo(upload+"&replace_id="+file.get("id"),"other").statusCode());
         assertEquals(200,photo(upload,"other").statusCode());
+        var stored=store.projects.find(new Document("id",id)).first();
+        var shared=rows(stored,"room_history").stream().filter(e->"Project access updated".equals(e.get("kind"))).findFirst().orElseThrow();
+        assertEquals("Unassigned",doc(shared,"before").values().iterator().next());
+        assertEquals("custom",((Document)doc(shared,"after").values().iterator().next()).get("level"));
+        var added=rows(stored,"score_history").getLast();
+        assertEquals("client",added.get("role"));
+        assertFalse(added.containsKey("before"));
+        var own=rows(doc(stored,"evidence"),"gnb4-ssp-mr-1").getLast();
+        var opened=download(own.getString("url").substring(5),"client");
+        assertEquals("inline; filename=\""+own.get("original_name")+"\"; filename*=UTF-8''"+own.get("original_name"),
+                opened.headers().firstValue("Content-Disposition").orElseThrow());
         var change=new Document("key","gnb4-ssp-credit-1").append("response",new Document("claimed_points",1));
         call("PUT",path+"contribute","other",change.toJson(),403);
         change.append("key","gnb4-ssp-mr-1").append("response",new Document("met",true));

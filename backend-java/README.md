@@ -67,12 +67,14 @@ After building from the repository root:
 ```sh
 jar=backend-java/mongo-migration/target/mongo-migration-0.1.0-SNAPSHOT.jar
 java -jar "$jar" PLAN
+java -jar "$jar" RECONCILE
 export CW_STAGE_RUN=trial01
 java -jar "$jar" COPY
 java -jar "$jar" VERIFY
 ```
 
 * PLAN (default) lists estimated counts and logical owners. COPY populates only cw_<owner>_stage_<run> databases. Use a new run name after any partial failure. No overwrite, cleanup or cutover is performed. Never run concurrent writers against the same stage.
+* RECONCILE is a read-only dry run on the source. It prints one line per check with the records seen and the problems found: unresolved owners, duplicate identifiers, SHA-256 digests of the stored files, references without a target, missing files, password formats and values sealed by Python. It prints no record values. Review every line with problems before COPY.
 * COPY verifies raw BSON in _id order, including binary chunks. VERIFY repeats this comparison independently. Keep the same immutable source for both. Both GridFS collections per present bucket are required. This checks fidelity, not whether the original references or files were valid.
 * 65 direct collections and four GridFS collections are allowlisted. The 67-reference design also includes users and team_members. These mixed records and unknown collections are EXCLUDED, requiring a separate reviewed split. A successful run covers only the mapped collections present in that snapshot and cannot authorize cutover.
 * Standard indexes are replayed without TTL expiration to keep the snapshot stable. No collection validators, special collection options, permissions or retention settings are promoted. Review those, exclusions and application-level reconciliation before any later release. Stage copies of sensitive data require the same protection and approved retention controls as the source.
@@ -84,7 +86,7 @@ java -jar "$jar" VERIFY
 Only use synthetic accounts on a disposable local MongoDB. The service binds to 127.0.0.1:18081.
 Set CW_IDENTITY_URI, CW_IDENTITY_DATABASE (cw_identity_preview_ plus a short lowercase suffix),
 CW_IDENTITY_SECRET (independent high-entropy signing key of at least 32 bytes) and CW_IDENTITY_ROOT
-(explicit non-delegated super admin ID, unset grants no root access). Keep all values external.
+(ID of the main administrator. While it is unset, the account with the login in ADMIN_LOGIN_ID is used, as in FastAPI). Keep all values external.
 After verification run java -jar backend-java/identity-service/target/identity-service-0.1.0-SNAPSHOT.jar.
 Never use the live secret or proxy a production hostname to this preview. Browser testing requires
 an isolated HTTPS origin for Secure cookies. No production gateway or UI routing changes.
@@ -229,7 +231,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 398 Spring operations after expanding finite collection names. 376 of 382 existing FastAPI method/path pairs match, leaving 6 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 405 Spring operations after expanding finite collection names. All 382 FastAPI method/path pairs match. This is a routing inventory, not behavioral acceptance. The behavior is compared by [contracts](contracts/README.md), with the results and open points in [Phase 02, Section 09](../docs/phase02/section-09.md). Keep FastAPI serving production.
 
 ### Notification inbox
 

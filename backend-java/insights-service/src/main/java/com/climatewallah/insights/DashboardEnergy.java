@@ -133,6 +133,6 @@ final class DashboardEnergy {
                 || p.getInteger("kwh_records")<p.getInteger("confirmed") || p.getInteger("payable_records")<p.getInteger("confirmed"));
         return new Document("mixed_account_audits_excluded",mixed).append("duplicate_bills_excluded",duplicates)
                 .append("partial",partial).append("demo_records_included",demo)
-                .append("note","Totals include known values from confirmed bills. Missing values stay unavailable. Each audit month counts toward coverage, and duplicate evidence counts once toward consumption.");
+                .append("note","Energy values are known totals from confirmed bills in the selected consumption period. Missing or unconfirmed values are not treated as zero. Coverage counts audit-months; duplicate evidence is summed once. Projects use their reporting year, or creation year for older records.");
     }
 }

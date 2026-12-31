@@ -24,6 +24,7 @@ final class EnergyPortfolio {
     private final MongoCollection<Document> orders;
     private final MongoCollection<Document> audits;
     private final MongoCollection<Document> users;
+    private final MongoCollection<Document> admins;
     private final boolean paymentsConfigured;
     private static final List<String> LOCKS=List.of("auditor_id","submitted_at","latest_review_id","review_completed_at",
             "finalized_at","paid_at","payment_id");
@@ -36,6 +37,7 @@ final class EnergyPortfolio {
         if (identity.isBlank()) identity=db.getName().replaceFirst("cw_energy_preview_","cw_identity_preview_");
         if (!identity.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview identity required");
         users=client.getDatabase(identity).getCollection("users");
+        admins=client.getDatabase(identity).getCollection("admins");
         paymentsConfigured=!pay.isBlank();
         if (!paymentsConfigured) pay=db.getName().replaceFirst("cw_energy_preview_","cw_pay_preview_");
         if (!pay.matches("cw_pay_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Preview orders required");
@@ -43,6 +45,18 @@ final class EnergyPortfolio {
         audits=db.getCollection("energy_audits");
         for (String field : List.of("client_id","auditor_id"))
             audits.createIndex(new Document(field,1).append("created_at",-1));
+        for (String field : List.of("created_at","updated_at")) audits.createIndex(new Document(field,1));
+        audits.createIndex(new Document("status",1).append("updated_at",-1));
+    }
+
+    /** Older events only stored the actor. Resolve the current display names in one query for each collection. */
+    Map<String,Document> people(Collection<String> ids) {
+        var result=new HashMap<String,Document>();
+        if (ids.isEmpty()) return result;
+        for (var source:List.of(users,admins))
+            source.find(in("id",ids)).projection(new Document("_id",0).append("id",1).append("name",1).append("role",1)).limit(200)
+                    .forEach(person -> result.put(person.getString("id"),person));
+        return result;
     }
 
     Document assignee(String id) {
@@ -74,6 +88,8 @@ final class EnergyPortfolio {
 
     @GetMapping("/audits")
     List<Document> list(@RequestAttribute("actor") Actor actor) {
+        // An auditor who is not approved yet still opens this page. It must be empty, not an error.
+        if (actor.role().equals("auditor") && !actor.approved()) return List.of();
         var q=new Document("status",new Document("$ne","deleted"));
         if (!actor.role().equals("admin")) q.put(actor.role().equals("client")?"client_id":"auditor_id",actor.id());
         var projection=new Document();
@@ -92,16 +108,17 @@ final class EnergyPortfolio {
     @DeleteMapping("/audits/{id}")
     Document delete(@PathVariable String id,@RequestAttribute("actor") Actor actor,@RequestBody Map<String,Object> body) {
         actor.require("client");
-        if (!"DELETE".equals(body.get("confirmation"))) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        if (!"DELETE".equals(body.get("confirmation"))) throw new ResponseStatusException(UNPROCESSABLE_ENTITY,"Type DELETE to confirm.");
         workspace.audit(id,actor);
-        if (protectedIds(List.of(id)).contains(id)) throw new ResponseStatusException(CONFLICT);
+        if (protectedIds(List.of(id)).contains(id)) throw new ResponseStatusException(CONFLICT,"This audit has a payment record and cannot be deleted.");
         var guards=new ArrayList<Bson>(List.of(eq("id",id),eq("client_id",actor.id()),eq("status","draft"),
                 ne("analysis_generation.state","generating")));
         for (var field : LOCKS) guards.add(eq(field,null));
         for (var field : BILLING) guards.add(in(field,FREE));
         String now=Instant.now().toString();
         var update=combine(set("status","deleted"),set("deleted_at",now),set("deleted_by",actor.id()),set("updated_at",now));
-        if (audits.updateOne(and(guards),update).getModifiedCount()==0) throw new ResponseStatusException(CONFLICT);
+        if (audits.updateOne(and(guards),update).getModifiedCount()==0) throw new ResponseStatusException(CONFLICT,
+                "Only unassigned, unpaid drafts without a running analysis can be deleted. Refresh your portfolio.");
         return new Document("id",id).append("status","deleted");
     }
 
@@ -110,7 +127,8 @@ final class EnergyPortfolio {
         actor.require("admin");
         var fields=new Document("_id",0);
         for (var field : List.of("id","public_id","role","name","email","phone","qualification","credential","active","city",
-                "auditor_status","email_verified","registration_source","created_at","approved_at","decision_reason","is_demo"))
+                "auditor_status","email_verified","registration_source","created_at","updated_at","approved_at","decision_reason","is_demo",
+                "organization","designation","address","bio","specialization","experience"))
             fields.put(field,1);
         var rows=users.find(eq("role","auditor")).projection(fields).limit(200).maxTime(3,TimeUnit.SECONDS).into(new ArrayList<>());
         var counts=new HashMap<String,Number>();

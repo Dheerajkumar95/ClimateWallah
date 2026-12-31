@@ -35,14 +35,18 @@ final class AdminSessionController {
     @GetMapping("/me")
     Map<String,Object> me(HttpServletResponse response, HttpServletRequest request) {
         var account = accounts.current(sessions.access(request,response));
-        if (!"admin".equals(account.getString("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        return shared.profile(account);
+        if (!"admin".equals(account.getString("role"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Session expired");
+        var result=shared.profile(account);
+        for (var key : java.util.List.of("active","blocked_actions","must_change_password","created_at","updated_at","overview_cards","dashboard_preferences",
+                "designation","city","address","bio","profile_updated_at"))
+            if (account.containsKey(key)) result.put(key,account.get(key));
+        return result;
     }
 
     @PostMapping("/logout")
-    Map<String,Boolean> logout(HttpServletRequest request, HttpServletResponse response) {
+    Map<String,String> logout(HttpServletRequest request, HttpServletResponse response) {
         sessions.logout(request, response, true);
-        return Map.of("ok", true);
+        return Map.of("message", "Logged out");
     }
 
     record Change(String current_password,String new_password,String confirm_password) {}
@@ -52,7 +56,7 @@ final class AdminSessionController {
         var session = sessions.access(request);
         Sessions.check(session,request);
         var account = accounts.current(session);
-        if (!"admin".equals(account.get("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!"admin".equals(account.get("role"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Session expired");
         String next = body.new_password();
         if (body.current_password()==null || next==null || next.length()<8 || next.length()>72
                 || next.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72

@@ -77,10 +77,11 @@ final class Prices extends Secured {
     static Document subscription(Document u,boolean free){
         if(free)return new Document("active",true).append("grandfathered",true).append("status","active").append("days_remaining",null).append("ends_at",null);
         var sub=pick(doc(u,"subscription"),"starts_at ends_at updated_at order_id payment_id transaction_id provider extended_at mode status");
+        if(sub.get("ends_at")==null)return sub.append("active",false).append("status","not_started").append("ends_at",null).append("days_remaining",null);
         long seconds=0;
         try{seconds=Duration.between(Instant.now(),Instant.parse(sub.get("ends_at",""))).getSeconds();}catch(DateTimeException ignored){}
         boolean active=seconds>0&&"active".equals(sub.get("status"));
-        return sub.append("active",active).append("status",active?"active":sub.get("ends_at")==null?"not_started":"expired")
+        return sub.append("active",active).append("status",active?"active":"expired")
                 .append("days_remaining",Math.max(0,(seconds+86399)/86400));
     }
     @GetMapping("/reviewer/plan-quote")
@@ -110,11 +111,12 @@ final class Prices extends Secured {
     Document billing(@RequestAttribute("actor") Actor a){
         a.only("admin");var s=b.policy();s.remove("_id");s.remove("gateway");
         s.putIfAbsent("refund_policy","Refund requests are reviewed by the administrator. A request is pending until the payment provider confirms it. Approved refunds go back through the original payment method.");
-        return s.append("can_price",!a.demo()).append("can_payout",!a.demo());
+        return s.append("can_price",!a.demo()&&!a.delegated()).append("can_payout",!a.demo()&&a.manages("payouts"));
     }
     @PutMapping("/admin/portal/billing-settings")
     Document prices(@RequestAttribute("actor") Actor a,@RequestBody Document data){
         a.admin();check(!data.containsKey("paid_mode")&&!data.containsKey("gateway"),BAD_REQUEST);
+        check(!a.delegated(),FORBIDDEN,"Only the Super Admin can set prices and plans.");
         var s=b.policy();var patch=new Document();
         for(String field:"energy_standard_paise energy_expert_paise reviewer_monthly_plan_paise auditor_monthly_plan_paise reviewer_monthly_limit auditor_monthly_limit reviewer_plan_days auditor_plan_days reviewer_project_earning_paise auditor_project_earning_paise".split(" ")){
             if(!data.containsKey(field))continue;
@@ -134,24 +136,28 @@ final class Prices extends Secured {
         if(data.containsKey("price_revision"))check(integer(data,"price_revision",0,Long.MAX_VALUE)==version,CONFLICT);
         patch.append("price_revision",version+1).append("updated_at",now());
         check(b.settings.updateOne(and(eq("_id",s.get("_id")),eq("price_revision",s.get("price_revision"))),new Document("$set",patch)).getMatchedCount()==1,CONFLICT);
-        b.log(a,"billing_settings_updated","billing");return billing(a);
+        b.log(a,"billing_settings_updated","billing_settings","billing","Billing and pricing settings updated",patch);return billing(a);
     }
     static Document methods(Document s){
         boolean live=yes(s,"paid_mode");
         return new Document("mode",live?"live":"test").append("razorpay_enabled",live&&yes(doc(s,"gateway"),"razorpay_enabled"));
     }
-    private String mask(String s){return s==null?"":"••••••••"+(s.length()>8?s.substring(s.length()-4):"");}
+    private static String mask(String value,int start){
+        String s=value==null?"":value.strip();
+        return s.length()<=start+4?"•".repeat(s.length()):s.substring(0,start)+"•".repeat(Math.max(8,s.length()-start-4))+s.substring(s.length()-4);
+    }
     @GetMapping("/admin/portal/payment-settings")
     Document settings(@RequestAttribute("actor") Actor a){
         a.only("admin");var s=b.policy();var g=doc(s,"gateway");var c=b.credentials(s);
-        return methods(s).append("revision",number(g,"revision",0)).append("can_manage",!a.demo())
+        return methods(s).append("revision",number(g,"revision",0)).append("can_manage",!a.demo()&&a.manages("gateway"))
                 .append("razorpay_configured",c.containsKey("key_id")&&c.containsKey("key_secret"))
-                .append("key_id_masked",mask(c.getString("key_id"))).append("key_secret_masked",mask(c.getString("key_secret")))
-                .append("webhook_secret_masked",mask(c.getString("payment_webhook_secret")));
+                .append("key_id_masked",mask(c.getString("key_id"),6)).append("key_secret_masked",mask(c.getString("key_secret"),0))
+                .append("webhook_secret_masked",mask(c.getString("payment_webhook_secret"),0));
     }
     @PutMapping("/admin/portal/payment-settings")
     Document configure(@RequestAttribute("actor") Actor a,@RequestBody Document data){
         a.admin();var s=b.policy();var g=doc(s,"gateway");var c=b.credentials(s);
+        check(Set.of("mode","revision","confirm_live","key_id","key_secret","payment_webhook_secret").containsAll(data.keySet()),UNPROCESSABLE_ENTITY);
         long rev=integer(data,"revision",0,Integer.MAX_VALUE);
         check(rev==number(g,"revision",0),CONFLICT);
         String mode=str(data,"mode",1,8);check(Set.of("live","test").contains(mode),BAD_REQUEST);
@@ -170,10 +176,12 @@ final class Prices extends Secured {
         if(!c.isEmpty())next.append("credentials_encrypted",b.seal("gateway",c));
         check(b.settings.updateOne(and(eq("_id",s.get("_id")),eq("gateway",s.get("gateway"))),
                 combine(set("gateway",next),set("paid_mode",live))).getMatchedCount()==1,CONFLICT);
-        b.log(a,"payment_settings_updated","billing");return settings(a);
+        b.log(a,"payment_settings_updated","payment_settings","billing","Payment settings updated",new Document("mode",mode).append("revision",rev+1));return settings(a);
     }
     @PostMapping("/admin/portal/payment-settings/test-razorpay")
     Document test(@RequestAttribute("actor") Actor a){
-        a.admin();b.gateway.call(b.credentials(b.policy()),"orders?count=1",null,null);return new Document("connected",true);
+        a.admin();var c=b.credentials(b.policy());
+        check(c.containsKey("key_id")&&c.containsKey("key_secret"),BAD_REQUEST,"Razorpay credentials are not configured.");
+        b.gateway.call(c,"orders?count=1",null,null);return new Document("connected",true);
     }
 }

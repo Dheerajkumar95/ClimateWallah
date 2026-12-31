@@ -348,7 +348,7 @@ final class EnergyReview {
         return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store")
                 .header("X-Content-Type-Options","nosniff")
                 .header("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                .header("Content-Disposition","attachment; filename=energy-workbook.xlsx")
+                .header("Content-Disposition","attachment; filename=\"energy-workbook.xlsx\"")
                 .body(EnergyWorkbook.export(row.get("workbook",new Document())));
     }
 

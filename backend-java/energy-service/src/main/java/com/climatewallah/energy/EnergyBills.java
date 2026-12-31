@@ -43,8 +43,7 @@ final class EnergyBills {
         files=GridFSBuckets.create(db,"energy_files");
         bills=db.getCollection("energy_bills");
         for (String key : List.of("month","sha256","id"))
-            bills.createIndex(new Document("audit_id",1).append(key,1),new IndexOptions().unique(true)
-                    .partialFilterExpression(exists(key)));
+            com.climatewallah.platform.web.Indexes.unique(bills,new Document("audit_id",1).append(key,1),exists(key));
     }
 
     @ModelAttribute

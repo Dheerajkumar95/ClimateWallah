@@ -55,6 +55,11 @@ final class EnergyRoom {
             if (write && locked) throw new ResponseStatusException(FORBIDDEN);
             audit.put("readonly",locked);
         }
+        // Delegated administrators with view access follow the discussion without posting.
+        if (actor.viewer()) {
+            if (write) throw new ResponseStatusException(FORBIDDEN);
+            audit.put("readonly",true);
+        }
         return audit;
     }
 

@@ -24,7 +24,7 @@ import static com.climatewallah.payments.Billing.*;
 final class Payouts extends Secured {
     private final String account;
     Payouts(Billing b,@org.springframework.beans.factory.annotation.Value("${CW_PAY_PREVIEW_X_ACCOUNT:}")String account){super(b);this.account=account;}
-    private void enabled(Actor a){a.admin();check(yes(b.policy(),"paid_mode"),CONFLICT);}
+    private void enabled(Actor a){a.admin();check(a.manages("payouts"),FORBIDDEN,"Payout management access required.");check(yes(b.policy(),"paid_mode"),CONFLICT);}
     private Document professional(String id){
         return found(b.users.find(and(eq("id",id),in("role","reviewer","auditor"),ne("is_demo",true),eq("demo_batch_id",null))).first());
     }
@@ -71,16 +71,21 @@ final class Payouts extends Secured {
                 set("approval_reason",reason),set("status","approved"),set("approved_at",now()),set("approved_by",a.id())),
                 new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
         check(updated!=null,CONFLICT);updated.remove("_id");
-        b.log(a,"earning_approved",earning_id);b.notify(row.getString("reviewer_id"),"earning-"+earning_id,"Earning approved");return updated;
+        b.log(a,"earning_approved","earning",earning_id,"Professional earning approved",
+                pick(updated,"base_paise gst_rate gst_paise gross_paise original_base_paise approval_reason status approved_at approved_by"));
+        b.notify(row.getString("reviewer_id"),"earning-"+earning_id,"Earning approved",rupees(number(updated,"gross_paise",0))+" approved for "
+                +(row.get("project_name")==null?row.get("project_id"):row.get("project_name"))+".","success");return updated;
     }
     private static void release(Billing b,String id){
         b.earnings.updateMany(and(eq("payout_id",id),in("status","processing","paid")),
                 combine(set("status","approved"),unset("paid_at"),unset("utr"),unset("payout_reserved_at"),unset("payout_id")));
     }
-    private static void paid(Billing b,Document payout){
+    private static void paid(Billing b,Document payout){paid(b,payout,payout.getString("utr"));}
+    private static void paid(Billing b,Document payout,String shown){
         b.earnings.updateMany(and(eq("payout_id",payout.get("id")),eq("status","processing")),
                 combine(set("status","paid"),set("paid_at",payout.get("paid_at")),set("utr",payout.get("utr"))));
-        b.notify(payout.getString("reviewer_id"),"paid-"+payout.get("id"),"Payout completed");
+        b.notify(payout.getString("reviewer_id"),"paid-"+payout.get("id"),"Payout completed","Your payout of "+rupees(number(payout,"amount_paise",0))+" has been processed."
+                +(payout.get("manual_reference")==null?"":" UTR: "+shown),"success");
     }
     private static final Set<String> FAILED=Set.of("failed","cancelled","rejected","reversed");
     static void settle(Billing b,Document e){
@@ -100,7 +105,7 @@ final class Payouts extends Secured {
         var current=found(b.payouts.find(eq("id",id)).first());
         if("processed".equals(current.get("status")))paid(b,current);
         else if(FAILED.contains(current.get("status"))){
-            release(b,id);b.notify(current.getString("reviewer_id"),"failed-"+id,"Payout needs attention");
+            release(b,id);b.notify(current.getString("reviewer_id"),"failed-"+id,"Payout needs attention","The transfer did not complete. Your earnings are available again.","warning");
         }
     }
     @PostMapping("/admin/portal/payouts")
@@ -125,7 +130,7 @@ final class Payouts extends Secured {
         }
         String id=uid();
         var payout=new Document("id",id).append("reviewer_id",uid).append("earning_ids",ids).append("amount_paise",amount)
-                .append("notes",notes).append("created_at",now()).append("updated_at",now()).append("created_by",a.id())
+                .append("notes",d.get("notes")==null?null:notes).append("created_at",now()).append("updated_at",now()).append("created_by",a.id())
                 .append("provider",automatic?"razorpayx":"manual").append("status","reserving");
         b.payouts.insertOne(payout);
         boolean attempted=false;
@@ -157,14 +162,17 @@ final class Payouts extends Secured {
             }
             throw ex;
         }
-        b.log(a,"payout_reserved",id);
+        b.log(a,"payout_reserved","payout",id,"Payout reserved",new Document("amount_paise",amount).append("reviewer_id",uid));
         var res=found(b.payouts.find(eq("id",id)).first());res.remove("_id");
-        check(!FAILED.contains(res.get("status")),BAD_GATEWAY);return res;
+        check(!FAILED.contains(res.get("status")),BAD_GATEWAY);
+        b.notify(uid,"payout-created-"+id,"Payout initiated","A payout of "+rupees(amount)+" has been initiated.","info");return res;
     }
     @PostMapping("/admin/portal/payouts/{payout_id}/mark-paid")
     Document mark(@RequestAttribute("actor") Actor a,@PathVariable String payout_id,@RequestBody Document d){
         enabled(a);String ref=str(d,"utr",4,100).toUpperCase(Locale.ROOT);
-        var p=found(b.payouts.find(and(eq("id",payout_id),eq("provider","manual"))).first());
+        String shown=str(d,"utr",4,100);
+        var p=b.payouts.find(and(eq("id",payout_id),eq("provider","manual"))).first();
+        check(p!=null,CONFLICT,"Only pending manual transfers can be confirmed.");
         if(!"processed".equals(p.get("status"))){
             var items=b.earnings.find(and(eq("payout_id",payout_id),eq("status","processing"))).into(new ArrayList<>());
             check(!items.isEmpty()&&items.size()==p.getList("earning_ids",String.class).size(),CONFLICT);
@@ -177,6 +185,6 @@ final class Payouts extends Secured {
         }
         p=found(b.payouts.find(eq("id",payout_id)).first());
         check(ref.equals(p.get("manual_reference"))&&"processed".equals(p.get("status")),CONFLICT);
-        paid(b,p);b.log(a,"manual_payout_confirmed",payout_id);return new Document("status","processed");
+        paid(b,p,shown);b.log(a,"manual_payout_confirmed","payout",payout_id,"Manual payout confirmed",new Document("utr",ref));return new Document("status","processed");
     }
 }
