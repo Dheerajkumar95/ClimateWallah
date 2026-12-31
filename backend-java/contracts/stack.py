@@ -116,9 +116,11 @@ def multipart(fields, files):
 
 
 class Stack:
-    def __init__(self, logs=None, origins=('https://example.test',) * 2, mail=None):
+    def __init__(self, logs=None, origins=('https://example.test',) * 2, mail=None, provider=None):
         # The browser tests give each side its own web address and a mailbox on loopback. Without them mail stays off.
         self.origins, self.mail = origins, mail
+        # A file that starts the AI worker with a stand-in for the provider. Without it external AI is off.
+        self.provider = provider
         self.run = 'ct' + secrets.token_hex(5)
         self.client = pymongo.MongoClient(MONGO, serverSelectionTimeoutMS=5000, appname='contract-harness')
         self.old = self.client['cw_ci_contract_' + self.run]
@@ -194,10 +196,11 @@ class Stack:
                 env.update(self.mail.settings('java'), EMAIL_ENABLED='true', CW_MAIL_PREVIEW_RECIPIENT=','.join([*self.mail.people, 'desk@example.org']))
                 letters = dict(jvm=self.mail.trust)
             token = secrets.token_urlsafe(32)
-            self.start('worker', [sys.executable, '-m', 'uvicorn', 'app.energy.ai_worker:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log'],
-                       BACKEND, dict(keep, **blocked, CW_AI_BRIDGE_TOKEN=token, CW_AI_ENABLE_GEMINI='false', MONGO_URL=MONGO, DB_NAME=db['energy'],
+            self.start('worker', [sys.executable, '-m', 'uvicorn', f'{self.provider.stem}:app' if self.provider else 'app.energy.ai_worker:app',
+                                  '--host', '127.0.0.1', '--port', '0', '--no-access-log'],
+                       BACKEND, dict(keep, **blocked, CW_AI_BRIDGE_TOKEN=token, CW_AI_ENABLE_GEMINI='true' if self.provider else 'false', MONGO_URL=MONGO, DB_NAME=db['energy'],
                                      AI_CONFIG_ENCRYPTION_SECRET=secrets.token_urlsafe(48), JWT_SECRET=secrets.token_urlsafe(48), PYTHONDONTWRITEBYTECODE='1',
-                                     PYTHONPATH=str(BACKEND)))
+                                     PYTHONPATH=os.pathsep.join(map(str, [BACKEND] + ([self.provider.parent] if self.provider else [])))))
             self.wait('worker', r'running on http://127[.]0[.]0[.]1:(\d+)')
             env.update(CW_AI_BRIDGE_TOKEN=token, CW_AI_BRIDGE_PORT=str(self.ports['worker']))
             self.java('public', 'rehearsal,content-preview', '--cw.catalog.uri=' + MONGO, '--cw.catalog.database=' + db['public'], '--cw.limits.public-writes=100000', '--cw.catalog.identity-port=' + who, **letters, **env)

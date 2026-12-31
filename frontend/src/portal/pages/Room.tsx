@@ -11,6 +11,8 @@ import {History,Users} from "lucide-react";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {Link,useParams,useLocation} from "react-router-dom";
 import {api,apiError} from "@/lib/api";
+import {canOpenInEditor,fileEditing} from "@/components/files/editing";
+import FileEditor from "@/components/files/FileEditor";
 import {toast} from "sonner";
 import {MessagesSquare,Paperclip,Send} from "lucide-react";
 import "./room.css";
@@ -75,6 +77,7 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}: Cla
   const [reply,write]=useState("");
   const [file,setFile]=useState<File | null>(null);
   const [replacement,replace]=useState("");
+  const [editing,edit]=useState<EvidenceFile | null>(null);
   const [issue,setIssue]=useState("");
   const [uploading,setUploading]=useState(false);
   const [changed,mark]=useState(false);
@@ -124,7 +127,11 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}: Cla
     </>}
     {can(data,"documents")&&<section className="cert-evidence">
       <h4>Supporting evidence <small>{(data.evidence[key]||[]).length} files</small></h4>
-      {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")} assessment/>)}
+      {(data.evidence[key]||[]).map(f=><Attachment key={f.id} base={base} file={f} download={can(data,"download")} assessment
+        actions={fileEditing&&upload&&can(data,"replace")&&own.includes(f)&&canOpenInEditor(f.filename)&&<button type="button" disabled={pending} onClick={()=>edit(f)}>Edit</button>}/>)}
+      {editing&&<FileEditor base={base+"/files/"+editing.id} file={{id:editing.id,name:editing.original_name||editing.filename||"",edited:editing.edited}} close={()=>edit(null)}
+        others={can(data,"download")?(data.evidence[key]||[]).filter(f=>f.id!==editing.id&&canOpenInEditor(f.filename)).map(f=>({id:f.id,name:f.original_name||f.filename||""})):[]}
+        onSaved={()=>{refresh();onUpdate?.();}}/>}
       {!data.evidence[key]?.length&&<p>No files attached yet.</p>}
       {upload&&<form key={key} className="cert-upload" onSubmit={async e=>{
         e.preventDefault();

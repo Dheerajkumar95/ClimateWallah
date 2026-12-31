@@ -79,7 +79,7 @@ final class RoomViews {
             var both=new HashSet<>(keys);both.retainAll(docs);
             pipeline.add(com.mongodb.client.model.Aggregates.match(or(exists("events.criterion",false),in("events.criterion",both),
                     and(in("events.criterion",keys),in("events.kind","Draft","Contribution","Correction submitted")),
-                    and(in("events.criterion",docs),in("events.kind","Evidence","Evidence replaced")))));
+                    and(in("events.criterion",docs),in("events.kind","Evidence","Evidence replaced","Evidence edited","Original restored")))));
             if(!r.rights().contains("read_chat"))pipeline.add(com.mongodb.client.model.Aggregates.match(exists("events.channel",false)));
         }
         pipeline.add(new Document("$sort",new Document("events.at",-1).append("pos",-1)));
@@ -106,10 +106,10 @@ final class RoomViews {
     List<Document> files(@PathVariable String pid,@RequestAttribute("actor") Actor a){
         var r=Room.open(store,pid,a);require(r.member()==null,FORBIDDEN);
         var out=new ArrayList<Document>();
-        for(var f:rows(r.p(),"media"))out.add(pick(f,"filename original_name id").append("group","Project"));
+        for(var f:rows(r.p(),"media"))out.add(pick(f,"filename original_name id edited").append("group","Project"));
         var index=criteria(r.p());
         for(var key:doc(r.p(),"evidence").keySet())for(var f:rows(doc(r.p(),"evidence"),key))
-            out.add(pick(f,"filename original_name id").append("group","Evidence").append("title",index.getOrDefault(key,new Document()).get("name")));
+            out.add(pick(f,"filename original_name id edited").append("group","Evidence").append("title",index.getOrDefault(key,new Document()).get("name")));
         for(var m:store.db.getCollection("room_messages").find(and(eq("project",pid),ne("filename",null)))
                 .projection(new Document("id",1).append("filename",1)).sort(new Document("created_at",-1)))
             out.add(pick(m,"id").append("group","Chat").append("original_name",m.get("filename")));
@@ -186,6 +186,7 @@ final class RoomViews {
                 var scan=doc(file,"screening");
                 var flags=new ArrayList<>(scan.getList("flags",String.class,List.of("Not screened")));
                 if(scan.getString("digest")!=null&&!seen.add(scan.getString("digest")))flags.add("Duplicate content in project");
+                if(!ProjectFiles.versions(file).isEmpty())flags.add("Edited in ClimateWallah, original available");
                 files.add(pick(file,"id status").append("code",item.get("code")).append("file",file.get("original_name")).append("flags",flags));
             }
         }

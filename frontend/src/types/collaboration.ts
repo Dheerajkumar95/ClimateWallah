@@ -57,7 +57,7 @@ export interface MessagePage {
 }
 
 /** The part of a file record that an attachment link needs. */
-export type AttachedFile = Pick<EvidenceFile, "id" | "filename" | "original_name" | "document" | "stage">;
+export type AttachedFile = Pick<EvidenceFile, "id" | "filename" | "original_name" | "document" | "stage" | "edited">;
 
 export interface AccessPerson {
   id?: string;

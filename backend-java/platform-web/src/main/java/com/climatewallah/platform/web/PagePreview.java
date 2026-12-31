@@ -37,7 +37,7 @@ public final class PagePreview {
                 }
             } else {
                 if (page!=1) throw new IOException();
-                image=picture(data);
+                image=picture(data,SIDE);
             }
             var out=new ByteArrayOutputStream();
             if (!ImageIO.write(image,"png",out)) throw new IOException();
@@ -47,7 +47,8 @@ public final class PagePreview {
         }
     }
 
-    private static BufferedImage picture(byte[] data) throws IOException {
+    /** The upright picture, reduced so that no side is longer than the given number of pixels. */
+    static BufferedImage picture(byte[] data,int side) throws IOException {
         try (var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
             var readers=ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw new IOException();
@@ -58,7 +59,7 @@ public final class PagePreview {
                 int w=reader.getWidth(0),h=reader.getHeight(0);
                 if (w<1 || h<1 || (long)w*h>PIXELS) throw new IOException();
                 var raw=reader.read(0);
-                double scale=Math.min(1,(double)SIDE/Math.max(w,h));
+                double scale=Math.min(1,(double)side/Math.max(w,h));
                 return upright(raw,Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale)),orientation(data));
             } finally { reader.dispose(); }
         }
