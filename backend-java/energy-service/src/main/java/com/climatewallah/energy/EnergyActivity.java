@@ -18,11 +18,15 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 @Profile("energy-preview")
 final class EnergyActivity {
     private final MongoDatabase db;
-    private final MongoCollection<Document> inbox;
+    private final MongoCollection<Document> inbox,earnings;
     private static final Set<String> SOURCES=Set.of("energy_audits","energy_visits","energy_requests",
             "energy_assets","energy_actions","energy_scenarios","energy_documents","energy_messages","energy_bills","energy_reviews");
 
-    EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views) {
+    EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views,
+                   @Value("${cw.energy.pay-database:}") String pay) {
+        if (pay.isBlank()) pay=db.getName().replaceFirst("^cw_energy_preview_","cw_pay_preview_");
+        if (!pay.matches("cw_pay_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable payments required");
+        earnings=client.getDatabase(pay).getCollection("reviewer_earnings");
         this.db=db;
         if (views.isBlank()) views=db.getName().replaceFirst("^cw_energy_preview_","cw_views_preview_");
         if (!views.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable inbox required");
@@ -69,6 +73,11 @@ final class EnergyActivity {
         // Stable IDs allow replay even if the process stopped between either write and the acknowledgement.
         String id=event.getString("id");
         var options=new UpdateOptions().upsert(true);
+        if (event.get("issueReview") instanceof String rid) {
+            db.getCollection("energy_reviews").updateOne(and(eq("id",rid),eq("status","pending")),set("status","issued"));
+            if (event.get("earning") instanceof Document claim)
+                earnings.updateOne(eq("_id","energy-"+claim.get("project_id")),new Document("$setOnInsert",claim),options);
+        }
         if (event.containsKey("record")) db.getCollection("energy_events").updateOne(eq("_id",id),new Document("$setOnInsert",event.get("record")),options);
         if (Boolean.TRUE.equals(event.get("invalidate"))) {
             var record=event.get("record",Document.class);

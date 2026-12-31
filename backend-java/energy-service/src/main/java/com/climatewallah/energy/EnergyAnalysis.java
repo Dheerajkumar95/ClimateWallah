@@ -51,7 +51,7 @@ final class EnergyAnalysis {
         return projection;
     }
 
-    private Document inputs(String id,Actor actor) {
+    Document inputs(String id,Actor actor) {
         var scope=workspace.audit(id,actor);
         var audit=db.getCollection("energy_audits").find(and(eq("_id",scope.get("_id")),ne("status","deleted"),
                 eq("client_id",scope.get("client_id")),eq("auditor_id",scope.get("auditor_id"))))
@@ -60,7 +60,7 @@ final class EnergyAnalysis {
         return audit;
     }
 
-    private Document snapshot(Document audit) {
+    Document snapshot(Document audit) {
         var bills=db.getCollection("energy_bills").find(eq("audit_id",audit.get("id")))
                 .projection(fields("id audit_id month confirmed sha256 data")).limit(301).into(new ArrayList<>());
         var rules=db.getCollection("energy_tariffs").find(eq("approved",true))
@@ -75,18 +75,25 @@ final class EnergyAnalysis {
                 .append("reference",safe.get("id")).append("revision",safe.get("input_revision"));
     }
 
-    private Document bridge(String operation,Document payload) {
+    Document bridge(String operation,Document payload) {
+        return exchange(operation,json.writeValueAsBytes(payload),true);
+    }
+
+    private Document exchange(String operation,byte[] data,boolean fingerprint) {
         if (token.length()<32 || port<1 || port>65535) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
-        byte[] data=json.writeValueAsBytes(payload);
-        if (data.length>2_000_000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
+        if (data.length>(operation.equals("label")?8_000_000:2_000_000)) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/internal/v1/"+operation))
-                .header("Authorization","Bearer "+token).header("Content-Type","application/json")
-                .timeout(Duration.ofSeconds(35)).POST(HttpRequest.BodyPublishers.ofByteArray(data)).build();
+                .header("Authorization","Bearer "+token).header("Content-Type",operation.equals("label")?"image/jpeg":"application/json")
+                .header("X-Owner-Consent",Boolean.toString(operation.equals("label")))
+                .timeout(Duration.ofSeconds(operation.equals("label")?65:35)).POST(HttpRequest.BodyPublishers.ofByteArray(data)).build();
         try {
             var response=http.send(request,HttpResponse.BodyHandlers.ofString());
+            if (!fingerprint && Set.of(400,409,422,503).contains(response.statusCode()))
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(response.statusCode()));
             if (response.statusCode()==422) throw new ResponseStatusException(CONFLICT,"Validate the audit inputs");
             if (response.statusCode()!=200) throw new ResponseStatusException(BAD_GATEWAY);
             var result=Document.parse(response.body());
+            if (!fingerprint) return result;
             if (!(result.get("input_fingerprint") instanceof String hash) || hash.isBlank())
                 throw new ResponseStatusException(BAD_GATEWAY);
             return result;
@@ -241,4 +248,75 @@ final class EnergyAnalysis {
         try (var pdf=new EnergyPdf()) { return pdf.preliminary(audit,rows,summary(rows,expected,audit.get("area"))); }
     }
 
+
+    private Document settings(Actor actor,String action,Document body) {
+        actor.require("admin");
+        var data=new Document("action",action).append("actor",actor.id()).append("database",db.getName()).append("settings",body);
+        var response=exchange("settings",json.writeValueAsBytes(data),false);
+        response.keySet().retainAll(Set.of("provider","enabled","model","has_key","configured","key_source",
+                "credential_error","updated_at","ok","message"));
+        return response;
+    }
+
+    @GetMapping("/admin/ai-settings")
+    Document configuration(@RequestAttribute("actor") Actor actor) {
+        return settings(actor,"read",new Document());
+    }
+
+    @PutMapping("/admin/ai-settings")
+    Document configure(@RequestAttribute("actor") Actor actor,@RequestBody Document body) {
+        actor.require("admin");
+        if (!(body.get("model") instanceof String model) || !model.matches("gemini-[A-Za-z0-9._-]{1,100}")
+                || !(body.getOrDefault("enabled",true) instanceof Boolean)
+                || !(body.getOrDefault("clear_key",false) instanceof Boolean))
+            throw new ResponseStatusException(BAD_REQUEST);
+        if (body.get("api_key")!=null && (!(body.get("api_key") instanceof String secret) ||
+                (!secret.isBlank() && (!secret.strip().matches("\\S{15,512}") || Boolean.TRUE.equals(body.get("clear_key"))))))
+            throw new ResponseStatusException(BAD_REQUEST);
+        body.keySet().retainAll(Set.of("model","api_key","enabled","clear_key"));
+        return settings(actor,"save",body);
+    }
+
+    @PostMapping("/admin/ai-settings/test")
+    Document connection(@RequestAttribute("actor") Actor actor) {
+        return settings(actor,"test",new Document());
+    }
+
+    @PostMapping("/audits/{id}/assets/scan")
+    Document scan(@PathVariable String id,@RequestAttribute("actor") Actor actor,
+                  @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                  @RequestParam(defaultValue="false") boolean consent) {
+        actor.require("client","auditor");
+        var audit=workspace.audit(id,actor);
+        if (actor.batch()!=null || workspace.batch(audit)!=null || audit.get("demo_batch_id")!=null)
+            throw new ResponseStatusException(FORBIDDEN);
+        if (!consent) throw new ResponseStatusException(BAD_REQUEST);
+        if (file.getSize()>5_000_000) throw new ResponseStatusException(org.springframework.http.HttpStatus.valueOf(413));
+        return exchange("label",clean(file),false);
+    }
+
+    private static byte[] clean(org.springframework.web.multipart.MultipartFile file) {
+        try (var stream=file.getInputStream();var input=javax.imageio.ImageIO.createImageInputStream(stream)) {
+            var readers=javax.imageio.ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IOException();
+            var reader=readers.next();
+            try {
+                reader.setInput(input,true,true);
+                int w=reader.getWidth(0),h=reader.getHeight(0);
+                if (!Set.of("jpeg","jpg","png","webp").contains(reader.getFormatName().toLowerCase(Locale.ROOT))
+                        || w<1 || h<1 || (long)w*h>20_000_000) throw new IOException();
+                double scale=Math.min(1,1800d/Math.max(w,h));
+                var image=new java.awt.image.BufferedImage(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),
+                        java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g=image.createGraphics();
+                try {
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.drawImage(reader.read(0),0,0,image.getWidth(),image.getHeight(),null);
+                } finally { g.dispose(); }
+                var out=new ByteArrayOutputStream();
+                if (!javax.imageio.ImageIO.write(image,"jpeg",out)) throw new IOException();
+                return out.toByteArray();
+            } finally { reader.dispose(); }
+        } catch (IOException | RuntimeException e) { throw new ResponseStatusException(BAD_REQUEST); }
+    }
 }

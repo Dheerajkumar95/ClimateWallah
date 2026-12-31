@@ -83,6 +83,8 @@ class EnergyHttpTest {
     @AfterEach void cleanup() {
         assertEquals(NAME,db.getName());
         notices().deleteMany(new Document());
+        directory().deleteMany(new Document());
+        billingConfig().deleteMany(new Document());
         members().deleteMany(new Document());
         for (var name : db.listCollectionNames()) db.getCollection(name).deleteMany(new Document());
     }
@@ -745,4 +747,92 @@ class EnergyHttpTest {
         assertEquals(404,call("GET","audits/a","","other",false).statusCode());
     }
 
+    private com.mongodb.client.MongoCollection<Document> directory() {
+        return client.getDatabase(NAME.replace("cw_energy_preview_","cw_identity_preview_")).getCollection("users");
+    }
+
+    private com.mongodb.client.MongoCollection<Document> billingConfig() {
+        return client.getDatabase(NAME.replace("cw_energy_preview_","cw_pay_preview_")).getCollection("marketplace_settings");
+    }
+
+    private void previewTeam() {
+        billingConfig().insertOne(new Document("id","billing").append("paid_mode",false));
+        for (String id:List.of("auditor","second")) directory().insertOne(new Document("id",id).append("role","auditor")
+                .append("name",id).append("active",true).append("credential","Verified").append("auditor_status","approved"));
+    }
+
+    @Test void auditorAdministrationRequiresAdminAndCredential() throws Exception {
+        var body=new Document("name","Test Auditor").append("email","tester@example.org")
+                .append("qualification","Energy").append("credential","Verified").toJson();
+        assertEquals(403,call("POST","auditors",body,"enabled",true).statusCode());
+        var response=call("POST","auditors",body,"admin",true);
+        assertEquals(200,response.statusCode(),response.body());
+        assertFalse(response.body().contains("password_hash"));
+        assertEquals(409,call("POST","auditors",body,"admin",true).statusCode());
+        String base="auditors/"+Document.parse(response.body()).getString("id");
+        assertEquals(200,call("POST",base+"/approve","{}","admin",true).statusCode());
+        var decision=new Document("status","suspended").append("reason","Credentials expired");
+        assertEquals(200,call("POST",base+"/decision",decision.toJson(),"admin",true).statusCode());
+        assertEquals("suspended",directory().find(new Document("email","tester@example.org")).first().get("auditor_status"));
+    }
+
+    @Test void expertHandoffResetsGrantAndRevokesFormerAccess() throws Exception {
+        previewTeam();
+        var path="audits/"+post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01")).getString("id");
+        var request=new Document("action","request_expert").append("confirmed",true);
+        assertEquals(200,call("PUT",path+"/draft-work",request.toJson(),"enabled",true).statusCode());
+        assertEquals(409,call("POST",path+"/submit","{}","enabled",true).statusCode());
+        var assign=new Document("auditor_id","auditor");
+        assertEquals(200,call("POST",path+"/assign",assign.toJson(),"admin",true).statusCode());
+        assertEquals(403,call("POST",path+"/submit","{}","auditor",true).statusCode());
+        var grant=new Document("action","allow_submit").append("assignment_version",1);
+        assertEquals(200,call("PUT",path+"/draft-work",grant.toJson(),"enabled",true).statusCode());
+        assign.append("previous_id","auditor").append("assignment_version",1).append("auditor_id","second")
+                .append("confirmed",true).append("reason","Scheduling conflict");
+        assertEquals(200,call("POST",path+"/assign",assign.toJson(),"admin",true).statusCode());
+        assertEquals(404,call("POST",path+"/submit","{}","auditor",true).statusCode());
+        assertEquals(409,call("PUT",path+"/draft-work",grant.toJson(),"enabled",true).statusCode());
+        assertEquals(false,db.getCollection("energy_audits").find().first().get("draft_submit"));
+        assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
+        assertEquals(409,call("POST",path+"/submit","{}","enabled",true).statusCode());
+    }
+
+    @Test void aiConfigurationAndImageRestrictions() throws Exception {
+        assigned();
+        assertEquals(403,call("GET","admin/ai-settings","","enabled",false).statusCode());
+        assertEquals(403,call("POST","admin/ai-settings/test","{}","auditor",true).statusCode());
+        assertEquals(400,call("PUT","admin/ai-settings","{}","admin",true).statusCode());
+        String scan="audits/a/assets/scan";
+        assertEquals(400,multipart(scan,"enabled","image.png","fake").statusCode());
+        assertEquals(400,multipart(scan+"?consent=true","enabled","image.png","fake").statusCode());
+        assertEquals(403,multipart(scan+"?consent=true","admin","image.png","fake").statusCode());
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="CW_TEST_AI",matches="true")
+    void reviewRequiresAttestationReconciledBillsAndClosedRequests() throws Exception {
+        previewTeam();
+        var id=post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01")).getString("id");
+        var path="audits/"+id+"/professional-review";
+        db.getCollection("energy_audits").updateOne(new Document("id",id),new Document("$set",
+                new Document("auditor_id","auditor").append("status","assigned")));
+        var body=new Document("scope","Commercial facility").append("limitations","Site data only")
+                .append("observations","Twelve months of verified readings.");
+        assertEquals(400,call("POST",path,body.toJson(),"auditor",true).statusCode());
+        body.append("attested",true);
+        assertEquals(409,call("POST",path,body.toJson(),"auditor",true).statusCode());
+        for (String month:EnergyInput.months("2026-01")) {
+            var data=new Document("month",month).append("account","123").append("provider","Example")
+                    .append("kwh",120).append("payable",800).append("meter","A");
+            db.getCollection("energy_bills").insertOne(new Document("id",UUID.randomUUID().toString()).append("audit_id",id)
+                    .append("month",month).append("confirmed",true).append("data",data));
+        }
+        var requests=db.getCollection("energy_requests");
+        requests.insertOne(new Document("id","request").append("audit_id",id).append("status","open"));
+        assertEquals(409,call("POST",path,body.toJson(),"auditor",true).statusCode());
+        requests.updateOne(new Document("id","request"),new Document("$set",new Document("status","resolved")));
+        var response=call("POST",path,body.toJson(),"auditor",true);
+        assertEquals(200,response.statusCode(),response.body());
+        assertEquals("issued",db.getCollection("energy_reviews").find().first().get("status"));
+        assertEquals(409,call("POST",path,body.toJson(),"auditor",true).statusCode());
+    }
 }

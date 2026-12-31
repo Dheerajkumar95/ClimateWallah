@@ -1,4 +1,5 @@
 """Admin-managed, encrypted Gemini configuration. Never expose credentials to API callers."""
+from uuid import uuid4
 import os, re, json, base64, hashlib
 from datetime import datetime, timezone
 import httpx
@@ -63,7 +64,7 @@ async def save_ai_settings(p:Settings,u=Depends(admin_write)):
     if value: update['$set']['encrypted_key']=seal(value)
     if p.clear_key: update['$unset']={'encrypted_key':''}
     await db.energy_ai_settings.update_one({'_id':'global'},update,upsert=True)
-    await db.energy_events.insert_one({'event':'AI configuration updated','actor_id':u['id'],'created_at':stamp})
+    await db.energy_events.insert_one({'id':str(uuid4()),'event':'AI configuration updated','actor_id':u['id'],'created_at':stamp})
     return await public_settings()
 
 async def generate_json(prompt,mime=None,raw=None,timeout=90):

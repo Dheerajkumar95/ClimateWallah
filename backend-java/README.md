@@ -229,7 +229,7 @@ The public service with both `rehearsal,content-preview` profiles accepts websit
 
 The public catalog gateway opt-in includes home, events and capability profile. With the certification service's `project-preview` profile and `cw.edge.certification-catalog=true`, the gateway also exposes read-only certification types. Only published checklist types are included. Neither setting changes the production router.
 
-The generated inventory counts 247 Spring operations after expanding finite collection names. 229 of 382 existing FastAPI method/path pairs match, leaving 153 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
+The generated inventory counts 258 Spring operations after expanding finite collection names. 240 of 382 existing FastAPI method/path pairs match, leaving 142 unmatched. This is a routing inventory, not behavioral acceptance. Remaining work includes account lifecycle, mixed records, role-specific projects, evidence, collaboration, energy, payments, notification delivery and cross-service parity. Keep FastAPI serving production.
 
 ### Notification inbox
 
@@ -278,3 +278,8 @@ Public media uses the uploads_fs bucket in the matching cw_docs_preview database
 Bookings and enquiries write reference-only records to outreach_outbox in preview. No delivery worker sends these messages. Hook up delivery, durable retries and duplicate prevention before serving production. Single-instance submission throttling is scoped to the socket address. Validate trusted proxy configuration before staging. The public calculator and assessment rules are snapshots from the existing Python definitions. Compare them again if factors or scoring rules change.
 
 All preview profiles are isolated. A green build is not authorization to switch traffic.
+
+### Energy workflow preview
+Use disposable databases only. Set marketplace_settings in the payment preview database to a document with id=billing and paid_mode=false for complimentary test assignments. Missing policy blocks new unpaid work. Live gateway settlement, pricing exceptions, email delivery and distributed workload limits need separate verification. Auditor decisions are recorded without sending email. Review calculations use the private Python worker with no external consent. Pending activity replay issues the snapshot and records eligible earnings.
+
+For settings, install the backend dependencies in the worker and set DB_NAME to the same cw_energy_preview_* database as Java, MONGO_URL to the disposable instance, a preview JWT_SECRET and an independent AI_CONFIG_ENCRYPTION_SECRET. Keep CW_AI_ENABLE_GEMINI=false unless testing the provider with approved data. Images require explicit consent and are decoded and re-encoded before transfer. Never use production keys or records here.
