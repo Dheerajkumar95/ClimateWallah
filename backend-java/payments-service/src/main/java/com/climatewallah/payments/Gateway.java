@@ -29,6 +29,7 @@ import javax.crypto.spec.SecretKeySpec;
 final class Gateway {
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final int port;
+    boolean fixture(){return port>0;}
     Gateway(int port){this.port=port;}
     static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
     static void verify(String key,byte[] body,String signature){
@@ -47,7 +48,7 @@ final class Gateway {
         var req=HttpRequest.newBuilder(URI.create(host+"/v1/"+path)).timeout(Duration.ofSeconds(12))
                 .header("Authorization","Basic "+Base64.getEncoder().encodeToString(bytes(id+":"+secret)));
         if(data!=null)req.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(data.toJson()));
-        if(retry!=null)req.header("X-Refund-Idempotency",retry);
+        if(retry!=null)req.header(path.equals("payouts")?"X-Payout-Idempotency":"X-Refund-Idempotency",retry);
         try{
             var res=http.send(req.build(),HttpResponse.BodyHandlers.ofInputStream());
             try(var in=res.body()){

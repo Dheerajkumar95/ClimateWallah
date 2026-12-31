@@ -66,7 +66,7 @@ final class Finance extends Secured {
         fields.append("reference",new Document("$ifNull",List.of("$transaction_id","$provider_order_id","$id")))
                 .append("refunded_paise",new Document("$ifNull",List.of("$refunded_paise",0))).append("plan","$quote.service")
                 .append("role",Document.parse("{$switch:{branches:[{case:{$eq:['$kind','client_review_fee']},then:'client'},{case:{$eq:['$kind','reviewer_monthly_plan']},then:'reviewer'},{case:{$eq:['$kind','auditor_monthly_plan']},then:'auditor'}],default:'other'}}"))
-                .append("state",Document.parse("{$switch:{branches:[{case:{$eq:['$status','paid']},then:'successful'},{case:{$in:['$status',['failed','create_failed','cancelled','expired']]},then:'failed'},{case:{$eq:['$status','apply_failed']},then:'attention'}],default:'pending'}}"))
+                .append("state",Document.parse("{$switch:{branches:[{case:{$eq:['$status','paid']},then:'successful'},{case:{$in:['$status',['failed','create_failed','cancelled','expired']]},then:'failed'},{case:{$in:['$status',['apply_failed','needs_reconciliation']]},then:'attention'}],default:'pending'}}"))
                 .append("product","$quote.product");
         stages.add(Aggregates.project(fields));
         stages.add(Document.parse("{$set:{service:{$cond:[{$eq:['$role','client']},{$cond:[{$eq:['$product','energy']},'energy','certification']},'$role']}}}"));

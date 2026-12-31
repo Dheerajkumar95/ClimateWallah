@@ -33,7 +33,8 @@ class PaymentsHttpTest {
                 }else if(path.equals("/v1/orders")&&x.getRequestMethod().equals("POST")){
                     result=Document.parse(new String(x.getRequestBody().readAllBytes(),StandardCharsets.UTF_8))
                             .append("id","order_"+uid().replace("-","")).append("status","created");
-                }else if(path.endsWith("/refund"))result.append("id","rfnd_123").append("status","pending");
+                }else if(path.endsWith("/refund"))result.append("id","rfnd_123").append("status","pending")
+                        .append("amount",5000).append("payment_id","pay_capture").append("currency","INR");
                 else if(path.startsWith("/v1/payments/"))result=payment;
                 else result.append("items",List.of());
                 byte[] raw=Gateway.bytes(result.toJson());
@@ -148,10 +149,17 @@ class PaymentsHttpTest {
         call("GET","client/invoices/"+id+"/pdf","other",null,404);
         var pdf=http.send(req("client/invoices/"+id+"/pdf","client").build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,pdf.statusCode());assertEquals((byte)'%',pdf.body()[0]);
+        String request="admin/portal/transactions/"+id+"/refund";
+        var refundInput=new Document("request_id","refund-request-123").append("reason","Test only").append("confirmed",true).append("amount_paise",5000);
+        call("POST",request,"client",refundInput,403);
+        call("POST",request,"admin",refundInput,200);
+        call("POST",request,"admin",new Document(refundInput).append("request_id","other-request"),409);
+        assertEquals(0,number(b.orders.find().first(),"refunded_paise",0));
         var refund=new Document("id","rfnd_123").append("payment_id","pay_capture").append("amount",5000).append("status","processed").append("currency","INR");
         webhook("refund.processed","refund",refund,200);
         webhook("refund.processed","refund",refund,200);
         webhook("refund.processed","refund",new Document(refund).append("id","rfnd_2").append("amount",19000),409);
+        assertTrue(call("POST",request,"admin",refundInput,200).contains("processed"));
         assertEquals(5000,number(b.orders.find().first(),"refunded_paise",0));
     }
     @Test void duplicateCallbacksDoNotExtendPlanTwice()throws Exception{
@@ -204,5 +212,59 @@ class PaymentsHttpTest {
             String response=call("GET",url,url.startsWith("admin")?"admin":"reviewer",null,200);
             assertFalse(response.contains("encrypted"));assertFalse(response.contains("123456789"));assertTrue(response.contains("6789"));
         }
+    }
+    @Test void finalAssignmentAndSinglePayout()throws Exception{
+        String url="admin/portal/payouts",approval=url+"/earnings/earning/approve";
+        var change=new Document("base_paise",11000);
+        call("POST",approval,"admin",change,409);
+        live();
+        var profile=new Document("account_holder_name","Sample").append("upi_id","sample@bank");
+        call("PUT","reviewer/payout-profile","reviewer",profile,200);
+        b.projects(false).updateOne(new Document("id","hq"),new Document("$set",new Document("status","certified").append("reviewer_id","reviewer")
+                .append("forwarded_by","reviewer").append("assignment_version",2)));
+        b.earnings.insertOne(new Document("id","earning").append("project_id","hq").append("kind","project_review").append("status","pending")
+                .append("base_paise",10000).append("gst_rate",18).append("reviewer_id","reviewer").append("assignment_version",1));
+        call("POST",approval,"admin",change,409);
+        b.earnings.updateOne(new Document("id","earning"),new Document("$set",new Document("assignment_version",2)));
+        call("POST",approval,"admin",change,422);
+        call("POST",approval,"admin",change.append("reason","Adjusted after review"),200);
+        call("POST",approval,"admin",change,409);
+        var data=new Document("reviewer_id","reviewer").append("earning_ids",List.of("earning"));
+        var payout=Document.parse(call("POST",url,"admin",data,200));
+        assertEquals(12980,number(payout,"amount_paise",0));
+        call("POST",url,"admin",data,409);
+        var ref=new Document("utr","TEST-123");
+        String mark=url+"/"+payout.getString("id")+"/mark-paid";
+        call("POST",mark,"reviewer",ref,403);
+        call("POST",mark,"admin",ref,200);
+        call("POST",mark,"admin",ref,200);
+        call("POST",mark,"admin",ref.append("utr","TEST-456"),409);
+        assertEquals("paid",b.earnings.find().first().get("status"));
+    }
+    @Test void signedPayoutReversalAndStaleEvents()throws Exception{
+        b.payouts.insertOne(new Document("id","batch").append("provider","razorpayx").append("status","queued").append("reviewer_id","reviewer").append("amount_paise",400));
+        b.earnings.insertOne(new Document("id","entry").append("payout_id","batch").append("status","processing"));
+        var e=new Document("id","pout_123").append("reference_id","batch").append("amount",400).append("currency","INR");
+        for(String state:List.of("processed","reversed","processed")){
+            var raw=new Document("payload",new Document("payout",new Document("entity",e.append("status",state)))).toJson();
+            var response=http.send(req("webhooks/razorpayx","none").header("X-Razorpay-Signature",sign("xfixture",raw))
+                    .POST(HttpRequest.BodyPublishers.ofString(raw)).build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,response.statusCode(),response.body());
+        }
+        assertEquals("approved",b.earnings.find().first().get("status"));
+        assertEquals("reversed",b.payouts.find().first().get("status"));
+    }
+    @Test void cancelledCheckoutAndLateCapture()throws Exception{
+        live();
+        call("PUT","admin/portal/billing-settings","admin",new Document("energy_expert_paise",1000),200);
+        b.projects(true).insertOne(new Document("id","audit").append("client_id","client").append("status","draft"));
+        var order=Document.parse(call("POST","client/audits/audit/payment-order","client",
+                new Document("expected_paise",1180).append("service","expert"),200));
+        var request=new Document("confirmed",true).append("reason","Client request");
+        call("POST","admin/portal/transactions/"+order.get("internal_id")+"/cancel","admin",request,200);
+        webhook("payment.captured","payment",new Document("order_id",order.get("order_id")).append("id","pay_late")
+                .append("amount",1180).append("currency","INR").append("status","captured"),200);
+        assertEquals("needs_reconciliation",b.orders.find().first().get("status"));
+        assertFalse(b.projects(true).find().first().containsKey("review_payment"));
     }
 }

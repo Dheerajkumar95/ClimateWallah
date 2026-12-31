@@ -148,6 +148,11 @@ final class Checkout {
         check(payment.matches("pay_[a-zA-Z0-9]+")&&"captured".equals(entity.get("status"))&&"INR".equals(entity.get("currency"))
                 &&"INR".equals(order.get("currency"))&&order.getString("provider_order_id").equals(entity.get("order_id"))
                 &&integer(entity,"amount",1,Long.MAX_VALUE)==number(order,"amount_paise",0),CONFLICT);
+        if("cancelled".equals(order.get("status"))){
+            b.orders.updateOne(and(eq("id",id),eq("status","cancelled")),combine(set("status","needs_reconciliation"),
+                    set("transaction_id",payment),set("updated_at",now())));
+            return;
+        }
         if("paid".equals(order.get("status"))){check(payment.equals(order.get("transaction_id")),CONFLICT);return;}
         String at=order.get("capture_time",now());
         var guard=and(eq("id",id),or(in("status","created","failed"),and(eq("status","apply_failed"),eq("transaction_id",payment)),
@@ -187,6 +192,13 @@ final class Checkout {
             b.notify(owner,"receipt-"+id,"Payment receipt ready");
         }catch(RuntimeException e){b.orders.updateOne(lease,combine(set("status","apply_failed"),set("updated_at",now())));throw e;}
     }
+    void refundFailed(Document e){
+        String rid=str(e,"id",1,100),pid=str(e,"payment_id",1,100);
+        check("failed".equals(e.get("status"))&&"INR".equals(e.get("currency")),BAD_REQUEST);
+        b.orders.updateOne(and(eq("status","paid"),eq("transaction_id",pid),eq("refund_request.provider_id",rid),
+                eq("refund_request.amount_paise",integer(e,"amount",1,Long.MAX_VALUE))),
+                combine(unset("refund_request"),push("failed_refunds",rid)));
+    }
     void refund(Document e){
         String rid=str(e,"id",1,100),pid=str(e,"payment_id",1,100);
         long amount=integer(e,"amount",1,Long.MAX_VALUE);
@@ -198,9 +210,15 @@ final class Checkout {
         long prior=number(o,"refunded_paise",0);
         check(amount<=number(o,"amount_paise",0)-prior,CONFLICT);
         var changes=new ArrayList<org.bson.conversions.Bson>();
-        changes.add(inc("refunded_paise",amount));changes.add(push("refunds",new Document("id",rid).append("amount_paise",amount)));
-        if(rid.equals(doc(o,"refund_request").get("provider_id")))changes.add(unset("refund_request"));
-        check(b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refunded_paise",o.get("refunded_paise")),ne("refunds.id",rid)),
+        var refund=new Document("id",rid).append("amount_paise",amount);
+        var pending=doc(o,"refund_request");
+        if(rid.equals(pending.get("provider_id"))||pending.get("request_id")!=null&&pending.get("request_id").equals(e.get("receipt"))){
+            check(amount==number(pending,"amount_paise",-1),CONFLICT);
+            refund.putAll(pick(pending,"request_id by reason at"));
+            changes.add(unset("refund_request"));
+        }
+        changes.add(inc("refunded_paise",amount));changes.add(push("refunds",refund));
+        check(b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refunded_paise",o.get("refunded_paise")),eq("refund_request",o.get("refund_request")),ne("refunds.id",rid)),
                 combine(changes)).getModifiedCount()==1,CONFLICT);
         b.notify(o.getString("owner_id"),"refund-"+rid,"Refund processed");
     }

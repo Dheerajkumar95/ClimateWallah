@@ -37,6 +37,7 @@ final class PaymentEvents {
     Document webhook(HttpServletRequest req)throws IOException{
         var data=event(req,b.credentials(b.policy()).getString("payment_webhook_secret"));
         String kind=str(data,"event",1,100);var payload=doc(data,"payload");
+        if(kind.equals("refund.failed"))checkout.refundFailed(doc(doc(payload,"refund"),"entity"));
         if(kind.equals("refund.processed"))checkout.refund(doc(doc(payload,"refund"),"entity"));
         if(Set.of("payment.failed","payment.captured","order.paid").contains(kind)){
             var entity=doc(doc(payload,"payment"),"entity");
@@ -48,6 +49,12 @@ final class PaymentEvents {
                 else checkout.capture(row,entity);
             }
         }
+        return new Document("received",true);
+    }
+    @PostMapping("/webhooks/razorpayx")
+    Document payouts(HttpServletRequest req)throws IOException{
+        var data=event(req,b.payoutSecret);
+        Payouts.settle(b,doc(doc(doc(data,"payload"),"payout"),"entity"));
         return new Document("received",true);
     }
 }
