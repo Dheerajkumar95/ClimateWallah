@@ -10,7 +10,7 @@ python3 -m pip install -r backend/requirements.txt
 bash backend-java/contracts/verify.sh
 ```
 
-A MongoDB without authentication must listen on 127.0.0.1:27017. The databases are named `cw_ci_contract_*` and `cw_*_preview_ct*`, and each run drops its own at the end. To look at one flow use `python3 run.py --only flows --scenario money --out result.json --logs logs`. Add `--plans plans.json` to record the MongoDB query plans of the Java services.
+A MongoDB without authentication must listen on 127.0.0.1:27017. The databases are named `cw_ci_contract_*` and `cw_*_preview_ct*`, and each run drops its own at the end. To look at one flow use `python3 run.py --only flows --scenario money --out result.json --logs logs`. Add `--books` to check the records that FastAPI wrote with the [migration tool](../README.md#section-08--mongodb-rehearsal): receipts, plans, earnings and payouts must agree, and every sealed payout profile must open. `verify.sh` does this for the payment flows. Add `--plans plans.json` to record the MongoDB query plans of the Java services.
 
 ## Safety
 

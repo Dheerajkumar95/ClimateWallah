@@ -23,6 +23,8 @@ ROOT = JAVA.parent
 MONGO = os.environ.get('CW_CONTRACT_MONGO', 'mongodb://127.0.0.1:27017')
 if not re.fullmatch(r'mongodb://(127[.]0[.]0[.]1|localhost):[0-9]{1,5}/?', MONGO):
     raise SystemExit('Contract checks only run against a local disposable MongoDB.')
+# Seals the payout details of the invented people. Every run has its own.
+SEAL_KEY = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 SERVICES = ('identity', 'public', 'certification', 'energy', 'payments', 'insights')
 OWNED = dict(users='identity', team_members='public', reviewer_applications='pay', reviewer_documents='pay',
              reviewer_welcome_attachments='pay', payouts='pay', reviewer_earnings='pay', audit_logs='pay', room_messages='cert',
@@ -159,7 +161,7 @@ class Stack:
             self.start('fastapi', [sys.executable, '-m', 'uvicorn', 'legacy_app:app', '--host', '127.0.0.1', '--port', '0'],
                        BACKEND, dict(keep, **blocked, NO_PROXY='127.0.0.1,localhost', MONGO_URL=MONGO, DB_NAME=self.old.name, JWT_SECRET=secret,
                                      COOKIE_SECURE='true', **mail, ENERGY_EMAIL_NOTIFICATIONS='true' if self.mail else 'false', PYTHONDONTWRITEBYTECODE='1',
-                                     ADMIN_INITIAL_PASSWORD=PASSWORD, RAZORPAYX_WEBHOOK_SECRET=PAYOUT_SECRET,
+                                     ADMIN_INITIAL_PASSWORD=PASSWORD, RAZORPAYX_WEBHOOK_SECRET=PAYOUT_SECRET, DATA_ENCRYPTION_KEY=SEAL_KEY,
                                      CW_CONTRACT_GATEWAY_PORT=str(self.gateway.port), PYTHONPATH=os.pathsep.join((str(BACKEND), str(Path(__file__).parent))), FRONTEND_URL=self.origins[0]))
             self.wait('fastapi', r'running on http://127[.]0[.]0[.]1:(\d+)')
             self.info = install(self.old)

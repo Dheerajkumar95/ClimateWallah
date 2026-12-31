@@ -41,12 +41,16 @@ final class PaymentEvents {
         if(kind.equals("refund.processed"))checkout.refund(doc(doc(payload,"refund"),"entity"));
         if(Set.of("payment.failed","payment.captured","order.paid").contains(kind)){
             var entity=doc(doc(payload,"payment"),"entity");
-            String id=str(entity,"order_id",1,100);
-            var row=b.orders.find(and(eq("provider_order_id",id),eq("provider","razorpay"))).first();
+            // The same provider account can also collect payments that do not belong to this application.
+            var row=!(entity.get("order_id") instanceof String id)?null:b.orders.find(and(eq("provider_order_id",id),eq("provider","razorpay"))).first();
             if(row!=null){
                 if(kind.equals("payment.failed"))b.orders.updateOne(and(eq("_id",row.get("_id")),eq("status","created")),
                         combine(set("status","failed"),set("updated_at",now())));
-                else checkout.capture(row,entity);
+                else try{checkout.capture(row,entity);}
+                catch(ResponseStatusException failure){
+                    // The capture is recorded and Recovery repeats it. Endless refusals would make the provider switch the webhook off.
+                    if(b.orders.countDocuments(and(eq("_id",row.get("_id")),eq("status","apply_failed"),eq("transaction_id",entity.get("id"))))==0)throw failure;
+                }
             }
         }
         return new Document("received",true);
@@ -54,7 +58,9 @@ final class PaymentEvents {
     @PostMapping("/webhooks/razorpayx")
     Document payouts(HttpServletRequest req)throws IOException{
         var data=event(req,b.payoutSecret);
-        Payouts.settle(b,doc(doc(doc(data,"payload"),"payout"),"entity"));
+        var entity=doc(doc(doc(data,"payload"),"payout"),"entity");
+        // Transfers made in the provider's own dashboard have no reference of this application.
+        if(entity.get("reference_id") instanceof String)Payouts.settle(b,entity);
         return new Document("received",true);
     }
 }

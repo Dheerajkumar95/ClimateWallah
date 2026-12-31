@@ -20,7 +20,7 @@ part() {
 pids=()
 # Each part has its own databases and services. The groups keep fixtures of one flow away from another.
 parts=("sweep --only sweep"
-  "billing --only flows --scenario certification,energy,auditors,money,payouts"
+  "billing --only flows --scenario certification,energy,auditors,money,payouts --books"
   "site --only flows --scenario settings,forms,content,overview,register,administrators,workspace,team,collaboration,leaving,sessions"
   "drafts --only flows --scenario drafting,workbooks,files")
 at_once=1

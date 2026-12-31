@@ -1,6 +1,10 @@
 """Compare FastAPI and Java behavior on separate seeded databases. See README.md."""
 import argparse
+import base64
 import json
+import os
+import re
+import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
@@ -10,7 +14,7 @@ import accepted
 import scenarios
 import sweep
 from compare import kind
-from stack import ACTORS, Stack
+from stack import ACTORS, JAVA, MONGO, SEAL_KEY, Stack
 
 
 def plans(stack):
@@ -61,6 +65,27 @@ class Results:
                               differences=[['scenario', [repr(failure)[:300]]]]))
 
 
+# The seed holds an unapplied plan, earnings of unfinished projects and an old batch without earnings. Everything else must agree.
+SEEDED = {'checkouts without a result': 1, 'receipt without a stored number': 2, 'paid plan missing on its account': 1,
+          'open earning without a final project of this professional': 3, 'payouts without a result': 2,
+          'payout amount differs from its earnings': 1}
+
+
+def books(stack):
+    """Read the records that FastAPI wrote with the migration tool: the money must add up, and every sealed profile must open."""
+    jar, = (JAVA / 'mongo-migration/target').glob('mongo-migration-*-SNAPSHOT.jar')
+    env = dict(os.environ, CW_SNAPSHOT_URI=MONGO, CW_SNAPSHOT_DB=stack.old.name, CW_LEGACY_DATA_KEY=SEAL_KEY,
+               CW_PAY_PREVIEW_KEY=base64.b64encode(os.urandom(32)).decode())
+    lines = [line for mode in ('RECONCILE', 'SEALS')
+             for line in subprocess.run(['java', '-jar', str(jar), mode], env=env, check=True, capture_output=True, text=True).stdout.splitlines()]
+    rows = [re.fullmatch(r'(MONEY|OPEN|NOTE|SEALED_PROFILE) (.+) total=(\d+) problems=(\d+)', line) for line in lines]
+    rows = [row.groups() for row in rows if row]
+    found = {name: int(problems) for _, name, _, problems in rows if int(problems)}
+    sealed = next(int(total) for kind, _, total, _ in rows if kind == 'SEALED_PROFILE')
+    if found != SEEDED or not sealed:
+        raise SystemExit(f'The records of FastAPI do not add up: {found}, sealed profiles: {sealed}')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--logs')
@@ -68,6 +93,7 @@ def main():
     parser.add_argument('--scenario')
     parser.add_argument('--plans', help='record the query plans of the Java services in this file')
     parser.add_argument('--only', choices=('sweep', 'flows'))
+    parser.add_argument('--books', action='store_true', help='check the records of the payment flows with the migration tool')
     args = parser.parse_args()
     results, started = Results(), time.time()
     with Stack(args.logs) as stack:
@@ -86,6 +112,8 @@ def main():
         if args.only != 'sweep':
             scenarios.run(stack, results, args.scenario)
             print('flows', round(time.time() - started, 1))
+        if args.books:
+            books(stack)
         if args.plans:
             Path(args.plans).write_text(json.dumps(plans(stack), indent=1))
     Path(args.out).write_text(json.dumps(results.rows, indent=1))

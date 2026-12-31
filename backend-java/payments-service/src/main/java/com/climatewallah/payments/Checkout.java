@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 @org.springframework.stereotype.Component
 @Profile("payments-preview")
 final class Checkout {
+    /** Captured payments. The last two were received but gave the customer nothing yet. */
+    static final List<String> REFUNDABLE=List.of("paid","needs_reconciliation","apply_failed");
     private static final String PLAN_CHANGED="Your plan has changed. Refresh your account before paying.";
     final Billing b;
     private final int aiPort;
@@ -142,10 +144,12 @@ final class Checkout {
         check(pid.matches("pay_[a-zA-Z0-9]+"),BAD_REQUEST);
         var o=found(b.orders.find(and(eq("owner_id",a.id()),eq("provider_order_id",oid),eq("kind",a.role().equals("client")?"client_review_fee":a.role()+"_monthly_plan"))).first());
         var c=b.credentials(b.policy());
-        check(Objects.equals(c.get("key_id"),o.get("key_id")),CONFLICT);
+        check(o.get("key_id")==null||Objects.equals(c.get("key_id"),o.get("key_id")),CONFLICT);
         Gateway.verify(c.getString("key_secret"),Gateway.bytes(o.getString("provider_order_id")+"|"+pid),str(data,"razorpay_signature",64,64));
         var entity=b.gateway.call(c,"payments/"+pid,null,null);
         check(pid.equals(entity.get("id")),CONFLICT);capture(o,entity);
+        check("paid".equals(found(b.orders.find(eq("id",o.get("id"))).first()).get("status")),CONFLICT,
+                "Payment received after this checkout was closed. Do not pay again. Contact support.");
     }
     void capture(Document order,Document entity){
         String payment=str(entity,"id",1,100),id=order.getString("id");
@@ -153,6 +157,7 @@ final class Checkout {
                 &&"INR".equals(order.get("currency"))&&order.getString("provider_order_id").equals(entity.get("order_id"))
                 &&integer(entity,"amount",1,Long.MAX_VALUE)==number(order,"amount_paise",0),CONFLICT);
         if("cancelled".equals(order.get("status"))){
+            if(payment.equals(order.get("transaction_id")))return;
             b.orders.updateOne(and(eq("id",id),eq("status","cancelled")),combine(set("status","needs_reconciliation"),
                     set("transaction_id",payment),set("updated_at",now())));
             return;
@@ -194,23 +199,43 @@ final class Checkout {
             }
             String invoice="CW-"+at.substring(0,7).replace("-","")+"-"+id.replace("-","").toUpperCase(Locale.ROOT);
             check(b.orders.updateOne(lease,combine(set("status","paid"),set("paid_at",at),set("invoice_number",invoice),
-                    set("updated_at",now()),unset("attempt"),unset("request_key"))).getMatchedCount()==1,CONFLICT);
+                    set("updated_at",now()),unset("attempt"),unset("recovery"),unset("request_key"))).getMatchedCount()==1,CONFLICT);
             b.notify(owner,"receipt-"+id,"Payment receipt ready","Payment successful. Receipt "+invoice+" is now available in your account.","success");
         }catch(RuntimeException e){b.orders.updateOne(lease,combine(set("status","apply_failed"),set("updated_at",now())));throw e;}
+    }
+    static String providerOrder(Document order){return Objects.toString(order.get("provider_order_id"),Objects.toString(order.get("razorpay_order_id"),""));}
+    /** Takes over the state of a requested refund whose answer or event was lost. Returns false if the provider has no such refund. */
+    boolean syncRefund(Document credentials,Document order){
+        var open=doc(order,"refund_request");
+        for(var item:Recovery.items(b.gateway.call(credentials,"payments/"+order.getString("transaction_id")+"/refunds?count=100",null,null))){
+            if(!(open.get("provider_id")==null?Objects.equals(open.get("request_id"),item.get("receipt")):open.get("provider_id").equals(item.get("id"))))continue;
+            switch(item.get("status","")){
+                case "processed"->refund(item);
+                case "failed"->refundFailed(item);
+                default->b.orders.updateOne(and(eq("_id",order.get("_id")),eq("refund_request.request_id",open.get("request_id"))),
+                        combine(set("refund_request.provider_id",str(item,"id",1,100)),set("refund_request.status","pending")));
+            }
+            return true;
+        }
+        return false;
     }
     void refundFailed(Document e){
         String rid=str(e,"id",1,100),pid=str(e,"payment_id",1,100);
         check("failed".equals(e.get("status"))&&"INR".equals(e.get("currency")),BAD_REQUEST);
-        b.orders.updateOne(and(eq("status","paid"),eq("transaction_id",pid),eq("refund_request.provider_id",rid),
-                eq("refund_request.amount_paise",integer(e,"amount",1,Long.MAX_VALUE))),
-                combine(unset("refund_request"),push("failed_refunds",rid)));
+        var match=and(in("status",REFUNDABLE),eq("transaction_id",pid),or(eq("refund_request.provider_id",rid),
+                and(eq("refund_request.provider_id",null),eq("refund_request.request_id",Objects.toString(e.get("receipt"),"-")))),
+                eq("refund_request.amount_paise",integer(e,"amount",1,Long.MAX_VALUE)));
+        var row=b.orders.findOneAndUpdate(match,combine(unset("refund_request"),addToSet("failed_refunds",rid)));
+        if(row!=null&&doc(row,"refund_request").get("by") instanceof String by)
+            b.notify(by,"refund-failed-"+rid,"Refund failed","The payment provider could not complete the refund of "+rupees(integer(e,"amount",1,Long.MAX_VALUE))
+                    +" for order "+row.get("id")+". Check it with the provider before you try again.","error");
     }
     void refund(Document e){
         check(e.get("id") instanceof String i&&!i.isBlank()&&e.get("payment_id") instanceof String p&&!p.isBlank()&&number(e,"amount",0)>0
                 &&"processed".equals(e.get("status"))&&"INR".equals(e.get("currency")),BAD_REQUEST,"Invalid processed refund.");
         String rid=str(e,"id",1,100),pid=str(e,"payment_id",1,100);
         long amount=integer(e,"amount",1,Long.MAX_VALUE);
-        var o=b.orders.find(and(eq("transaction_id",pid),eq("status","paid"),eq("currency","INR"),eq("provider","razorpay"))).first();
+        var o=b.orders.find(and(eq("transaction_id",pid),in("status",REFUNDABLE),eq("currency","INR"),eq("provider","razorpay"))).first();
         check(o!=null,CONFLICT,"Refund does not match a settled order.");
         for(var old:o.getList("refunds",Document.class,List.of()))if(rid.equals(old.get("id"))){
             check(number(old,"amount_paise",0)==amount,CONFLICT);return;
@@ -225,9 +250,11 @@ final class Checkout {
             refund.putAll(pick(pending,"request_id by reason at"));
             changes.add(unset("refund_request"));
         }
+        // Money of an order that never took effect. After its refund the captured payment must not be applied any more.
+        if(!"paid".equals(o.get("status")))changes.add(set("status",prior+amount==number(o,"amount_paise",0)?"cancelled":"needs_reconciliation"));
         changes.add(inc("refunded_paise",amount));changes.add(push("refunds",refund));
         try{
-            var update=b.orders.updateOne(and(eq("_id",o.get("_id")),eq("refunded_paise",o.get("refunded_paise")),
+            var update=b.orders.updateOne(and(eq("_id",o.get("_id")),eq("status",o.get("status")),eq("refunded_paise",o.get("refunded_paise")),
                     eq("refund_request",o.get("refund_request")),ne("refunds.id",rid)),combine(changes));
             if(update.getModifiedCount()==0)check(b.orders.find(and(eq("_id",o.get("_id")),elemMatch("refunds",and(eq("id",rid),
                     eq("amount_paise",amount))))).first()!=null,CONFLICT);
