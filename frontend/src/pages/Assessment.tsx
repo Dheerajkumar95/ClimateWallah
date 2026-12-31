@@ -9,7 +9,7 @@ import { Seo } from "@/components/site/Seo";
 import { Reveal } from "@/components/site/Reveal";
 import { Overline, CertBadge } from "@/components/site/Bits";
 
-const bandColor: Record<string, string> = { "Getting Started": "text-amber-600", "Developing": "text-yellow-600", "Ready": "text-natural-green", "Leading": "text-deep-forest-green" };
+const bandColor: Record<string, string> = { "Getting Started": "text-amber-700", "Developing": "text-yellow-700", "Ready": "text-green-700", "Leading": "text-deep-forest-green" };
 
 export default function Assessment() {
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
@@ -49,8 +49,8 @@ export default function Assessment() {
           {result ? (
             <div data-testid="assessment-result">
               <div className="bg-white border border-black/5 rounded-lg p-8 text-center">
-                <div className="text-6xl font-serif text-deep-forest-green">{result.overall_score}<span className="text-2xl text-charcoal/40">/100</span></div>
-                <div className={`mt-2 text-xl font-medium ${bandColor[result.band] || "text-natural-green"}`}>{result.band}</div>
+                <div className="text-6xl font-serif text-deep-forest-green">{result.overall_score}<span className="text-2xl text-charcoal/60">/100</span></div>
+                <div className={`mt-2 text-xl font-medium ${bandColor[result.band] || "text-green-700"}`}>{result.band}</div>
               </div>
               <div className="bg-light-mint/40 border border-natural-green/20 rounded-lg p-4 flex gap-3 items-start mt-6">
                 <Info className="h-5 w-5 text-natural-green mt-0.5 shrink-0" /><p className="text-sm text-charcoal/80">{result.disclaimer}</p>
@@ -82,7 +82,7 @@ export default function Assessment() {
                 <div className="mt-8"><h3 className="font-serif text-2xl text-deep-forest-green mb-3">Suitable RES services</h3><div className="flex flex-wrap gap-2">{result.suggested_services!.map((s) => <CertBadge key={s}>{s}</CertBadge>)}</div></div>
               )}
               <div className="mt-8 flex flex-wrap gap-4">
-                <Link to="/book" className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green transition-colors">Book a consultation <ArrowRight className="h-4 w-4" /></Link>
+                <Link to="/book" className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors">Book a consultation <ArrowRight className="h-4 w-4" /></Link>
                 <button onClick={() => { setResult(null); setAnswers({}); }} className="rounded-full border-2 border-deep-forest-green text-deep-forest-green px-7 py-3.5 font-medium hover:bg-deep-forest-green hover:text-off-white transition-colors">Retake</button>
               </div>
             </div>
@@ -103,12 +103,12 @@ export default function Assessment() {
                 </div>
               ))}
               <div className="bg-white border border-black/5 rounded-lg p-6 grid sm:grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-charcoal/80 mb-1.5">Name *</label><input data-testid="assess-name" className="inp" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} /></div>
-                <div><label className="block text-sm font-medium text-charcoal/80 mb-1.5">Email *</label><input data-testid="assess-email" className="inp" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} /></div>
-                <div><label className="block text-sm font-medium text-charcoal/80 mb-1.5">Phone</label><input className="inp" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} /></div>
-                <div><label className="block text-sm font-medium text-charcoal/80 mb-1.5">Company</label><input className="inp" value={contact.company} onChange={(e) => setContact({ ...contact, company: e.target.value })} /></div>
+                <div><label htmlFor="assessment-name" className="block text-sm font-medium text-charcoal/80 mb-1.5">Name *</label><input id="assessment-name" data-testid="assess-name" className="inp" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} /></div>
+                <div><label htmlFor="assessment-email" className="block text-sm font-medium text-charcoal/80 mb-1.5">Email *</label><input id="assessment-email" data-testid="assess-email" className="inp" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} /></div>
+                <div><label htmlFor="assessment-phone" className="block text-sm font-medium text-charcoal/80 mb-1.5">Phone</label><input id="assessment-phone" className="inp" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} /></div>
+                <div><label htmlFor="assessment-company" className="block text-sm font-medium text-charcoal/80 mb-1.5">Company</label><input id="assessment-company" className="inp" value={contact.company} onChange={(e) => setContact({ ...contact, company: e.target.value })} /></div>
               </div>
-              <button type="submit" data-testid="assessment-submit" disabled={loading} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green transition-colors disabled:opacity-60">{loading ? "Calculating..." : <>See my readiness score <ArrowRight className="h-4 w-4" /></>}</button>
+              <button type="submit" data-testid="assessment-submit" disabled={loading} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors disabled:opacity-60">{loading ? "Calculating..." : <>See my readiness score <ArrowRight className="h-4 w-4" /></>}</button>
             </form>
           )}
         </div>

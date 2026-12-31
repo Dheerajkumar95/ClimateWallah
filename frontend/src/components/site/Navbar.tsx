@@ -105,7 +105,7 @@ export function Navbar() {
 
           <div className="flex items-center gap-3">
             <Link to="/book" data-testid="navbar-cta"
-              className="hidden lg:inline-flex items-center rounded-full bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-natural-green transition-colors">
+              className="hidden lg:inline-flex items-center rounded-full bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors">
               Book a Demo
             </Link>
             <Link to="/portal/login" data-testid="navbar-login"

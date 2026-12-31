@@ -7,10 +7,10 @@ import { useSettings } from "@/context/SettingsContext";
 export function Footer() {
   const { settings } = useSettings();
   const socials = [
-    { url: settings?.linkedin_url, Icon: Linkedin },
-    { url: settings?.facebook_url, Icon: Facebook },
-    { url: settings?.instagram_url, Icon: Instagram },
-    { url: settings?.youtube_url, Icon: Youtube },
+    { url: settings?.linkedin_url, Icon: Linkedin, name: "LinkedIn" },
+    { url: settings?.facebook_url, Icon: Facebook, name: "Facebook" },
+    { url: settings?.instagram_url, Icon: Instagram, name: "Instagram" },
+    { url: settings?.youtube_url, Icon: Youtube, name: "YouTube" },
   ].filter((s) => s.url);
 
   return (
@@ -32,8 +32,8 @@ export function Footer() {
             )}
             {socials.length > 0 && (
               <div className="flex gap-3 mt-6">
-                {socials.map(({ url, Icon }, i) => (
-                  <a key={i} href={url} target="_blank" rel="noreferrer" className="h-10 w-10 rounded-full bg-off-white/10 flex items-center justify-center hover:bg-off-white/20 transition-colors">
+                {socials.map(({ url, Icon, name }, i) => (
+                  <a key={i} aria-label={name} href={url} target="_blank" rel="noreferrer" className="h-10 w-10 rounded-full bg-off-white/10 flex items-center justify-center hover:bg-off-white/20 transition-colors">
                     <Icon className="h-4 w-4" />
                   </a>
                 ))}
@@ -67,7 +67,7 @@ export function Footer() {
         </div>
 
         <div className="mt-20 border-t border-off-white/10 pt-8">
-          <div className="text-[13vw] md:text-[8vw] leading-none font-serif text-off-white/10 select-none tracking-tight">
+          <div aria-hidden="true" className="text-[13vw] md:text-[8vw] leading-none font-serif text-off-white/10 select-none tracking-tight">
             RESILIENT EARTH
           </div>
         </div>

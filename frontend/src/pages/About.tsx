@@ -4,7 +4,8 @@ import { CheckCircle2 } from "lucide-react";
 import { publicApi } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal, Stagger, StaggerItem } from "@/components/site/Reveal";
-import { Overline, CertBadge, ServiceIcon } from "@/components/site/Bits";
+import { Overline, CertBadge } from "@/components/site/Bits";
+import { ServiceIcon } from "@/components/site/ServiceIcon";
 
 export default function About() {
   const [a, setA] = useState<AboutContent | null>(null);
@@ -85,7 +86,7 @@ export default function About() {
                   <div className="bg-white border border-black/5 rounded-lg p-8 h-full">
                     <div className="flex items-center gap-4">
                       <span className="h-12 w-12 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center"><ServiceIcon name={st.icon} className="h-6 w-6" /></span>
-                      <span className="text-4xl font-serif text-light-mint">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="text-4xl font-serif text-[#4c9b75]">{String(i + 1).padStart(2, "0")}</span>
                     </div>
                     <h3 className="mt-5 text-xl text-deep-forest-green font-sans font-medium">{st.title}</h3>
                     <p className="mt-2 text-charcoal/70 text-sm leading-relaxed">{st.description}</p>

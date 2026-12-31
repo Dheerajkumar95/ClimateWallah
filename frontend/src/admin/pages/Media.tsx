@@ -61,7 +61,7 @@ export default function Media() {
                   <div className="text-xs text-charcoal/60 truncate">{m.original_name}</div>
                   <div className="mt-2 flex gap-2">
                     <button onClick={() => copy(m.url)} className="flex-1 inline-flex items-center justify-center gap-1 text-xs bg-warm-beige rounded-lg py-1.5 hover:bg-light-mint transition-colors"><Copy className="h-3.5 w-3.5" /> Copy</button>
-                    <button onClick={() => setConfirm(m)} className="inline-flex items-center justify-center text-destructive bg-destructive/10 rounded-lg px-2.5 py-1.5"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete file" onClick={() => setConfirm(m)} className="inline-flex items-center justify-center text-destructive bg-destructive/10 rounded-lg px-2.5 py-1.5"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
               </div>

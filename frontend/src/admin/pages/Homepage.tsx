@@ -57,15 +57,15 @@ export default function Homepage() {
           <ImagePicker label="Hero image" value={form.hero_image} onChange={(v) => set("hero_image", v)} />
           <Field label={`Hero image overlay darkness — ${form.hero_overlay_opacity ?? 70}%`} help="Drag to increase (darker, more readable text) or decrease (brighter image).">
             <div className="flex items-center gap-4">
-              <span className="text-xs text-charcoal/50">Lighter</span>
-              <input
+              <span className="text-xs text-charcoal/60">Lighter</span>
+              <input aria-label="Hero image overlay darkness"
                 type="range" min="0" max="90" step="5"
                 value={form.hero_overlay_opacity ?? 70}
                 onChange={(e) => set("hero_overlay_opacity", Number(e.target.value))}
                 data-testid="hero-overlay-slider"
                 className="flex-1 accent-natural-green"
               />
-              <span className="text-xs text-charcoal/50">Darker</span>
+              <span className="text-xs text-charcoal/60">Darker</span>
             </div>
           </Field>
           <div className="grid sm:grid-cols-2 gap-4">
@@ -88,7 +88,7 @@ export default function Homepage() {
             <div key={i} className="flex gap-3 items-end">
               <div className="flex-1"><Field label="Value"><TextInput value={s.value} onChange={(v) => updList("stats", i, { value: v })} /></Field></div>
               <div className="flex-1"><Field label="Label"><TextInput value={s.label} onChange={(v) => updList("stats", i, { label: v })} /></Field></div>
-              <Btn variant="ghost" onClick={() => rm("stats", i)}><Trash2 className="h-4 w-4" /></Btn>
+              <Btn variant="ghost" aria-label={`Remove statistic ${i + 1}`} onClick={() => rm("stats", i)}><Trash2 className="h-4 w-4" /></Btn>
             </div>
           ))}
           <Btn variant="outline" onClick={() => addTo("stats", { value: "", label: "" })}><Plus className="h-4 w-4" /> Add stat</Btn>
@@ -97,7 +97,7 @@ export default function Homepage() {
         <Card title="Why Choose RES">
           {why.map((w, i) => (
             <div key={i} className="border border-border rounded-lg p-4 space-y-3">
-              <div className="flex justify-between items-center"><span className="text-sm font-medium text-charcoal/70">Item {i + 1}</span><Btn variant="ghost" onClick={() => rm("why_choose", i)}><Trash2 className="h-4 w-4" /></Btn></div>
+              <div className="flex justify-between items-center"><span className="text-sm font-medium text-charcoal/70">Item {i + 1}</span><Btn variant="ghost" aria-label={`Remove item ${i + 1}`} onClick={() => rm("why_choose", i)}><Trash2 className="h-4 w-4" /></Btn></div>
               <Field label="Title"><TextInput value={w.title} onChange={(v) => updList("why_choose", i, { title: v })} /></Field>
               <Field label="Text"><TextArea value={w.text} onChange={(v) => updList("why_choose", i, { text: v })} rows={2} /></Field>
             </div>
@@ -111,7 +111,7 @@ export default function Homepage() {
         </Card>
 
         <Card title="Section Visibility">
-          <p className="text-sm text-charcoal/55 -mt-2">Turn homepage sections on or off, then click <span className="font-medium text-charcoal/80">Save changes</span> above. Green = shown on the public homepage.</p>
+          <p className="text-sm text-charcoal/60 -mt-2">Turn homepage sections on or off, then click <span className="font-medium text-charcoal/80">Save changes</span> above. Green = shown on the public homepage.</p>
           <div className="grid sm:grid-cols-2 gap-3" data-testid="section-visibility">
             {SECTIONS.map(([key, label]) => {
               const on = sections[key] !== false;
@@ -129,7 +129,7 @@ export default function Homepage() {
                   <span className="flex items-center gap-2.5">
                     <span className={`h-2.5 w-2.5 rounded-full ${on ? "bg-natural-green" : "bg-charcoal/30"}`} />
                     <span className="text-sm text-charcoal/85">{label}</span>
-                    <span className={`text-[11px] font-medium uppercase tracking-wide ${on ? "text-natural-green" : "text-charcoal/40"}`}>{on ? "Shown" : "Hidden"}</span>
+                    <span className={`text-[11px] font-medium uppercase tracking-wide ${on ? "text-natural-green" : "text-charcoal/60"}`}>{on ? "Shown" : "Hidden"}</span>
                   </span>
                   <span className={`h-7 w-12 rounded-full relative shrink-0 transition-colors ${on ? "bg-natural-green" : "bg-charcoal/25"}`}>
                     <span className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`} />

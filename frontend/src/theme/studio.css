@@ -89,7 +89,7 @@ body.cw-software-theme
   inset: 0 6% 0 36%;
   pointer-events: none;
   z-index: -1;
-  background: url("./skyline.png") bottom center/auto 98% no-repeat;
+  background: url("./skyline.webp") bottom center/auto 98% no-repeat;
   mask-image: linear-gradient(
     90deg,
     transparent,
@@ -261,7 +261,7 @@ body.cw-software-theme .cw-auth-page::before {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("./skyline.png") bottom left/auto min(68vh, 62vw) no-repeat;
+  background: url("./skyline.webp") bottom left/auto min(68vh, 62vw) no-repeat;
   opacity: 0.34;
 }
 body.cw-software-theme .cw-auth-page .cw-auth-card {

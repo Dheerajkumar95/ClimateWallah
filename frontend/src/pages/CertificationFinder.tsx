@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { publicApi, apiError } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal } from "@/components/site/Reveal";
+import { FIELD_LABEL, Labelled } from "@/components/ui/labelled";
 import { Overline, CertBadge } from "@/components/site/Bits";
 
 const BUILDING_TYPES = ["Corporate Offices", "Data Centres", "Hotels & Hospitality", "Real Estate Developers", "Manufacturing & Industrial", "Educational Institutions", "Healthcare Buildings"];
@@ -72,7 +73,7 @@ export default function CertificationFinder() {
                 <ol className="list-decimal pl-5 space-y-1.5 text-charcoal/80">{result.next_steps.map((n, i) => <li key={i}>{n}</li>)}</ol>
               </div>
               <div className="mt-8 flex flex-wrap gap-4">
-                <Link to="/book" data-testid="finder-discuss-cta" className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green transition-colors">Discuss This Recommendation <ArrowRight className="h-4 w-4" /></Link>
+                <Link to="/book" data-testid="finder-discuss-cta" className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors">Discuss This Recommendation <ArrowRight className="h-4 w-4" /></Link>
                 <button onClick={() => setResult(null)} className="rounded-full border-2 border-deep-forest-green text-deep-forest-green px-7 py-3.5 font-medium hover:bg-deep-forest-green hover:text-off-white transition-colors">Start over</button>
               </div>
             </div>
@@ -89,7 +90,7 @@ export default function CertificationFinder() {
               <L label="Primary sustainability priorities" full>
                 <div className="flex flex-wrap gap-2">
                   {PRIORITIES.map((p) => (
-                    <button type="button" key={p} onClick={() => togglePriority(p)} className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${f.priorities.includes(p) ? "bg-deep-forest-green text-off-white border-deep-forest-green" : "bg-white text-charcoal/70 border-border"}`}>{p}</button>
+                    <button type="button" key={p} aria-pressed={f.priorities.includes(p)} onClick={() => togglePriority(p)} className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${f.priorities.includes(p) ? "bg-deep-forest-green text-off-white border-deep-forest-green" : "bg-white text-charcoal/70 border-border"}`}>{p}</button>
                   ))}
                 </div>
               </L>
@@ -100,7 +101,7 @@ export default function CertificationFinder() {
                 <L label="Company"><input className="inp" value={f.company} onChange={(e) => set("company", e.target.value)} /></L>
               </div>
               <div className="sm:col-span-2">
-                <button type="submit" data-testid="finder-submit" disabled={loading} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green transition-colors disabled:opacity-60">{loading ? "Analysing..." : <>Get my recommendation <ArrowRight className="h-4 w-4" /></>}</button>
+                <button type="submit" data-testid="finder-submit" disabled={loading} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors disabled:opacity-60">{loading ? "Analysing..." : <>Get my recommendation <ArrowRight className="h-4 w-4" /></>}</button>
               </div>
             </form>
           )}
@@ -112,5 +113,5 @@ export default function CertificationFinder() {
 }
 
 function L({ label, children, full }: React.PropsWithChildren<{ label: string; full?: boolean }>) {
-  return <div className={full ? "sm:col-span-2" : ""}><label className="block text-sm font-medium text-charcoal/80 mb-1.5">{label}</label>{children}</div>;
+  return <Labelled label={label} labelClassName={FIELD_LABEL} className={full ? "sm:col-span-2" : ""}>{children}</Labelled>;
 }

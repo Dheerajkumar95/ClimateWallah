@@ -26,11 +26,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('part', nargs='?', default='all', help='all, groups or journey names separated by commas, or control to prove that differences are found')
     parser.add_argument('--build', default=str(HERE.parent.parent / 'frontend/build'))
+    parser.add_argument('--second-build', help='serve this other frontend build in front of Java, to compare two frontends')
     parser.add_argument('--out', default='/tmp/browser-results.json')
     parser.add_argument('--shots', help='keep the screenshots in this folder')
     parser.add_argument('--logs')
     args = parser.parse_args()
-    if not (Path(args.build) / 'index.html').is_file():
+    builds = [args.build, args.second_build or args.build]
+    if not all((Path(build) / 'index.html').is_file() for build in builds):
         parser.error('Build the frontend first (npm run build in frontend).')
     plan = {name: journey for group in GROUPS.values() for name, journey in group.items()}
     chosen = list(plan) if args.part == 'all' else [name for part in args.part.split(',') for name in GROUPS.get(part, [part])]
@@ -44,7 +46,7 @@ def main():
     report, started, done = Report(), time.time(), []
     with tempfile.TemporaryDirectory() as folder:
         public, tls = certificate(folder)
-        sites, mail = [Site(args.build, tls) for _ in range(2)], Mailbox(folder, public, tls, PEOPLE)
+        sites, mail = [Site(build, tls) for build in builds], Mailbox(folder, public, tls, PEOPLE)
         try:
             with Stack(args.logs, origins=[site.origin for site in sites], mail=mail) as stack:
                 for site, side in zip(sites, (stack.legacy, stack.spring)):

@@ -5,7 +5,8 @@ import { ArrowLeft, Check, CalendarCheck, Send, Download, CheckCircle2, Building
 import { publicApi } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal } from "@/components/site/Reveal";
-import { Overline, ServiceIcon, CertBadge, ProjectCard } from "@/components/site/Bits";
+import { Overline, CertBadge, ProjectCard } from "@/components/site/Bits";
+import { ServiceIcon } from "@/components/site/ServiceIcon";
 
 export default function ServiceDetail() {
   const { slug } = useParams();
@@ -65,7 +66,7 @@ export default function ServiceDetail() {
                 <div className="bg-warm-beige rounded-lg p-8">
                   <Overline>Key deliverables</Overline>
                   <ul className="mt-5 space-y-3">{s.features!.map((f, i) => <li key={i} className="flex items-start gap-3"><span className="h-6 w-6 rounded-full bg-deep-forest-green text-off-white flex items-center justify-center shrink-0 mt-0.5"><Check className="h-3.5 w-3.5" /></span><span className="text-charcoal/85">{f}</span></li>)}</ul>
-                  {s.standards?.length! > 0 && <div className="mt-6 pt-6 border-t border-black/10"><div className="text-xs uppercase tracking-widest text-charcoal/50 mb-3">Standards</div><div className="flex flex-wrap gap-2">{s.standards!.map((c) => <CertBadge key={c}>{c}</CertBadge>)}</div></div>}
+                  {s.standards?.length! > 0 && <div className="mt-6 pt-6 border-t border-black/10"><div className="text-xs uppercase tracking-widest text-charcoal/60 mb-3">Standards</div><div className="flex flex-wrap gap-2">{s.standards!.map((c) => <CertBadge key={c}>{c}</CertBadge>)}</div></div>}
                 </div>
               </Reveal>
             )}

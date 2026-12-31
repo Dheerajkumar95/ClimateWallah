@@ -1,6 +1,7 @@
 import type { ApiFailure } from "@/lib/api";
 import React, { useState, useRef } from "react";
 import { X, Upload, Loader2, Plus } from "lucide-react";
+import { FIELD_LABEL, Labelled } from "@/components/ui/labelled";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
 import type {SelectOption} from "@/types/admin";
@@ -25,9 +26,8 @@ export function Btn({ children, variant = "primary", className = "", ...props }:
 export function Field({ label, help, children }: {label?: React.ReactNode; help?: React.ReactNode; children?: React.ReactNode}) {
   return (
     <div>
-      {label && <label className="block text-sm font-medium text-charcoal/80 mb-1.5">{label}</label>}
-      {children}
-      {help && <p className="mt-1 text-xs text-charcoal/50">{help}</p>}
+      <Labelled label={label} labelClassName={FIELD_LABEL}>{children}</Labelled>
+      {help && <p className="mt-1 text-xs text-charcoal/60">{help}</p>}
     </div>
   );
 }
@@ -119,8 +119,8 @@ export function ImagePicker({ value, onChange, label = "Image" }: {value?: strin
       <div className="flex items-center gap-4">
         {value ? <img src={value} alt="" className="h-16 w-16 rounded-lg object-cover border border-border" /> : <div className="h-16 w-16 rounded-lg bg-warm-beige border border-border" />}
         <div className="flex-1 flex gap-2">
-          <TextInput value={value} onChange={onChange} placeholder="Image URL or upload" />
-          <Btn variant="outline" type="button" onClick={() => ref.current?.click()} disabled={uploading}>
+          <TextInput aria-label={label} value={value} onChange={onChange} placeholder="Image URL or upload" />
+          <Btn variant="outline" type="button" aria-label={`Upload ${label}`} onClick={() => ref.current?.click()} disabled={uploading}>
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           </Btn>
           <input ref={ref} type="file" accept="image/*" className="hidden" onChange={(e) => upload(e.target.files![0])} />
@@ -136,14 +136,14 @@ export function TagsEditor({ value = [], onChange, label, placeholder = "Add ite
   return (
     <Field label={label}>
       <div className="flex gap-2">
-        <TextInput value={text} onChange={setText} placeholder={placeholder} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
-        <Btn variant="outline" type="button" onClick={add}><Plus className="h-4 w-4" /></Btn>
+        <TextInput aria-label={label} value={text} onChange={setText} placeholder={placeholder} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <Btn variant="outline" type="button" aria-label="Add item" onClick={add}><Plus className="h-4 w-4" /></Btn>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         {(value || []).map((v, i) => (
           <span key={i} className="inline-flex items-center gap-1.5 bg-[var(--cw-primary-soft)] text-[var(--cw-primary-ink)] text-sm px-3 py-1 rounded-full">
             {v}
-            <button type="button" onClick={() => onChange(value.filter((_, idx) => idx !== i))}><X className="h-3.5 w-3.5" /></button>
+            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter((_, idx) => idx !== i))}><X className="h-3.5 w-3.5" /></button>
           </span>
         ))}
       </div>
@@ -157,7 +157,7 @@ export function Loader() {
 
 export function Empty({ message, action }: {message: React.ReactNode; action?: React.ReactNode}) {
   return (
-    <div className="text-center py-20 text-charcoal/50">
+    <div className="text-center py-20 text-charcoal/60">
       <p>{message}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>

@@ -36,10 +36,10 @@ export default function Blog() {
           <div className="flex flex-col lg:flex-row gap-4 justify-between mb-10">
             <div className="relative max-w-md w-full">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-charcoal/40" />
-              <input data-testid="blog-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search insights..." className="w-full bg-white border border-border rounded-full pl-11 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-natural-green" />
+              <input data-testid="blog-search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search insights" placeholder="Search insights..." className="w-full bg-white border border-border rounded-full pl-11 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-natural-green" />
             </div>
             {data.categories.length > 0 && (
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
+              <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
                 <option value="All">All Categories</option>
                 {data.categories.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -47,7 +47,7 @@ export default function Blog() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="py-24 text-center text-charcoal/50 flex flex-col items-center gap-4">
+            <div className="py-24 text-center text-charcoal/60 flex flex-col items-center gap-4">
               <FileText className="h-10 w-10 text-charcoal/20" />
               No insights published yet. Check back soon.
             </div>
@@ -56,7 +56,7 @@ export default function Blog() {
               {filtered.map((b) => (
                 <StaggerItem key={b.id}>
                   <Link to={`/blog/${b.slug}`} data-testid={`blog-card-${b.slug}`} className="group block bg-white border border-black/5 rounded-lg overflow-hidden h-full">
-                    {b.cover_image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+                    {b.cover_image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img loading="lazy" src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
                     <div className="p-6">
                       {b.category && <CertBadge>{b.category}</CertBadge>}
                       <h2 className="mt-3 text-xl md:text-2xl text-deep-forest-green leading-snug">{b.title}</h2>

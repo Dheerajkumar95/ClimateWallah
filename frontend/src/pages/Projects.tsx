@@ -47,16 +47,17 @@ export default function Projects() {
                 data-testid="projects-search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search projects"
                 placeholder="Search projects..."
                 className="w-full bg-white border border-border rounded-full pl-11 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-natural-green"
               />
             </div>
             <div className="flex flex-wrap gap-3">
-              <select data-testid="projects-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
+              <select aria-label="Category" data-testid="projects-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
                 <option value="All">All Categories</option>
                 {data.categories.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
-              <select data-testid="projects-location-filter" value={location} onChange={(e) => setLocation(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
+              <select aria-label="Location" data-testid="projects-location-filter" value={location} onChange={(e) => setLocation(e.target.value)} className="bg-white border border-border rounded-full px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-natural-green">
                 <option value="All">All Locations</option>
                 {data.locations.map((l) => <option key={l} value={l}>{l}</option>)}
               </select>
@@ -64,7 +65,7 @@ export default function Projects() {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="py-24 text-center text-charcoal/50">No projects match your filters.</div>
+            <div className="py-24 text-center text-charcoal/60">No projects match your filters.</div>
           ) : (
             <Stagger className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filtered.map((p) => (<StaggerItem key={p.id}><ProjectCard project={p} /></StaggerItem>))}

@@ -49,7 +49,7 @@ export default function BlogDetail() {
             <div className="grid md:grid-cols-3 gap-6">
               {data.related!.map((b) => (
                 <Link key={b.id} to={`/blog/${b.slug}`} className="group block bg-white border border-black/5 rounded-lg overflow-hidden">
-                  {b.cover_image && <div className="aspect-[16/10] overflow-hidden"><img src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+                  {b.cover_image && <div className="aspect-[16/10] overflow-hidden"><img loading="lazy" src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
                   <div className="p-6"><h3 className="text-xl text-deep-forest-green">{b.title}</h3></div>
                 </Link>
               ))}

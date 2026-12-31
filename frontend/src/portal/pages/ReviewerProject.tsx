@@ -126,7 +126,7 @@ export default function ReviewerProject() {
 
       {p.official_record?.review_report_pdf_url && (
         <div className="mb-5 flex flex-col gap-2 rounded-xl border border-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><div className="text-sm font-semibold text-charcoal">Professional review report</div><div className="text-xs text-charcoal/55">Final report generated from your scorecard, evidence review and administrator decision.</div></div>
+          <div><div className="text-sm font-semibold text-charcoal">Professional review report</div><div className="text-xs text-charcoal/60">Final report generated from your scorecard, evidence review and administrator decision.</div></div>
           <a href={p.official_record.review_report_pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-lg bg-deep-forest-green px-4 py-2 text-sm font-medium text-off-white"><Download className="h-4 w-4" /> Download report</a>
         </div>
       )}
@@ -146,15 +146,15 @@ export default function ReviewerProject() {
 
         <div className="studio-totals">
           <Card>
-            <div className="text-xs text-charcoal/55 mb-1">Client claimed</div>
+            <div className="text-xs text-charcoal/60 mb-1">Client claimed</div>
             <div className="cw-score-row">
-              <div className="text-2xl font-semibold text-charcoal/70">{p.score?.claimed_total || 0}<span className="text-sm text-charcoal/40">/{p.score?.total_max}</span></div>
+              <div className="text-2xl font-semibold text-charcoal/70">{p.score?.claimed_total || 0}<span className="text-sm text-charcoal/60">/{p.score?.total_max}</span></div>
               <BandBadge band={p.score?.band} />
             </div>
             <div className="h-px bg-border my-3" />
-            <div className="text-xs text-charcoal/55 mb-1">Draft recommendation</div>
+            <div className="text-xs text-charcoal/60 mb-1">Draft recommendation</div>
             <div className="cw-score-row">
-              <div className="text-3xl font-semibold text-deep-forest-green" data-testid="rec-total">{recScore.total}<span className="text-base text-charcoal/50">/{recScore.max}</span></div>
+              <div className="text-3xl font-semibold text-deep-forest-green" data-testid="rec-total">{recScore.total}<span className="text-base text-charcoal/60">/{recScore.max}</span></div>
               <BandBadge band={recScore.band} />
             </div>
             <ProgressBar value={recScore.total} max={recScore.max!} />

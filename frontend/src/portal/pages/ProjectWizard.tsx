@@ -167,7 +167,7 @@ export default function ProjectWizard() {
             {project.official_record.certificate_number && <> · Certificate <strong>{project.official_record.certificate_number}</strong></>}
             {project.official_record.valid_until && <> · Valid until {project.official_record.valid_until}</>}
           </div>
-          {project.official_record.notes && <div className="text-xs text-charcoal/55 mt-1">{project.official_record.notes}</div>}
+          {project.official_record.notes && <div className="text-xs text-charcoal/60 mt-1">{project.official_record.notes}</div>}
         </div>
       )}
 
@@ -193,7 +193,7 @@ export default function ProjectWizard() {
                   </span>
                   <span className="text-sm font-medium text-charcoal leading-tight">{c.name}</span>
                 </div>
-                <div className="mt-2 pl-8 flex items-center justify-between text-xs text-charcoal/55">
+                <div className="mt-2 pl-8 flex items-center justify-between text-xs text-charcoal/60">
                   <span>{score.cats[c.id] || 0}/{c.max_points} pts</span>
                   {done && <span className="text-natural-green">Complete</span>}
                 </div>
@@ -202,9 +202,9 @@ export default function ProjectWizard() {
           })}
 
           <Card className="!p-4 mt-4">
-            <div className="text-xs text-charcoal/55 mb-1">Preliminary score</div>
+            <div className="text-xs text-charcoal/60 mb-1">Preliminary score</div>
             <div className="flex items-end justify-between mb-2">
-              <div className="text-2xl font-semibold text-deep-forest-green" data-testid="wizard-total-score">{score.total}<span className="text-sm text-charcoal/50">/{score.max}</span></div>
+              <div className="text-2xl font-semibold text-deep-forest-green" data-testid="wizard-total-score">{score.total}<span className="text-sm text-charcoal/60">/{score.max}</span></div>
               <BandBadge band={score.band} />
             </div>
             <ProgressBar value={score.total} max={score.max} />
@@ -218,7 +218,7 @@ export default function ProjectWizard() {
               <CircleDot className="h-4 w-4 text-natural-green" />
               <h2 className="text-lg font-medium text-charcoal">{cat.name}</h2>
             </div>
-            <p className="text-xs text-charcoal/50 mb-5">Max {cat.max_points} points · Section {active + 1} of {template.categories.length}</p>
+            <p className="text-xs text-charcoal/60 mb-5">Max {cat.max_points} points · Section {active + 1} of {template.categories.length}</p>
 
             <div className="space-y-4">
               {cat.criteria.map((cr) => (
@@ -226,7 +226,7 @@ export default function ProjectWizard() {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <div className="text-sm font-medium text-charcoal">{cr.name}</div>
-                      <div className="text-xs text-charcoal/45 mt-0.5">{cr.code}{cr.mandatory ? " · Mandatory prerequisite" : ` · up to ${cr.max_points} pts`}</div>
+                      <div className="text-xs text-charcoal/60 mt-0.5">{cr.code}{cr.mandatory ? " · Mandatory prerequisite" : ` · up to ${cr.max_points} pts`}</div>
                     </div>
                     {cr.mandatory ? (
                       <label className="flex items-center gap-2 shrink-0 cursor-pointer">

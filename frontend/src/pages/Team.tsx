@@ -34,7 +34,7 @@ export default function Team() {
                   {m.credentials && <div className="mt-3"><CertBadge>{m.credentials}</CertBadge></div>}
                   {m.biography && <p className="mt-4 text-sm text-charcoal/70 leading-relaxed">{m.biography}</p>}
                   {m.linkedin_url && (
-                    <a href={m.linkedin_url} target="_blank" rel="noreferrer" className="mt-5 h-10 w-10 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center hover:bg-deep-forest-green hover:text-off-white transition-colors">
+                    <a aria-label={`${m.name} on LinkedIn`} href={m.linkedin_url} target="_blank" rel="noreferrer" className="mt-5 h-10 w-10 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center hover:bg-deep-forest-green hover:text-off-white transition-colors">
                       <Linkedin className="h-4 w-4" />
                     </a>
                   )}

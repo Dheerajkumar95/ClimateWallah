@@ -64,7 +64,7 @@
 .cw-billing-table td.cw-billing-empty { text-align: center; color: var(--cw-muted); padding: 42px 20px; }
 .cw-billing-method, .cw-billing-payment-status { display: inline-block; border-radius: 7px; padding: 5px 8px; font-size: 12px; font-weight: 550; white-space: nowrap; background: var(--cw-canvas); color: var(--cw-copy); text-transform: capitalize; }
 .cw-billing-payment-status.is-success { color: var(--cw-success, #25734a); background: var(--cw-success-soft, #e3efe6); }
-.cw-billing-payment-status.is-pending { color: var(--cw-warning, #916018); background: var(--cw-warning-soft, #f4e9d4); }
+.cw-billing-payment-status.is-pending { color: var(--cw-warning, #8c5c16); background: var(--cw-warning-soft, #f4e9d4); }
 .cw-billing-payment-status.is-danger { color: var(--cw-danger, #b23b3b); background: var(--cw-danger-soft, #f8e5e2); }
 .cw-billing .cw-billing-approve { color: var(--cw-success, #25734a); background: var(--cw-success-soft, #e3efe6); border-color: #bad1c1; }
 .cw-billing-loading { display: flex; justify-content: center; padding: 80px 20px; color: var(--cw-primary); }

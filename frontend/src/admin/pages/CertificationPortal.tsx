@@ -20,7 +20,7 @@ const Table = ({ head, children, testid }: {head: string[]; children: React.Reac
   </div>
 );
 
-const Empty = ({ text }: {text: string}) => <tr><td colSpan={12} className="px-4 py-10 text-center text-charcoal/50">{text}</td></tr>;
+const Empty = ({ text }: {text: string}) => <tr><td colSpan={12} className="px-4 py-10 text-center text-charcoal/60">{text}</td></tr>;
 const Spin = () => <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-natural-green" /></div>;
 
 export function PortalClients() {
@@ -150,7 +150,7 @@ export function PortalProjects() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-turquoise/50 text-deep-forest-green px-3 py-1.5 text-xs font-medium hover:bg-turquoise/10 transition-colors">
                   {p.reviewer ? "Reassign" : "Assign reviewer"}
                 </button>
-              ) : (!p.reviewer && <span className="text-charcoal/40">—</span>)}
+              ) : (!p.reviewer && <span className="text-charcoal/60">—</span>)}
             </td>
             <td className="px-4 py-3 text-right">
               {(p.status === "forwarded" || p.status === "certified" || p.status === "rejected") && !p.under_configuration && (
@@ -204,7 +204,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }: {projectId: stri
         {!detail ? <div className="p-10"><Spin /></div> : (
           <div className="overflow-y-auto p-6 space-y-5">
             <div className="space-y-2 max-h-[38vh] overflow-y-auto pr-1">
-              {reviewers.length === 0 && <p className="text-sm text-charcoal/50">No reviewers yet — create one first.</p>}
+              {reviewers.length === 0 && <p className="text-sm text-charcoal/60">No reviewers yet — create one first.</p>}
               {reviewers.map((r) => {
                 const typeOk = !r.project_types?.length || r.project_types.includes(detail.project_type);
                 return (
@@ -213,7 +213,7 @@ function AssignModal({ projectId, reviewers, onClose, onDone }: {projectId: stri
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="text-sm font-medium text-charcoal">{r.name} {detail.reviewer_id === r.id && <span className="text-xs text-natural-green">· current</span>}</div>
-                        <div className="text-xs text-charcoal/50">{r.specialisation || "General"} · {(r.project_types || []).join(", ") || "all types"}</div>
+                        <div className="text-xs text-charcoal/60">{r.specialisation || "General"} · {(r.project_types || []).join(", ") || "all types"}</div>
                       </div>
                       <div className="text-right text-xs">
                         <div className={r.available ? "text-natural-green" : "text-amber-600"}>{r.active_assignments}/{r.max_workload} active</div>
@@ -242,12 +242,12 @@ function AssignModal({ projectId, reviewers, onClose, onDone }: {projectId: stri
 
             {(detail.assignment_history || []).length > 0 && (
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-charcoal/45 mb-2">Assignment history</div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-charcoal/60 mb-2">Assignment history</div>
                 <ul className="space-y-1.5" data-testid="assign-history">
                   {detail.assignment_history!.slice().reverse().map((h) => (
                     <li key={h.id} className="text-xs text-charcoal/60 flex items-center justify-between bg-off-white border border-border rounded-lg px-3 py-1.5">
                       <span className="capitalize"><strong>{h.action}</strong> · {h.reviewer_name || h.reviewer_id}</span>
-                      <span className="text-charcoal/40">{new Date(h.at).toLocaleString("en-IN")} · {h.by}</span>
+                      <span className="text-charcoal/60">{new Date(h.at).toLocaleString("en-IN")} · {h.by}</span>
                     </li>
                   ))}
                 </ul>
@@ -316,22 +316,22 @@ function FinalizeModal({ projectId, onClose, onDone }: {projectId: string; onClo
           <h2 className="text-lg font-medium text-charcoal">{done ? "Certification decision" : "Final review & certification"}</h2>
           <button onClick={onClose}><X className="h-5 w-5 text-charcoal/50" /></button>
         </div>
-        {!d ? <div className="p-10"><Spin /></div> : (d as unknown) === false ? <div className="p-10 text-center text-charcoal/50">Not found.</div> : (
+        {!d ? <div className="p-10"><Spin /></div> : (d as unknown) === false ? <div className="p-10 text-center text-charcoal/60">Not found.</div> : (
           <div className="overflow-y-auto p-6 space-y-5">
             <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-xl bg-off-white border border-border p-3"><div className="text-xs text-charcoal/50">Client claimed</div><div className="text-xl font-semibold text-charcoal/70">{d.claimed_score?.claimed_total || 0}</div></div>
-              <div className="rounded-xl bg-off-white border border-border p-3"><div className="text-xs text-charcoal/50">Reviewer rec.</div><div className="text-xl font-semibold text-charcoal/70">{d.recommended_score?.claimed_total || 0}</div></div>
+              <div className="rounded-xl bg-off-white border border-border p-3"><div className="text-xs text-charcoal/60">Client claimed</div><div className="text-xl font-semibold text-charcoal/70">{d.claimed_score?.claimed_total || 0}</div></div>
+              <div className="rounded-xl bg-off-white border border-border p-3"><div className="text-xs text-charcoal/60">Reviewer rec.</div><div className="text-xl font-semibold text-charcoal/70">{d.recommended_score?.claimed_total || 0}</div></div>
               <div className="rounded-xl bg-natural-green/10 border border-natural-green/30 p-3"><div className="text-xs text-deep-forest-green">Final</div><div className="text-xl font-semibold text-deep-forest-green" data-testid="final-total">{finalTotal}/{tpl?.total_max}</div></div>
             </div>
 
             <div className="space-y-3 max-h-[34vh] overflow-y-auto pr-1">
               {tpl?.categories?.map((c) => (
                 <div key={c.id} className="rounded-xl border border-border p-3">
-                  <div className="text-sm font-medium text-charcoal mb-2">{c.name} <span className="text-xs text-charcoal/40">(max {c.max_points})</span></div>
+                  <div className="text-sm font-medium text-charcoal mb-2">{c.name} <span className="text-xs text-charcoal/60">(max {c.max_points})</span></div>
                   {c.criteria.map((cr) => (
                     <div key={cr.id} className="grid grid-cols-[1fr_auto_auto] gap-3 items-center py-1 text-sm">
                       <span className="text-charcoal/80">{cr.name}</span>
-                      <span className="text-xs text-charcoal/45 w-24 text-right">rec: {cr.mandatory ? ((d.reviewer_recommendations||{})[cr.id]?.met ? "Met" : "—") : ((d.reviewer_recommendations||{})[cr.id]?.recommended_points || 0)}</span>
+                      <span className="text-xs text-charcoal/60 w-24 text-right">rec: {cr.mandatory ? ((d.reviewer_recommendations||{})[cr.id]?.met ? "Met" : "—") : ((d.reviewer_recommendations||{})[cr.id]?.recommended_points || 0)}</span>
                       <span className="w-20 flex justify-end">
                         {cr.mandatory ? (
                           <input type="checkbox" disabled={done} checked={final[cr.id]?.met === true} onChange={(e) => setF(cr.id, { met: e.target.checked })} className="h-4 w-4 accent-natural-green" data-testid={`final-met-${cr.id}`} />

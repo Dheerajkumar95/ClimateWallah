@@ -44,7 +44,7 @@ export default function ReviewerDashboard() {
               <div>
                 {p.expert_requested && p.status==="draft" && <small>Expert assistance · {p.draft_stage}</small>}
                 <div className="font-medium text-charcoal">{p.name}</div>
-                <div className="text-xs text-charcoal/50 mt-0.5">{p.project_type} · {p.client?.name || "—"} {p.client?.organization ? `(${p.client.organization})` : ""}</div>
+                <div className="text-xs text-charcoal/60 mt-0.5">{p.project_type} · {p.client?.name || "—"} {p.client?.organization ? `(${p.client.organization})` : ""}</div>
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-sm text-charcoal/70">{p.claimed_total}/{p.total_max}</span>

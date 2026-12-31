@@ -66,7 +66,7 @@ export default function Dashboard() {
       <h2 className="mt-10 text-lg font-serif text-deep-forest-green">Recent enquiries</h2>
       <div className="mt-4 bg-white border border-border rounded-xl overflow-hidden">
         {(!d.recent_enquiries || d.recent_enquiries.length === 0) ? (
-          <div className="p-8 text-center text-charcoal/50 text-sm">No enquiries yet.</div>
+          <div className="p-8 text-center text-charcoal/60 text-sm">No enquiries yet.</div>
         ) : (
           <table className="w-full text-sm">
             <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">

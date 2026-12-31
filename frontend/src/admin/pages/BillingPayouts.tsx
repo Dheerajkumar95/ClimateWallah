@@ -122,7 +122,7 @@ export default function BillingPayouts() {
     <PendingEarnings rows={earnings.filter(row => row.status === "pending")} enabled={enabled} reload={load}/>
     <PayoutGroups enabled={enabled} groups={groups} onSelect={setPayoutReviewer} />
     <section className="cw-billing-section cw-raised" aria-labelledby="payout-history-title"><h2 id="payout-history-title">Payout history</h2>
-      <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
+      <div className="cw-billing-table-scroll" tabIndex={0} role="region" aria-label="Payout history"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
         {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || p.id}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{enabled && p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
         {!payouts.length && <tr><td colSpan={7} className="cw-billing-empty">No payout history yet.</td></tr>}
       </tbody></table></div>
@@ -181,7 +181,7 @@ function PendingEarnings({rows, enabled, reload}: {rows: Earning[]; enabled?: bo
 
 function PayoutGroups({ enabled, groups, onSelect }: {enabled?: boolean; groups: EarningGroup[]; onSelect: (group: EarningGroup) => void}) {
   return <section className="cw-billing-section cw-raised" aria-labelledby="payouts-due-title"><h2 id="payouts-due-title">Professional payouts due</h2><p>Only approved real earnings appear here.</p>
-    <div className="cw-billing-table-scroll"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Professional</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
+    <div className="cw-billing-table-scroll" tabIndex={0} role="region" aria-label="Amounts due"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Professional</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
       {groups.map((g)=><tr key={`${g.reviewer_id}:${g.month}`}><td><div>{g.reviewer?.name || g.reviewer_id}</div><small>{g.reviewer?.email}</small></td><td>{g.month}</td><td>{g.items.length}</td><td className="cw-billing-amount">{money(g.amount)}</td><td><button type="button" disabled={!enabled} onClick={()=>onSelect(g)} className="cw-control cw-control-primary"><Send size={16}/> Create payout</button></td></tr>)}
       {!groups.length&&<tr><td colSpan={5} className="cw-billing-empty">No approved unpaid earnings.</td></tr>}
     </tbody></table></div>

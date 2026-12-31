@@ -79,26 +79,26 @@ export default function Register() {
               <p className="text-sm text-[var(--cw-muted)] mt-1 mb-6">Register as a client to start a certification project.</p>
               <form onSubmit={sendOtp} className="space-y-4" data-testid="register-form">
                 <div>
-                  <label className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Full name</label>
-                  <input className={inpCls} value={form.name} onChange={set("name")} required data-testid="reg-name-input" />
+                  <label htmlFor="register-full-name" className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Full name</label>
+                  <input id="register-full-name" className={inpCls} value={form.name} onChange={set("name")} required data-testid="reg-name-input" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Email</label>
-                  <input className={inpCls} type="email" value={form.email} onChange={set("email")} required data-testid="reg-email-input" />
+                  <label htmlFor="register-email" className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Email</label>
+                  <input id="register-email" className={inpCls} type="email" value={form.email} onChange={set("email")} required data-testid="reg-email-input" />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Organization</label>
-                    <input className={inpCls} value={form.organization} onChange={set("organization")} required data-testid="reg-org-input" />
+                    <label htmlFor="register-organization" className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Organization</label>
+                    <input id="register-organization" className={inpCls} value={form.organization} onChange={set("organization")} required data-testid="reg-org-input" />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Phone</label>
-                    <input className={inpCls} value={form.phone} onChange={set("phone")} required data-testid="reg-phone-input" />
+                    <label htmlFor="register-phone" className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Phone</label>
+                    <input id="register-phone" className={inpCls} value={form.phone} onChange={set("phone")} required data-testid="reg-phone-input" />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Password</label>
-                  <input className={inpCls} type="password" value={form.password} onChange={set("password")} required data-testid="reg-password-input" />
+                  <label htmlFor="register-password" className="block text-sm font-medium text-[var(--cw-copy)] mb-1.5">Password</label>
+                  <input id="register-password" className={inpCls} type="password" value={form.password} onChange={set("password")} required data-testid="reg-password-input" />
                   <p className="mt-1 text-xs text-[var(--cw-muted)]">Min 8 chars with upper, lower and a number.</p>
                 </div>
                 <button type="submit" disabled={loading} data-testid="reg-submit-btn"
@@ -117,7 +117,7 @@ export default function Register() {
               <h1 className="text-2xl font-semibold text-[var(--cw-ink)]">Enter your code</h1>
               <p className="text-sm text-[var(--cw-muted)] mt-1 mb-6">We sent a 6-digit code to <strong>{form.email}</strong>. It expires in 5 minutes.</p>
               <form onSubmit={verify} className="space-y-4" data-testid="otp-form">
-                <input
+                <input aria-label="6-digit code"
                   className={inpCls + " cw-auth-code text-center text-2xl tracking-[0.5em] font-semibold"}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}

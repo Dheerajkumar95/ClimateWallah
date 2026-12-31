@@ -312,9 +312,9 @@ function AssignModal({ projectId, reviewers, onClose, onDone }: {projectId: stri
                         <div className="text-xs text-[#667085]">{reviewer.specialisation || "General"} · {(reviewer.project_types || []).join(", ") || "all types"}</div>
                       </div>
                       <div className="text-right text-xs">
-                        <div className={reviewer.available ? "text-[#172033]" : "text-amber-600"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
+                        <div className={reviewer.available ? "text-[#172033]" : "text-amber-700"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
                         {!reviewer.available&&<div>{reviewer.eligibility_reason||"Workload full"}</div>}
-                        {!typeMatches && <div className="text-amber-600">type mismatch</div>}
+                        {!typeMatches && <div className="text-amber-700">type mismatch</div>}
                       </div>
                     </div>
                   </button>
@@ -473,10 +473,11 @@ function FinalizeModal({ projectId, onClose, onDone }: {projectId: string; onClo
                       </span>
                       <span className="flex w-20 justify-end">
                         {criterion.mandatory ? (
-                          <input type="checkbox" disabled={completed} checked={finalResponses[criterion.id]?.met === true} onChange={(event) => setFinal(criterion.id, { met: event.target.checked })} className="h-4 w-4 accent-[#27F580]" data-testid={`final-met-${criterion.id}`} />
+                          <input type="checkbox" aria-label={`${criterion.name}: requirement met`} disabled={completed} checked={finalResponses[criterion.id]?.met === true} onChange={(event) => setFinal(criterion.id, { met: event.target.checked })} className="h-4 w-4 accent-[#27F580]" data-testid={`final-met-${criterion.id}`} />
                         ) : (
                           <input
                             type="number"
+                            aria-label={`${criterion.name}: final points`}
                             min={0}
                             max={criterion.max_points}
                             disabled={completed}

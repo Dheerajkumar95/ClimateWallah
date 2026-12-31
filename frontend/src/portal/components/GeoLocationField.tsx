@@ -116,25 +116,25 @@ export function GeoLocationField({ value, onChange, onResolveAddress }: {value?:
       {mode === "map" && (
         <div>
           <form onSubmit={doSearch} className="flex gap-2 mb-2">
-            <input className={inpCls} placeholder="Search an address…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="geo-search" />
-            <button type="submit" className="rounded-lg border border-border px-3 hover:bg-warm-beige"><Search className="h-4 w-4" /></button>
+            <input className={inpCls} aria-label="Search an address" placeholder="Search an address…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="geo-search" />
+            <button type="submit" aria-label="Search" className="rounded-lg border border-border px-3 hover:bg-warm-beige"><Search className="h-4 w-4" /></button>
           </form>
           <div ref={mapEl} className="h-64 w-full rounded-xl overflow-hidden border border-border" data-testid="geo-map" />
-          <p className="text-xs text-charcoal/50 mt-1.5">Click the map or drag the pin to set the exact location.</p>
+          <p className="text-xs text-charcoal/60 mt-1.5">Click the map or drag the pin to set the exact location.</p>
         </div>
       )}
 
       {mode === "manual" && (
         <div className="grid grid-cols-2 gap-3">
-          <div><label className="block text-xs text-charcoal/60 mb-1">Latitude</label><input type="number" step="any" className={inpCls} value={value?.lat ?? ""} onChange={manual("lat")} data-testid="geo-lat" placeholder="-90 to 90" /></div>
-          <div><label className="block text-xs text-charcoal/60 mb-1">Longitude</label><input type="number" step="any" className={inpCls} value={value?.lng ?? ""} onChange={manual("lng")} data-testid="geo-lng" placeholder="-180 to 180" /></div>
+          <div><label htmlFor="geo-location-field-latitude" className="block text-xs text-charcoal/60 mb-1">Latitude</label><input id="geo-location-field-latitude" type="number" step="any" className={inpCls} value={value?.lat ?? ""} onChange={manual("lat")} data-testid="geo-lat" placeholder="-90 to 90" /></div>
+          <div><label htmlFor="geo-location-field-longitude" className="block text-xs text-charcoal/60 mb-1">Longitude</label><input id="geo-location-field-longitude" type="number" step="any" className={inpCls} value={value?.lng ?? ""} onChange={manual("lng")} data-testid="geo-lng" placeholder="-180 to 180" /></div>
         </div>
       )}
 
       {value?.lat != null && value?.lng != null && (
         <div className="mt-3 inline-flex items-center gap-2 text-sm text-charcoal/70 bg-off-white border border-border rounded-lg px-3 py-2" data-testid="geo-value">
           <MapPin className="h-4 w-4 text-turquoise" /> {Number(value.lat).toFixed(5)}, {Number(value.lng).toFixed(5)}
-          <span className="text-xs text-charcoal/40">· {value.source}{value.accuracy ? ` · ±${Math.round(value.accuracy)}m` : ""}</span>
+          <span className="text-xs text-charcoal/60">· {value.source}{value.accuracy ? ` · ±${Math.round(value.accuracy)}m` : ""}</span>
         </div>
       )}
     </div>
