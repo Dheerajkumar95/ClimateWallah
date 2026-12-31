@@ -16,7 +16,7 @@ import static com.climatewallah.certification.Checklist.*;
 @Component
 @Profile("project-preview")
 final class ProjectStore {
-    final MongoDatabase db,pay,identity,views;
+    final MongoDatabase db,pay,identity,views,energy;
     final MongoCollection<Document> projects,users;
     private final SessionClient sessions;
     record Actor(String id,String role,String name,String batch) {
@@ -28,6 +28,7 @@ final class ProjectStore {
         pay=mongo.getDatabase("cw_pay_preview_"+suffix);
         identity=mongo.getDatabase("cw_identity_preview_"+suffix);
         views=mongo.getDatabase("cw_views_preview_"+suffix);
+        energy=mongo.getDatabase("cw_energy_preview_"+suffix);
         projects=db.getCollection("certification_projects");
         users=identity.getCollection("users");
         sessions=new SessionClient(port,SessionClient.Target.CERTIFICATION);

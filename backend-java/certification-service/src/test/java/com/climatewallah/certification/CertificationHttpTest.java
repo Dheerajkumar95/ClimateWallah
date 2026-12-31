@@ -225,4 +225,37 @@ class CertificationHttpTest {
         assertEquals(100,((Number)old.get("total_max")).intValue());
         assertEquals(90,((Number)create().get("total_max")).intValue());
     }
+    String teamInvite() throws Exception {
+        for(String id:List.of("client","other"))store.users.insertOne(new Document("id",id).append("role","client")
+                .append("email",id+"@example.org").append("email_verified",true).append("active",true));
+        var data=new Document("name","Pat").append("email","other@example.org").append("designation","Lead").append("level","editor");
+        call("POST","team","client",data.toJson(),200);
+        call("POST","team","client",data.toJson(),409);
+        var team=Document.parse(call("GET","team","other","",200).body());
+        return "team/"+rows(team,"incoming").getFirst().getString("id")+"/";
+    }
+    @Test void separateTeamAndProjectConsent() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/",team=teamInvite();
+        call("POST",team+"accept","client","",404);
+        call("POST",team+"accept","other","",200);
+        var data=new Document("version",version(id)).append("assignments",List.of(new Document("uid","other").append("level","manager").append("manage_team",true)));
+        call("PUT",path+"access","client",data.toJson(),200);
+        call("PUT",path+"access","client",data.toJson(),409);
+        call("GET",path+"access","other","",404);
+        call("POST",path+"accept","other","",200);
+        call("GET",path+"access","other","",200);
+        call("POST",team+"block","client","",200);
+        call("GET",path+"access","other","",404);
+        call("POST",team+"unblock","client","",200);
+        call("GET",path+"access","other","",200);
+        call("POST",team+"remove","client","",200);
+        call("GET",path+"access","other","",404);
+    }
+    @Test void expiredAndRotatedInvitations() throws Exception {
+        String team=teamInvite();
+        store.identity.getCollection("team_members").updateOne(new Document("owner","client"),new Document("$set",new Document("expires","2020-01-01T00:00:00Z")));
+        call("POST",team+"accept","other","",409);
+        call("POST",team+"resend","client","",200);
+        call("POST",team+"accept","other","",404);
+    }
 }
