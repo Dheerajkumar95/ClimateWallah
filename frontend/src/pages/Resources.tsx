@@ -38,18 +38,18 @@ export default function Resources() {
             </div>
           )}
           {items.length === 0 ? (
-            <div className="py-24 text-center text-charcoal/50 flex flex-col items-center gap-3"><FileText className="h-10 w-10 text-charcoal/20" />No resources published yet.</div>
+            <div className="py-24 text-center text-charcoal/60 flex flex-col items-center gap-3"><FileText className="h-10 w-10 text-charcoal/20" />No resources published yet.</div>
           ) : (
             <Stagger className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {items.map((r) => (
                 <StaggerItem key={r.id}>
                   <div className="bg-white border border-black/5 rounded-lg overflow-hidden h-full flex flex-col">
-                    {r.thumbnail && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img src={r.thumbnail} alt={r.title} className="h-full w-full object-cover" /></div>}
+                    {r.thumbnail && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img loading="lazy" src={r.thumbnail} alt={r.title} className="h-full w-full object-cover" /></div>}
                     <div className="p-6 flex flex-col flex-1">
                       {r.category && <CertBadge>{r.category}</CertBadge>}
                       <h2 className="mt-3 text-xl text-deep-forest-green">{r.title}</h2>
                       <p className="mt-2 text-sm text-charcoal/65 flex-1">{r.short_description}</p>
-                      <button onClick={() => download(r)} data-testid={`resource-download-${r.id}`} className="mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-natural-green transition-colors"><Download className="h-4 w-4" /> Download</button>
+                      <button onClick={() => download(r)} data-testid={`resource-download-${r.id}`} className="mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors"><Download className="h-4 w-4" /> Download</button>
                     </div>
                   </div>
                 </StaggerItem>

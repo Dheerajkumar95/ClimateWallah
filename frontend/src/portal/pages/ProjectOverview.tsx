@@ -170,14 +170,14 @@ export default function ProjectOverview() {
             <Card>
               <h3 className="text-sm font-medium text-charcoal mb-3 flex items-center gap-2"><Clock className="h-4 w-4 text-natural-green" /> Progress timeline</h3>
               {!timeline?.length && <p className="text-sm text-slate-600">No updates yet.</p>}
-              <ol data-testid="project-timeline">
+              <ol data-testid="project-timeline" tabIndex={0} aria-label="Project timeline">
                 {(timeline || []).slice(-historyLimit).reverse().map((t, i) => (
                   <li key={i} className="flex gap-3" aria-current={i===0?"step":undefined}>
                     <span className="cw-event-marker" aria-hidden="true"/>
                     <div>
                       <div className="text-sm text-charcoal">{t.event}</div>
                       <div className="cw-event-meta">{t.at && <time dateTime={t.at}>{new Date(t.at).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</time>}{t.actor && <span>{t.actor}</span>}</div>
-                      {t.note && <div className="text-xs text-charcoal/55 mt-0.5">{t.note}</div>}
+                      {t.note && <div className="text-xs text-charcoal/60 mt-0.5">{t.note}</div>}
                     </div>
                   </li>
                 ))}

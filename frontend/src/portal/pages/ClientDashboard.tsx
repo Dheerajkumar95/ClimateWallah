@@ -13,7 +13,7 @@ const Stat = ({ Icon, label, value }: {Icon: LucideIcon; label: string; value: R
     <span className="h-11 w-11 rounded-xl bg-natural-green/10 flex items-center justify-center"><Icon className="h-5 w-5 text-natural-green" /></span>
     <div>
       <div className="text-2xl font-semibold text-deep-forest-green" data-testid={`stat-${label.toLowerCase()}`}>{value}</div>
-      <div className="text-xs text-charcoal/55">{label}</div>
+      <div className="text-xs text-charcoal/60">{label}</div>
     </div>
   </Card>
 );
@@ -61,12 +61,12 @@ export default function ClientDashboard() {
               className="group flex items-center justify-between bg-white border border-border rounded-xl px-5 py-4 hover:border-natural-green/50 transition-colors">
               <div>
                 <div className="font-medium text-charcoal">{p.name}</div>
-                <div className="text-xs text-charcoal/50 mt-0.5">{p.project_type} · {p.occupancy_type}-occupied</div>
+                <div className="text-xs text-charcoal/60 mt-0.5">{p.project_type} · {p.occupancy_type}-occupied</div>
               </div>
               <div className="flex items-center gap-3">
                 {!p.under_configuration && <span className="text-sm text-charcoal/70">{p.claimed_total}/{p.total_max}</span>}
-                {p.under_configuration ? <span className="text-xs text-amber-600">Checklist under configuration</span> : <span title="Preliminary assessment band"><span className="text-[10px] text-charcoal/50 mr-1">Rating</span><BandBadge band={p.band} /></span>}
-                <span title="Project workflow status"><span className="text-[10px] text-charcoal/50 mr-1">Status</span><StatusBadge status={p.status} /></span>
+                {p.under_configuration ? <span className="text-xs text-amber-600">Checklist under configuration</span> : <span title="Preliminary assessment band"><span className="text-[10px] text-charcoal/60 mr-1">Rating</span><BandBadge band={p.band} /></span>}
+                <span title="Project workflow status"><span className="text-[10px] text-charcoal/60 mr-1">Status</span><StatusBadge status={p.status} /></span>
                 <ArrowRight className="h-4 w-4 text-charcoal/30 group-hover:text-natural-green transition-colors" />
               </div>
             </Link>

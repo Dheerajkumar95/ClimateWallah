@@ -1,8 +1,3 @@
-import {Shared} from "@/portal/pages/Room";
-import "@/App.css";
-import "@/enterprise.css";
-import "@/theme/studio.css";
-import { AuditorApply, VerifyEnergyReview } from "@/energy/AuditorOnboarding";
 import React from "react";
 import SoftwareTheme from "@/theme/SoftwareTheme";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
@@ -15,25 +10,26 @@ import { PublicLayout } from "@/components/site/PublicLayout";
 import Home from "@/pages/Home";
 import { FloatingActions } from "@/components/site/FloatingActions";
 
-import { ProtectedRoute } from "@/admin/components/ProtectedRoute";
-import { AdminLayout } from "@/admin/layouts/AdminLayout";
-import Login from "@/admin/pages/Login";
-import {
-  PartnersAdmin,
-  EventsAdmin,
-  CertificationRulesAdmin,
-  AssessmentQuestionsAdmin,
-} from "@/admin/pages/ContentAdmins";
-import { AssessmentResults, CertificationResults } from "@/admin/pages/Results";
 import { Navigate } from "react-router-dom";
 
 import { PortalAuthProvider } from "@/portal/PortalAuthContext";
-import { PortalProtectedRoute } from "@/portal/PortalProtectedRoute";
-import { PortalLayout } from "@/portal/PortalLayout";
-import PortalLogin from "@/portal/pages/PortalLogin";
-import WorkspaceDashboard from "@/workspace/WorkspaceDashboard";
-import ProfilePage from "@/workspace/ProfilePage";
 
+// Only the public shell and the home page belong to the first download. Everything else loads with its address.
+const AdminShell = React.lazy(() => import("@/admin/AdminShell"));
+const Login = React.lazy(() => import("@/admin/pages/Login"));
+const PartnersAdmin = React.lazy(() => import("@/admin/pages/ContentAdmins").then((m) => ({ default: m.PartnersAdmin })));
+const EventsAdmin = React.lazy(() => import("@/admin/pages/ContentAdmins").then((m) => ({ default: m.EventsAdmin })));
+const CertificationRulesAdmin = React.lazy(() => import("@/admin/pages/ContentAdmins").then((m) => ({ default: m.CertificationRulesAdmin })));
+const AssessmentQuestionsAdmin = React.lazy(() => import("@/admin/pages/ContentAdmins").then((m) => ({ default: m.AssessmentQuestionsAdmin })));
+const AssessmentResults = React.lazy(() => import("@/admin/pages/Results").then((m) => ({ default: m.AssessmentResults })));
+const CertificationResults = React.lazy(() => import("@/admin/pages/Results").then((m) => ({ default: m.CertificationResults })));
+const PortalShell = React.lazy(() => import("@/portal/PortalShell"));
+const PortalLogin = React.lazy(() => import("@/portal/pages/PortalLogin"));
+const Shared = React.lazy(() => import("@/portal/pages/Room").then((m) => ({ default: m.Shared })));
+const AuditorApply = React.lazy(() => import("@/energy/AuditorOnboarding").then((m) => ({ default: m.AuditorApply })));
+const VerifyEnergyReview = React.lazy(() => import("@/energy/AuditorOnboarding").then((m) => ({ default: m.VerifyEnergyReview })));
+const WorkspaceDashboard = React.lazy(() => import("@/workspace/WorkspaceDashboard"));
+const ProfilePage = React.lazy(() => import("@/workspace/ProfilePage"));
 const AISettings = React.lazy(() => import("@/admin/pages/AISettings"));
 const EnergyWorkspace = React.lazy(() => import("@/energy/EnergyWorkspace"));
 const About = React.lazy(() => import("@/pages/About"));
@@ -144,11 +140,7 @@ function App() {
               <Route path="/admin/login" element={<Login />} />
               <Route
                 path="/admin"
-                element={
-                  <ProtectedRoute>
-                    <AdminLayout />
-                  </ProtectedRoute>
-                }
+                element={<AdminShell />}
               >
                 <Route index element={<WorkspaceSwitcher />} />
                 <Route path="certification/access" element={<Access />} />
@@ -225,11 +217,7 @@ function App() {
               <Route path="/energy/verify/:rid" element={<VerifyEnergyReview />} />
               <Route
                 path="/portal"
-                element={
-                  <PortalProtectedRoute roles={["client"]}>
-                    <PortalLayout role="client" />
-                  </PortalProtectedRoute>
-                }
+                element={<PortalShell role="client" />}
               >
                 <Route
                   index
@@ -250,7 +238,7 @@ function App() {
                   element={<AssessmentSection />}
                 />
               </Route>
-              <Route path="/auditor" element={<PortalProtectedRoute roles={["auditor"]}><PortalLayout role="auditor" /></PortalProtectedRoute>}>
+              <Route path="/auditor" element={<PortalShell role="auditor" />}>
                 <Route index element={<WorkspaceDashboard role="auditor" />} />
                 <Route path="account" element={<ReviewerAccount />} />
                 <Route path="energy" element={<EnergyWorkspace role="auditor" />} />
@@ -259,11 +247,7 @@ function App() {
               </Route>
               <Route
                 path="/reviewer"
-                element={
-                  <PortalProtectedRoute roles={["reviewer"]}>
-                    <PortalLayout role="reviewer" />
-                  </PortalProtectedRoute>
-                }
+                element={<PortalShell role="reviewer" />}
               >
                 <Route
                   index

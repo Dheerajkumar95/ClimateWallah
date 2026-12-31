@@ -53,7 +53,7 @@ export default function CapabilityAdmin() {
             {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading...</> : <><Upload className="h-4 w-4" /> {doc?.url ? "Replace PDF" : "Upload PDF"}</>}
           </Btn>
           <input ref={ref} type="file" accept="application/pdf" className="hidden" onChange={(e) => upload(e.target.files![0])} />
-          <p className="mt-2 text-xs text-charcoal/50">PDF only, up to 10 MB.</p>
+          <p className="mt-2 text-xs text-charcoal/60">PDF only, up to 10 MB.</p>
         </div>
       </div>
     </div>

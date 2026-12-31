@@ -52,7 +52,7 @@ export default function MyProjects() {
               <div className="cw-project-identity">
                 <div>
                   <div className="font-semibold break-words text-charcoal">{p.name}</div>
-                  <div className="text-xs text-charcoal/50 mt-0.5">{[p.certification_type, p.city, period(p)].filter(Boolean).join(" · ")}</div>
+                  <div className="text-xs text-charcoal/60 mt-0.5">{[p.certification_type, p.city, period(p)].filter(Boolean).join(" · ")}</div>
                 </div>
                 <StatusBadge status={p.status} />
               </div>
@@ -61,7 +61,7 @@ export default function MyProjects() {
                 {p.site_area && <span>Site · {p.site_area} sq.m</span>}
               </div>
               {p.under_configuration ? (
-                <p className="text-xs text-amber-600 mb-2">Checklist under configuration for this project type.</p>
+                <p className="text-xs text-amber-700 mb-2">Checklist under configuration for this project type.</p>
               ) : (
                 <>
                   <div className="flex items-center justify-between text-xs text-charcoal/60 mb-1.5">

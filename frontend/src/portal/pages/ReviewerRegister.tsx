@@ -137,7 +137,7 @@ export default function ReviewerRegister() {
             <form onSubmit={verify} className="mx-auto max-w-md space-y-5 py-5 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--cw-primary-soft)]"><ShieldCheck className="h-7 w-7 text-[var(--cw-ink)]" /></span>
               <div><h1 className="text-2xl font-semibold text-[var(--cw-ink)]">Verify your email</h1><p className="mt-2 text-sm text-[var(--cw-muted)]">Enter the 6-digit code sent to <strong>{form.email}</strong>. It is valid for 5 minutes.</p></div>
-              <input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} className={`${inputClass} cw-auth-code text-center text-2xl tracking-[.45em]`} />
+              <input aria-label="6-digit code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} className={`${inputClass} cw-auth-code text-center text-2xl tracking-[.45em]`} />
               <PrimaryButton busy={busy}>Verify email</PrimaryButton>
               <button type="button" disabled={resendCooldown > 0 || busy} onClick={() => api.post("/auth/reviewer/resend-otp", { email: form.email }).then(() => { toast.success("New code sent"); setResendCooldown(60); }).catch((error) => toast.error(apiError(error.response?.data?.detail)))} className="text-sm font-medium text-[var(--cw-ink)] hover:underline disabled:text-[var(--cw-faint)] disabled:no-underline">{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}</button>
             </form>

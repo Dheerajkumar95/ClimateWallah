@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { publicApi, apiError } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal } from "@/components/site/Reveal";
+import { FIELD_LABEL, Labelled } from "@/components/ui/labelled";
 import { Overline } from "@/components/site/Bits";
 
 type Booking = Record<"name" | "email" | "phone" | "company" | "service" | "project_type" | "preferred_date" | "preferred_time" | "meeting_mode" | "project_location" | "message", string>;
@@ -62,7 +63,7 @@ export default function Book() {
               <F label="Project location"><input className="inp" {...register("project_location")} /></F>
               <F label="Message" full><textarea rows={4} className="inp resize-none" {...register("message")} /></F>
               <div className="sm:col-span-2">
-                <button type="submit" data-testid="book-submit" disabled={isSubmitting} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green transition-colors disabled:opacity-60">
+                <button type="submit" data-testid="book-submit" disabled={isSubmitting} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors disabled:opacity-60">
                   {isSubmitting ? "Submitting..." : <>Request consultation <CalendarCheck className="h-4 w-4" /></>}
                 </button>
               </div>
@@ -76,11 +77,5 @@ export default function Book() {
 }
 
 function F({ label, e, children, full }: React.PropsWithChildren<{ label: string; e?: FieldError; full?: boolean }>) {
-  return (
-    <div className={full ? "sm:col-span-2" : ""}>
-      <label className="block text-sm font-medium text-charcoal/80 mb-1.5">{label}</label>
-      {children}
-      {e && <p className="mt-1 text-xs text-destructive">{e.message}</p>}
-    </div>
-  );
+  return <Labelled label={label} labelClassName={FIELD_LABEL} className={full ? "sm:col-span-2" : ""} error={e?.message}>{children}</Labelled>;
 }

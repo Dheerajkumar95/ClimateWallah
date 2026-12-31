@@ -43,7 +43,7 @@ export default function ProjectDetail() {
             <Reveal><p className="text-lg md:text-xl text-charcoal/80 leading-relaxed whitespace-pre-line">{p.full_description}</p></Reveal>
             {p.gallery?.length! > 0 && (
               <div className="mt-10 grid sm:grid-cols-2 gap-4">
-                {p.gallery!.map((g, i) => <img key={i} src={g} alt={`${p.title} ${i + 1}`} className="rounded-lg w-full object-cover aspect-[4/3]" />)}
+                {p.gallery!.map((g, i) => <img loading="lazy" key={i} src={g} alt={`${p.title} ${i + 1}`} className="rounded-lg w-full object-cover aspect-[4/3]" />)}
               </div>
             )}
           </div>
@@ -54,7 +54,7 @@ export default function ProjectDetail() {
                   <div key={i} className="flex items-start gap-4">
                     <span className="h-10 w-10 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center shrink-0"><m.Icon className="h-5 w-5" strokeWidth={1.5} /></span>
                     <div>
-                      <div className="text-xs uppercase tracking-widest text-charcoal/50">{m.label}</div>
+                      <div className="text-xs uppercase tracking-widest text-charcoal/60">{m.label}</div>
                       <div className="text-charcoal font-medium">{m.val}</div>
                     </div>
                   </div>

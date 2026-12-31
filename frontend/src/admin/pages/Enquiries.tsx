@@ -60,12 +60,12 @@ export default function Enquiries() {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-charcoal/40" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search enquiries..." className="w-full bg-white border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green" />
         </div>
-        <div className="w-44"><Select value={status} onChange={setStatus} options={STATUSES} /></div>
+        <div className="w-44"><Select aria-label="Filter by status" value={status} onChange={setStatus} options={STATUSES} /></div>
       </div>
 
       <div className="mt-6 bg-white border border-border rounded-xl overflow-hidden">
         {data === null ? <Loader /> : data.items.length === 0 ? <Empty message="No enquiries found." /> : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Enquiries">
             <table className="w-full text-sm">
               <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">
                 <tr><th className="text-left px-5 py-3">Name</th><th className="text-left px-5 py-3">Email</th><th className="text-left px-5 py-3 hidden md:table-cell">Subject</th><th className="text-left px-5 py-3 hidden lg:table-cell">Date</th><th className="text-left px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr>
@@ -80,8 +80,8 @@ export default function Enquiries() {
                     <td className="px-5 py-3"><span className={`text-xs px-2.5 py-1 rounded-full ${(statusColor as Record<string, string>)[e.status] || ""}`}>{e.status}</span></td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => open(e)} data-testid={`view-enquiry-${e.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Eye className="h-4 w-4" /></button>
-                        <button onClick={() => setConfirm(e)} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button>
+                        <button aria-label={`View ${e.name}`} onClick={() => open(e)} data-testid={`view-enquiry-${e.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Eye className="h-4 w-4" /></button>
+                        <button aria-label={`Delete ${e.name}`} onClick={() => setConfirm(e)} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button>
                       </div>
                     </td>
                   </tr>
@@ -97,19 +97,19 @@ export default function Enquiries() {
           <div className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-3 text-sm">
               {[["Name", selected.name], ["Email", selected.email], ["Phone", selected.phone], ["Company", selected.company], ["Subject", selected.subject], ["Service", selected.service_of_interest], ["Source", selected.source_page], ["Date", (selected.created_at || "").slice(0, 16).replace("T", " ")]].map(([k, v]) => (
-                <div key={k}><div className="text-xs uppercase tracking-wider text-charcoal/50">{k}</div><div className="text-charcoal">{v || "—"}</div></div>
+                <div key={k}><div className="text-xs uppercase tracking-wider text-charcoal/60">{k}</div><div className="text-charcoal">{v || "—"}</div></div>
               ))}
             </div>
-            <div><div className="text-xs uppercase tracking-wider text-charcoal/50 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line">{selected.message}</div></div>
+            <div><div className="text-xs uppercase tracking-wider text-charcoal/60 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line">{selected.message}</div></div>
             <div className="grid sm:grid-cols-2 gap-4 items-end">
               <div>
                 <div className="text-sm font-medium text-charcoal/80 mb-1.5">Status</div>
-                <Select value={selected.status} onChange={(v) => update({ status: v })} options={["New", "Read", "Replied", "Closed"]} />
+                <Select aria-label="Status" value={selected.status} onChange={(v) => update({ status: v })} options={["New", "Read", "Replied", "Closed"]} />
               </div>
             </div>
             <div>
               <div className="text-sm font-medium text-charcoal/80 mb-1.5">Internal note</div>
-              <TextArea value={note} onChange={setNote} rows={3} />
+              <TextArea aria-label="Internal note" value={note} onChange={setNote} rows={3} />
               <div className="mt-2 flex justify-between">
                 <Btn variant="danger" onClick={() => setConfirm(selected)}>Delete</Btn>
                 <Btn onClick={() => update({ admin_note: note })} data-testid="save-note">Save note</Btn>

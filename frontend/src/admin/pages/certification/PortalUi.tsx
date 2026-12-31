@@ -3,7 +3,7 @@ import { Loader2, X } from "lucide-react";
 
 export const Table = ({ head, children, testid }: {head: string[]; children: React.ReactNode; testid?: string}) => (
   <div className="cw-raised overflow-hidden rounded-xl border border-[var(--cw-line)]" data-testid={testid}>
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
       <table className="w-full text-sm">
         <thead className="bg-[var(--cw-canvas)] text-[var(--cw-muted)]">
           <tr>

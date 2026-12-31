@@ -84,7 +84,7 @@ export default function GHGCalculator() {
                     <div key={sc.id} className="bg-white border border-border rounded-xl p-4" data-testid={`ghg-scope-${sc.id}`}>
                       <Icon className="h-5 w-5 text-natural-green" />
                       <div className="text-xs text-charcoal/60 mt-2">{sc.name.split("—")[0].trim()}</div>
-                      <div className="text-2xl font-semibold text-deep-forest-green">{sc.total_t.toLocaleString()}<span className="text-sm text-charcoal/40"> t</span></div>
+                      <div className="text-2xl font-semibold text-deep-forest-green">{sc.total_t.toLocaleString()}<span className="text-sm text-charcoal/60"> t</span></div>
                       <div className="h-1.5 rounded-full bg-warm-beige overflow-hidden mt-2"><div className="h-full bg-natural-green" style={{ width: `${pct}%` }} /></div>
                     </div>
                   );
@@ -98,7 +98,7 @@ export default function GHGCalculator() {
                     <div className="bg-white border border-border rounded-xl overflow-hidden">
                       {sc.items.map((it) => (
                         <div key={it.id} className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-0 text-sm">
-                          <span className="text-charcoal/80">{it.name} <span className="text-charcoal/40">({it.quantity.toLocaleString()} {it.unit})</span></span>
+                          <span className="text-charcoal/80">{it.name} <span className="text-charcoal/60">({it.quantity.toLocaleString()} {it.unit})</span></span>
                           <span className="font-medium text-deep-forest-green">{it.emissions_kg.toLocaleString()} kg</span>
                         </div>
                       ))}
@@ -134,18 +134,18 @@ export default function GHGCalculator() {
 
                 {step === 0 && (
                   <div className="grid sm:grid-cols-2 gap-4 mb-6 pb-6 border-b border-border">
-                    <div><label className="block text-xs font-medium text-charcoal/70 mb-1.5">Organisation (optional)</label><input data-testid="ghg-org" className="inp" value={contact.organization} onChange={(e) => setContact({ ...contact, organization: e.target.value })} /></div>
-                    <div><label className="block text-xs font-medium text-charcoal/70 mb-1.5">Reporting period (optional)</label><input data-testid="ghg-period" className="inp" placeholder="e.g. FY2025-26" value={contact.reporting_period} onChange={(e) => setContact({ ...contact, reporting_period: e.target.value })} /></div>
+                    <div><label htmlFor="ghgcalculator-organisation" className="block text-xs font-medium text-charcoal/70 mb-1.5">Organisation (optional)</label><input id="ghgcalculator-organisation" data-testid="ghg-org" className="inp" value={contact.organization} onChange={(e) => setContact({ ...contact, organization: e.target.value })} /></div>
+                    <div><label htmlFor="ghgcalculator-reporting-period" className="block text-xs font-medium text-charcoal/70 mb-1.5">Reporting period (optional)</label><input id="ghgcalculator-reporting-period" data-testid="ghg-period" className="inp" placeholder="e.g. FY2025-26" value={contact.reporting_period} onChange={(e) => setContact({ ...contact, reporting_period: e.target.value })} /></div>
                   </div>
                 )}
 
                 <div className="space-y-3">
                   {current.activities.map((a) => (
                     <div key={a.id} className="flex items-center gap-3">
-                      <label className="flex-1 text-sm text-charcoal/80">{a.name}</label>
+                      <label htmlFor={`ghg-${a.id}`} className="flex-1 text-sm text-charcoal/80">{a.name}</label>
                       <div className="relative w-44">
-                        <input type="number" min="0" step="any" data-testid={`ghg-input-${a.id}`} className="inp pr-16" value={entries[a.id] ?? ""} onChange={(e) => setVal(a.id, e.target.value)} placeholder="0" />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40">{a.unit}</span>
+                        <input id={`ghg-${a.id}`} aria-describedby={`ghg-${a.id}-unit`} type="number" min="0" step="any" data-testid={`ghg-input-${a.id}`} className="inp pr-16" value={entries[a.id] ?? ""} onChange={(e) => setVal(a.id, e.target.value)} placeholder="0" />
+                        <span id={`ghg-${a.id}-unit`} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/60">{a.unit}</span>
                       </div>
                     </div>
                   ))}
@@ -158,7 +158,7 @@ export default function GHGCalculator() {
               </div>
 
               <div className="mt-4 flex items-center justify-between">
-                <span className="text-sm text-charcoal/50">Running total: <b className="text-deep-forest-green">{(grandLive / 1000).toFixed(2)} tCO₂e</b></span>
+                <span className="text-sm text-charcoal/60">Running total: <b className="text-deep-forest-green">{(grandLive / 1000).toFixed(2)} tCO₂e</b></span>
                 <div className="flex gap-3">
                   {step > 0 && <button onClick={() => setStep(step - 1)} data-testid="ghg-back" className="inline-flex items-center gap-1.5 rounded-full border-2 border-deep-forest-green text-deep-forest-green px-5 py-2.5 text-sm font-medium hover:bg-deep-forest-green hover:text-off-white transition-colors"><ArrowLeft className="h-4 w-4" /> Back</button>}
                   {step < totalSteps - 1 ? (
@@ -170,7 +170,7 @@ export default function GHGCalculator() {
               </div>
             </div>
           ) : (
-            <div className="text-center py-20 text-charcoal/50">Loading calculator…</div>
+            <div className="text-center py-20 text-charcoal/60">Loading calculator…</div>
           )}
         </div>
       </section>

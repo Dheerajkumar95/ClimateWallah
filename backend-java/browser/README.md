@@ -43,6 +43,6 @@ Random identifiers, codes, receipt numbers and times are replaced by stable mark
 
 ## Files
 
-* `main.py` starts both backends and plays the chosen journeys. `verify.sh` plays the groups one after another.
+* `main.py` starts both backends and plays the chosen journeys. With `--second-build` the Java side serves another frontend build, to compare two frontends. `verify.sh` plays the groups one after another.
 * `pair.py` keeps both browsers in step, compares and records. `site_pair.py` serves the build over HTTPS and holds the mailbox.
 * `tour.py` opens the pages of every role on a desktop and a phone size. `people.py`, `projects.py`, `energy.py` and `finance.py` hold the journeys.

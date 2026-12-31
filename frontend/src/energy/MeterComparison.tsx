@@ -35,7 +35,7 @@ export default function MeterComparison({audit}:{audit:{id:string;expected:strin
     {(error||issue)&&<p role="alert">{error||issue}</p>}
     {rows&&<>
       <p>{comparable.length} matching months · Total difference {comparable.length?fmt(comparable.reduce((sum,r)=>sum+r.delta,0))+" kWh":"unavailable"}</p>
-      <div className="overflow-x-auto"><table className="w-full text-right text-sm">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Meter comparison"><table className="w-full text-right text-sm">
         <caption>Meter minus confirmed bill, in kWh. Blank readings are excluded.</caption>
         <thead><tr><th>Month</th><th>Bill</th><th>Meter</th><th>Difference</th><th>Change</th></tr></thead>
         <tbody>{rows.map(r=><tr key={r.month} className="border-t"><th className="py-2">{r.month}</th>

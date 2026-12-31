@@ -28,8 +28,10 @@ jobs:
       - run: node tests-commercial.mjs
       - run: npm run test:energy
       - run: npm run build
+      - run: node tests/budget.cjs
       - name: Exercise built workspace with synthetic API responses
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.56.1 axe-core@4.10.3
           export CHROME_PATH="$(command -v google-chrome)"
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/workspace-browser.cjs
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/accessibility.cjs

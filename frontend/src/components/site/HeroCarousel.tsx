@@ -13,7 +13,7 @@ const SLIDES = [
     subtitle: "Discover India's marketplace for vetted green vendors and sustainable building products — in one click.",
     cta: "Explore Marketplace",
     to: "/resources",
-    image: `./images/img.png`,
+    image: `./images/img.webp`,
   },
   {
     kicker: "IGBC Readiness",
@@ -22,7 +22,7 @@ const SLIDES = [
     subtitle: "Instantly benchmark, see your score, and get precise interventions to close the IGBC gap.",
     cta: "Try the Pre-Qualifier",
     to: "/certification-finder",
-    image: `./images/img1.png`,
+    image: `./images/img1.webp`,
   },
   {
     kicker: "Sustainability Platform",
@@ -31,7 +31,7 @@ const SLIDES = [
     subtitle: "Take the right first step with India's automated sustainability platform, built by Resilient Earth Solutions.",
     cta: "Book a Demo",
     to: "/book",
-    image: `./images/img3.png`,
+    image: `./images/img3.webp`,
   },
 ];
 
@@ -93,7 +93,8 @@ export function HeroCarousel() {
             transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="hidden lg:block"
           >
-            <img src={s.image} alt={s.titleA} className="w-full h-auto drop-shadow-2xl select-none pointer-events-none" />
+            {/* Phones hide this picture. "lazy" keeps them from downloading it. */}
+            <img src={s.image} alt={s.titleA} width={1264} height={848} loading="lazy" className="w-full h-auto drop-shadow-2xl select-none pointer-events-none" />
           </motion.div>
         </AnimatePresence>
 

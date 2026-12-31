@@ -30,8 +30,8 @@ export default function AwardPanel({pid,admin=false}: {pid: string; admin?: bool
    {a.id&&<p>{a.number} · {a.level} · <a target="_blank" rel="noreferrer" href={API+path+"/pdf"}>Open certificate ↗</a></p>}
    {admin&&!a.verified&&<form onSubmit={e=>submit(e,false)} className="cr-line">
      <input required name="number" placeholder="Certificate reference"/>
-     <select name="level">{["Certified","Silver","Gold","Platinum"].map(v=><option key={v}>{v}</option>)}</select>
-     <input name="file" type="file" accept=".pdf" required/><button disabled={busy}>Upload for verification</button>
+     <select aria-label="Certificate level" name="level">{["Certified","Silver","Gold","Platinum"].map(v=><option key={v}>{v}</option>)}</select>
+     <input aria-label="Certificate PDF" name="file" type="file" accept=".pdf" required/><button disabled={busy}>Upload for verification</button>
    </form>}
    {admin&&a.id&&<p>Email delivery · {a.delivery||"Not sent"}</p>}
    {admin&&a.id&&![ "sending","sent"].includes(a.delivery!)&&<form key={a.id} onSubmit={e=>submit(e,true)} className="cr-line">

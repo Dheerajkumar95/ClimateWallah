@@ -5,7 +5,8 @@ import { ArrowUpRight } from "lucide-react";
 import { publicApi } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal, Stagger, StaggerItem } from "@/components/site/Reveal";
-import { Overline, ServiceIcon } from "@/components/site/Bits";
+import { Overline } from "@/components/site/Bits";
+import { ServiceIcon } from "@/components/site/ServiceIcon";
 
 export default function Services() {
   const [items, setItems] = useState<Service[]>([]);
@@ -30,7 +31,7 @@ export default function Services() {
               <StaggerItem key={s.id}>
                 <Link to={`/services/${s.slug}`} data-testid={`service-card-${s.slug}`}
                   className="group block bg-white border border-black/5 rounded-lg overflow-hidden h-full hover:border-natural-green/30 transition-colors">
-                  {s.image && <div className="aspect-[16/9] overflow-hidden bg-warm-beige"><img src={s.image} alt={s.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+                  {s.image && <div className="aspect-[16/9] overflow-hidden bg-warm-beige"><img loading="lazy" src={s.image} alt={s.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
                   <div className="p-8 md:p-10">
                     <div className="flex items-start justify-between">
                       <span className="h-14 w-14 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center"><ServiceIcon name={s.icon} /></span>

@@ -24,8 +24,8 @@ function DocumentField({ label, value, onChange }: {label: string; value?: strin
   return (
     <Field label={label} help="Upload a PDF or DOCX, or paste a URL.">
       <div className="flex gap-2">
-        <TextInput value={value} onChange={onChange} placeholder="Document URL" />
-        <Btn variant="outline" type="button" onClick={() => ref.current?.click()} disabled={up}>{up ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}</Btn>
+        <TextInput aria-label={label} value={value} onChange={onChange} placeholder="Document URL" />
+        <Btn variant="outline" type="button" aria-label={`Upload ${label}`} onClick={() => ref.current?.click()} disabled={up}>{up ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}</Btn>
         <input ref={ref} type="file" accept=".pdf,.docx,.doc" className="hidden" onChange={(e) => upload(e.target.files![0])} />
       </div>
     </Field>
@@ -91,6 +91,7 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
     catch (e) { toast.error(apiError((e as ApiFailure).response?.data?.detail)); }
   };
 
+  const name = (item: AdminRecord) => String(item[columns[0]!.key] ?? "record");
   const filtered = (items || []).filter((it) => {
     if (!search) return true;
     const q = search.toLowerCase();
@@ -109,14 +110,14 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
 
       <div className="mt-6 relative max-w-sm">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-charcoal/40" />
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="w-full bg-white border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label={`Search ${title}`} placeholder="Search..." className="w-full bg-white border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green" />
       </div>
 
       <div className="mt-6 bg-white border border-border rounded-xl overflow-hidden">
         {items === null ? <Loader /> : filtered.length === 0 ? (
           <Empty message="No records yet." action={<Btn onClick={openNew}><Plus className="h-4 w-4" /> Add the first one</Btn>} />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
             <table className="w-full text-sm">
               <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">
                 <tr>
@@ -134,8 +135,8 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
                     ))}
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => openEdit(it)} data-testid={`edit-${it.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Pencil className="h-4 w-4" /></button>
-                        <button onClick={() => setConfirm(it)} data-testid={`delete-${it.id}`} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button>
+                        <button aria-label={`Edit ${name(it)}`} onClick={() => openEdit(it)} data-testid={`edit-${it.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Pencil className="h-4 w-4" /></button>
+                        <button aria-label={`Delete ${name(it)}`} onClick={() => setConfirm(it)} data-testid={`delete-${it.id}`} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button>
                       </div>
                     </td>
                   </tr>

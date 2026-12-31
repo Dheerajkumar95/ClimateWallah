@@ -43,7 +43,7 @@ const BAND_STYLE:Record<string,string> = {
   Silver: "bg-gray-200 text-gray-700",
   Certified: "bg-green-100 text-green-800",
   Uncertified: "bg-charcoal/10 text-charcoal/60",
-  Pending: "bg-charcoal/10 text-charcoal/50",
+  Pending: "bg-charcoal/10 text-charcoal/60",
 };
 
 export function BandBadge({ band }:{band?:string}) {

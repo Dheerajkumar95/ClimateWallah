@@ -15,8 +15,8 @@ const fmtDate = (d?: string) => {
 
 function EventCard({ e, past }: { e: SiteEvent; past?: boolean }) {
   return (
-    <div className={`group bg-white border border-black/5 rounded-lg overflow-hidden h-full flex flex-col ${past ? "opacity-90" : ""}`}>
-      {e.image && <div className="aspect-[16/9] overflow-hidden bg-warm-beige"><img src={e.image} alt={e.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+    <div className={`group bg-white border border-black/5 rounded-lg overflow-hidden h-full flex flex-col`}>
+      {e.image && <div className="aspect-[16/9] overflow-hidden bg-warm-beige"><img loading="lazy" src={e.image} alt={e.title} className={`h-full w-full object-cover group-hover:scale-105 transition-transform duration-700${past ? " opacity-90" : ""}`} /></div>}
       <div className="p-6 flex flex-col flex-1">
         <div className="flex items-center gap-4 text-xs text-charcoal/60">
           {e.event_date && <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" /> {fmtDate(e.event_date)}</span>}
@@ -30,7 +30,7 @@ function EventCard({ e, past }: { e: SiteEvent; past?: boolean }) {
               Register <ArrowUpRight className="h-4 w-4" />
             </a>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-widest text-charcoal/40">{past ? "Past event" : "Details soon"}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-widest text-charcoal/60">{past ? "Past event" : "Details soon"}</span>
           )}
         </div>
       </div>
@@ -64,14 +64,14 @@ export default function Events() {
       <section className="py-20 md:py-28">
         <div className="max-w-[1400px] mx-auto px-6 md:px-12">
           {!data ? (
-            <div className="text-center text-charcoal/50 py-10">Loading events…</div>
+            <div className="text-center text-charcoal/60 py-10">Loading events…</div>
           ) : empty ? (
             <Reveal>
               <div className="bg-warm-beige rounded-2xl p-12 md:p-16 text-center">
                 <CalendarDays className="h-10 w-10 text-natural-green mx-auto mb-4" />
                 <h2 className="text-2xl md:text-3xl font-serif text-deep-forest-green">No events scheduled right now</h2>
                 <p className="mt-3 text-charcoal/65 max-w-lg mx-auto">We host regular workshops and webinars. Book a demo and we'll invite you to the next one.</p>
-                <Link to="/book" className="mt-7 inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green transition-colors">
+                <Link to="/book" className="mt-7 inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-7 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors">
                   Book a Demo <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>

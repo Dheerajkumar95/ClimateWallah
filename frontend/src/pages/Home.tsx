@@ -5,7 +5,8 @@ import { ArrowRight, ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { publicApi } from "@/lib/api";
 import { Seo } from "@/components/site/Seo";
 import { Reveal, Stagger, StaggerItem } from "@/components/site/Reveal";
-import { ServiceIcon, Overline, ProjectCard, TeamAvatar, CertBadge } from "@/components/site/Bits";
+import { Overline, ProjectCard, TeamAvatar, CertBadge } from "@/components/site/Bits";
+import { ServiceIcon } from "@/components/site/ServiceIcon";
 import { CertificationBand } from "@/components/site/CertificationBand";
 import { HeroCarousel } from "@/components/site/HeroCarousel";
 
@@ -160,7 +161,7 @@ export default function Home() {
               {home.why_choose!.map((w, i) => (
                 <StaggerItem key={i}>
                   <div className="bg-white border border-black/5 rounded-lg p-8 h-full">
-                    <div className="text-5xl font-serif text-light-mint">{String(i + 1).padStart(2, "0")}</div>
+                    <div className="text-5xl font-serif text-[#4c9b75]">{String(i + 1).padStart(2, "0")}</div>
                     <h3 className="mt-4 text-xl text-deep-forest-green font-sans font-medium">{w.title}</h3>
                     <p className="mt-3 text-charcoal/70 leading-relaxed text-sm">{w.text}</p>
                   </div>
@@ -209,7 +210,7 @@ export default function Home() {
               {d.blogs!.map((b) => (
                 <StaggerItem key={b.id}>
                   <Link to={`/blog/${b.slug}`} className="group block bg-white border border-black/5 rounded-lg overflow-hidden h-full">
-                    {b.cover_image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+                    {b.cover_image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img loading="lazy" src={b.cover_image} alt={b.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
                     <div className="p-6">
                       {b.category && <CertBadge>{b.category}</CertBadge>}
                       <h3 className="mt-3 text-xl text-deep-forest-green leading-snug">{b.title}</h3>

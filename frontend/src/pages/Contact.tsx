@@ -10,6 +10,7 @@ import { publicApi, apiError } from "@/lib/api";
 import { useSettings } from "@/context/SettingsContext";
 import { Seo } from "@/components/site/Seo";
 import { Reveal } from "@/components/site/Reveal";
+import { FIELD_LABEL, Labelled } from "@/components/ui/labelled";
 import { Overline } from "@/components/site/Bits";
 
 const schema = z.object({
@@ -73,7 +74,7 @@ export default function Contact() {
                 <div className="flex items-start gap-4">
                   <span className="h-11 w-11 rounded-full bg-light-mint text-deep-forest-green flex items-center justify-center shrink-0"><i.Icon className="h-5 w-5" strokeWidth={1.5} /></span>
                   <div>
-                    <div className="text-xs uppercase tracking-widest text-charcoal/50">{i.label}</div>
+                    <div className="text-xs uppercase tracking-widest text-charcoal/60">{i.label}</div>
                     <div className="text-charcoal mt-1 leading-relaxed">{i.val}</div>
                   </div>
                 </div>
@@ -109,7 +110,7 @@ export default function Contact() {
                   <textarea data-testid="contact-message" rows={5} {...register("message")} className="inp resize-none" />
                 </Field>
                 <div className="sm:col-span-2">
-                  <button type="submit" data-testid="contact-submit" disabled={isSubmitting} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green transition-colors disabled:opacity-60">
+                  <button type="submit" data-testid="contact-submit" disabled={isSubmitting} className="inline-flex items-center gap-2 rounded-full bg-deep-forest-green text-off-white px-8 py-3.5 font-medium hover:bg-natural-green hover:text-deep-forest-green transition-colors disabled:opacity-60">
                     {isSubmitting ? "Sending..." : <>Send enquiry <Send className="h-4 w-4" /></>}
                   </button>
                 </div>
@@ -125,11 +126,5 @@ export default function Contact() {
 }
 
 function Field({ label, error, children, full }: React.PropsWithChildren<{ label: string; error?: FieldError; full?: boolean }>) {
-  return (
-    <div className={full ? "sm:col-span-2" : ""}>
-      <label className="block text-sm font-medium text-charcoal/80 mb-1.5">{label}</label>
-      {children}
-      {error && <p className="mt-1 text-xs text-destructive">{error.message}</p>}
-    </div>
-  );
+  return <Labelled label={label} labelClassName={FIELD_LABEL} className={full ? "sm:col-span-2" : ""} error={error?.message}>{children}</Labelled>;
 }

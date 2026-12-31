@@ -38,13 +38,13 @@ export default function Leads() {
 
       <div className="mt-6 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm"><Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-charcoal/40" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search leads..." className="w-full bg-white border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-natural-green" /></div>
-        <div className="w-40"><Select value={status} onChange={setStatus} options={STATUSES} /></div>
-        <div className="w-48"><Select value={source} onChange={setSource} options={["All", ...(data?.sources || [])]} /></div>
+        <div className="w-40"><Select aria-label="Filter by status" value={status} onChange={setStatus} options={STATUSES} /></div>
+        <div className="w-48"><Select aria-label="Filter by source" value={source} onChange={setSource} options={["All", ...(data?.sources || [])]} /></div>
       </div>
 
       <div className="mt-6 bg-white border border-border rounded-xl overflow-hidden">
         {data === null ? <Loader /> : data.items.length === 0 ? <Empty message="No leads yet." /> : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Leads">
             <table className="w-full text-sm">
               <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider"><tr><th className="text-left px-5 py-3">Name</th><th className="text-left px-5 py-3 hidden md:table-cell">Company</th><th className="text-left px-5 py-3">Source</th><th className="text-left px-5 py-3 hidden lg:table-cell">Follow-up</th><th className="text-left px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
               <tbody>
@@ -55,7 +55,7 @@ export default function Leads() {
                     <td className="px-5 py-3"><span className="text-xs bg-warm-beige px-2.5 py-1 rounded-full">{l.source}</span></td>
                     <td className="px-5 py-3 text-charcoal/60 hidden lg:table-cell">{l.follow_up_date || "—"}</td>
                     <td className="px-5 py-3"><span className={`text-xs px-2.5 py-1 rounded-full ${(color as Record<string, string>)[l.status] || ""}`}>{l.status}</span></td>
-                    <td className="px-5 py-3"><div className="flex items-center justify-end gap-2"><button onClick={() => setSel(l)} data-testid={`view-lead-${l.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Eye className="h-4 w-4" /></button><button onClick={() => setConfirm(l)} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button></div></td>
+                    <td className="px-5 py-3"><div className="flex items-center justify-end gap-2"><button aria-label={`View ${l.name}`} onClick={() => setSel(l)} data-testid={`view-lead-${l.id}`} className="p-2 rounded-lg hover:bg-warm-beige text-charcoal/70"><Eye className="h-4 w-4" /></button><button aria-label={`Delete ${l.name}`} onClick={() => setConfirm(l)} className="p-2 rounded-lg hover:bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -68,9 +68,9 @@ export default function Leads() {
         {sel && (
           <div className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-3 text-sm">
-              {[["Name", sel.name], ["Company", sel.company], ["Email", sel.email], ["Phone", sel.phone], ["Source", sel.source], ["Interested service", sel.interested_service], ["Created", (sel.created_at || "").slice(0, 16).replace("T", " ")]].map(([k, v]) => <div key={k}><div className="text-xs uppercase tracking-wider text-charcoal/50">{k}</div><div className="text-charcoal">{v || "—"}</div></div>)}
+              {[["Name", sel.name], ["Company", sel.company], ["Email", sel.email], ["Phone", sel.phone], ["Source", sel.source], ["Interested service", sel.interested_service], ["Created", (sel.created_at || "").slice(0, 16).replace("T", " ")]].map(([k, v]) => <div key={k}><div className="text-xs uppercase tracking-wider text-charcoal/60">{k}</div><div className="text-charcoal">{v || "—"}</div></div>)}
             </div>
-            {sel.message && <div><div className="text-xs uppercase tracking-wider text-charcoal/50 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line">{sel.message}</div></div>}
+            {sel.message && <div><div className="text-xs uppercase tracking-wider text-charcoal/60 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line">{sel.message}</div></div>}
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="Status"><Select value={sel.status} onChange={(v) => update({ status: v })} options={STATUSES.slice(1)} /></Field>
               <Field label="Follow-up date"><TextInput type="date" value={sel.follow_up_date} onChange={(v) => update({ follow_up_date: v })} /></Field>

@@ -85,7 +85,7 @@ export default function PortalReviewers() {
             <td className="px-4 py-3 text-[#667085]">{reviewer.specialisation || "—"}</td>
             <td className="px-4 py-3 text-xs"><div className={`font-semibold capitalize ${reviewer.eligible ? "text-[#172033]" : "text-amber-700"}`}>{reviewer.subscription_state?.status?.replace(/_/g, " ") || "active"}</div><div className="mt-0.5 max-w-[190px] text-[#667085]">{reviewer.eligible ? (reviewer.project_types || []).join(", ") || "All types" : reviewer.eligibility_reason}</div></td>
             <td className="px-4 py-3">
-              <span className={reviewer.available ? "text-[#172033]" : "text-amber-600"}>
+              <span className={reviewer.available ? "text-[#172033]" : "text-amber-700"}>
                 {reviewer.active_assignments}/{reviewer.max_workload}
               </span>
             </td>

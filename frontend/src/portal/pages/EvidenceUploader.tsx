@@ -20,7 +20,7 @@ import {
 const STATUS = {
   pending: {
     Icon: Clock,
-    className: "text-amber-600",
+    className: "text-amber-700",
     label: "Pending review",
   },
   approved: {

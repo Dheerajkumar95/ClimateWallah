@@ -1,16 +1,7 @@
 import type { CaseStudy } from "@/types/site";
 import React from "react";
 import { Link } from "react-router-dom";
-import * as Icons from "lucide-react";
-
-export function ServiceIcon({ name, className = "h-7 w-7" }: { name?: string; className?: string }) {
-  const key = (name || "leaf")
-    .split("-")
-    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-    .join("");
-  const Cmp = (Icons as unknown as Record<string, Icons.LucideIcon | undefined>)[key] || Icons.Leaf;
-  return <Cmp className={className} strokeWidth={1.5} />;
-}
+import { MapPin } from "lucide-react";
 
 export function CertBadge({ children }: React.PropsWithChildren) {
   return (
@@ -55,6 +46,7 @@ export function ProjectCard({ project }: { project: CaseStudy }) {
     >
       <div className="aspect-[4/3] overflow-hidden bg-warm-beige">
         <img
+          loading="lazy"
           src={project.cover_image}
           alt={project.title}
           className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -66,7 +58,7 @@ export function ProjectCard({ project }: { project: CaseStudy }) {
         </div>
         <h3 className="text-xl md:text-2xl text-deep-forest-green leading-snug">{project.title}</h3>
         <div className="mt-2 flex items-center gap-1.5 text-sm text-charcoal/60">
-          <Icons.MapPin className="h-4 w-4" />
+          <MapPin className="h-4 w-4" />
           {project.location}
         </div>
       </div>

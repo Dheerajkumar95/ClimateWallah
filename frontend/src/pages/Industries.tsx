@@ -28,7 +28,7 @@ export default function Industries() {
             {items.map((it) => (
               <StaggerItem key={it.id}>
                 <Link to={`/industries/${it.slug}`} data-testid={`industry-card-${it.slug}`} className="group block bg-white border border-black/5 rounded-lg overflow-hidden h-full hover:border-natural-green/30 transition-colors">
-                  {it.image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img src={it.image} alt={it.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
+                  {it.image && <div className="aspect-[16/10] overflow-hidden bg-warm-beige"><img loading="lazy" src={it.image} alt={it.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" /></div>}
                   <div className="p-6">
                     <div className="flex items-start justify-between"><h2 className="text-xl md:text-2xl text-deep-forest-green">{it.title}</h2><ArrowUpRight className="h-5 w-5 text-charcoal/30 group-hover:text-deep-forest-green transition-colors" /></div>
                     <p className="mt-2 text-charcoal/70 text-sm leading-relaxed">{it.intro}</p>
