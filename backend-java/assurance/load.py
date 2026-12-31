@@ -181,7 +181,10 @@ def main():
                 print(f"{name} {people:3} people: {result['per_second']:7} requests/s, p50 {result['p50']} ms, p95 {result['p95']} ms, p99 {result['p99']} ms, "
                       f"failed {result['failed']} {result['statuses'] or ''}, memory {sum(result['memory'].values())} MB", flush=True)
         report['idle_memory'] = idle
-    report['broken'] = broken = check(report['runs'], json.load(open(args.limits))) if args.limits else []
+    broken = []
+    if args.limits:
+        report['limits'] = json.load(open(args.limits))
+        report['broken'] = broken = check(report['runs'], report['limits'])
     json.dump(report, open(args.out, 'w'), indent=1)
     print('\n'.join(broken) or 'within the limits' if args.limits else 'no limits given')
     raise SystemExit(1 if broken else 0)
