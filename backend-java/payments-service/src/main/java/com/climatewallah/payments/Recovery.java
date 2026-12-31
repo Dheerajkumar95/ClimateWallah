@@ -2,7 +2,7 @@ package com.climatewallah.payments;
 
 import java.time.*;
 import java.util.*;
-import com.climatewallah.platform.web.Periodic;
+import com.climatewallah.platform.web.*;
 import com.mongodb.client.MongoCollection;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -38,6 +38,9 @@ final class Recovery implements AutoCloseable {
         this.account=account;
         for (var rows:List.of(b.orders,b.payouts)) rows.createIndex(new Document("status",1).append("updated_at",1));
         b.orders.createIndex(new Document("refund_request.at",1),new com.mongodb.client.model.IndexOptions().sparse(true));
+        // These records stay open until a person looks at them.
+        OpenWork.gauge("cw.payments.open","records","orders",b.orders,() -> or(in("status","needs_reconciliation","apply_failed"),gte("recovery.checks",CHECKS)));
+        OpenWork.gauge("cw.payments.open","records","payouts",b.payouts,() -> or(eq("status","needs_reconciliation"),gte("recovery.checks",CHECKS)));
         timer=new Periodic("Payment recovery",first,UNCERTAIN,()->run(Instant.now()));
     }
 

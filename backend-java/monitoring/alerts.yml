@@ -1,0 +1,99 @@
+# Each alert names a condition that a person has to act on. Tests: alerts_test.yml, and a live run in assurance/alarms.py.
+groups:
+  - name: climatewallah
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} does not answer"
+          action: "Read the log of the service and start it again. Check memory and disk of the server first."
+      - alert: DatabaseDown
+        expr: cw_database_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} cannot reach MongoDB"
+          action: "Check MongoDB. The services continue by themselves when it is back."
+      - alert: ServerErrors
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            > 0.05 * sum by (service) (rate(http_server_requests_seconds_count[5m]))
+          and sum by (service) (increase(http_server_requests_seconds_count{status=~"5.."}[5m])) > 5
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "More than 5% of the requests to {{ $labels.service }} fail"
+          action: "Search the log of the service for 'Unhandled request failure'. The request id leads to the other services."
+      - alert: SlowRequests
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{uri!~".*(pdf|download|stream).*"}[10m]))
+            - sum by (service) (rate(http_server_requests_seconds_bucket{le="3.0",uri!~".*(pdf|download|stream).*"}[10m]))
+            > 0.05 * sum by (service) (rate(http_server_requests_seconds_count{uri!~".*(pdf|download|stream).*"}[10m]))
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 5% of the requests to {{ $labels.service }} take longer than 3 seconds"
+          action: "Compare processor, memory and MongoDB load of the server."
+      - alert: MemoryNearlyFull
+        expr: |
+          sum by (service) (jvm_memory_used_bytes{area="heap"}) / sum by (service) (jvm_memory_max_bytes{area="heap"} > 0) > 0.95
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The heap of {{ $labels.service }} has been full for 10 minutes"
+          action: "Restart the service in a quiet moment and look for large answers in the request log."
+      - alert: DiskNearlyFull
+        expr: min by (service) (disk_free_bytes / disk_total_bytes) < 0.1
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Less than 10% of the disk is free"
+          action: "MongoDB stops writing on a full disk. Remove old logs and old local backups after checking the newest one."
+      - alert: IdentityUnreachable
+        expr: sum by (service) (increase(cw_identity_unreachable_total[5m])) > 3
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} cannot check sessions"
+          action: "Check the identity service. Until then every signed-in request answers 503."
+      - alert: LoginAttack
+        expr: sum(increase(cw_logins_total{result!="accepted"}[10m])) > 100
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 100 refused logins in 10 minutes"
+          action: "Look at the addresses in the Nginx log and block them there if they are no customers."
+      - alert: BackgroundCheckFailed
+        expr: max by (service, task) (cw_periodic_failures) > 1
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.task }} of {{ $labels.service }} fails again and again"
+          action: "The log line '{{ $labels.task }} failed' names the type of error."
+      - alert: PaymentsNeedDecision
+        expr: max by (service, records) (cw_payments_open) > 0
+        for: 30m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value }} {{ $labels.records }} have no certain result"
+          action: "Open the reconciliation report of the finance pages and compare with the payment provider. Never start a second payment."
+      - alert: MailNotDelivered
+        expr: max by (service, state) (cw_mail) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} notices of {{ $labels.service }} are {{ $labels.state }}"
+          action: "Check the mail account. Overdue notices leave by themselves, failed ones do not."
+      - alert: WorkerSilent
+        expr: cw_worker_silence_seconds > 120
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "The job worker has not completed a round for more than 2 minutes"
+          action: "Check RabbitMQ and MongoDB. Jobs stay stored and continue later."
+      - alert: JobsNeedAttention
+        expr: max by (state) (cw_jobs) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} jobs are {{ $labels.state }}"
+          action: "Read the reason in the inbox collection. A dead job starts again with the replay command of the worker."

@@ -332,3 +332,22 @@ The initial billing record is complimentary. Test mode cannot create chargeable 
 * Professional payouts use the manual recording path by default. This is separate from client checkout. RazorpayX creation needs CW_PAY_PREVIEW_X_ACCOUNT and CW_PAY_PREVIEW_X_SECRET, and runs against loopback fixtures or the test account only. Never use real financial data. Verify final assignment and version at approval and reservation. Inspect pending_review_earning on certification projects after a failed ledger write. Restart replays by project id.
 * Every ten minutes the service looks at checkouts, refunds and payouts without a final result (`Recovery`, first run after `cw.recovery.first`, default two minutes). It reads the state from the provider and applies it like a signed event. It never starts a payment, refund or transfer. Checks of one record slow down to once a day and stop after 20.
 * Remaining rollout checks include provider sandbox validation, secret rotation, legacy document import, a real mail provider, multi-instance fault recovery, tax invoice review and end-to-end browser testing. No live routing changes.
+
+## Phase 06 · Operation and limits
+
+All services import `cw-platform.yml` from `platform-web`. The gateway holds the same values in its own file.
+
+* **Database.** `Mongo.open` sets one policy: 5 seconds to find the server, 20 seconds for an answer, confirmation from the journal of the majority. An outage gives 503 with a clear text, and the service continues without a restart.
+* **Limits.** Defaults that a deployment can change:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `cw.limits.body` | 4 MB | Request body without files. Uploads keep their own limits |
+| `cw.limits.open-body` | 256 KB | The same for pages without a login |
+| `cw.limits.public-writes` | 30 | Forms, calculations and downloads for one address in one minute |
+| `cw.identity.address-failures` | 60 | Refused logins for one address in 15 minutes. The limit of 5 for one account stays |
+| `cw.identity.password-checks` | processors | Password checks at the same time |
+
+* The address of a visitor comes from `X-Forwarded-For`, and only if the sender is on the loopback address. The web server must set this header itself.
+* The limits count in the memory of one process. With several copies of a service each copy counts alone.
+* [Monitoring and alerts](monitoring/README.md), [backup and restore](recovery/README.md), [assurance checks and release gate](assurance/README.md), [retention](../docs/phase06/audit-retention.md).

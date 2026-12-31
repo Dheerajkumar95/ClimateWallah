@@ -1,6 +1,6 @@
 package com.climatewallah.identity;
 
-import com.climatewallah.platform.web.WebFoundation;
+import com.climatewallah.platform.web.*;
 import com.mongodb.client.*;
 import com.mongodb.client.model.IndexOptions;
 import org.bson.Document;
@@ -22,11 +22,7 @@ public class IdentityApplication {
 
     @Bean(destroyMethod="close")
     MongoClient identityClient(@Value("${cw.identity.uri}") String uri) {
-        var config = com.mongodb.MongoClientSettings.builder()
-                .applyConnectionString(new com.mongodb.ConnectionString(uri))
-                .writeConcern(com.mongodb.WriteConcern.MAJORITY)
-                .readPreference(com.mongodb.ReadPreference.primary()).build();
-        return MongoClients.create(config);
+        return Mongo.open(uri);
     }
 
     @Bean

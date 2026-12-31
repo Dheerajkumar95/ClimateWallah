@@ -21,6 +21,8 @@ import static com.mongodb.client.model.Updates.*;
 public final class Letters implements AutoCloseable {
     private static final Logger log=LoggerFactory.getLogger(Letters.class);
     private static final Duration LEASE=Duration.ofMinutes(5);
+    /** A due notice normally leaves within seconds. */
+    private static final Duration LATE=Duration.ofMinutes(15);
     private static final List<Duration> WAITS=List.of(Duration.ofMinutes(1),Duration.ofMinutes(5),Duration.ofMinutes(30),Duration.ofHours(2));
     /** Addresses of the sales demonstration. They belong to nobody in the project and never receive mail. */
     private static final java.util.regex.Pattern DEMO=java.util.regex.Pattern.compile("(client|auditor|reviewer)[1-3]@gmail[.]com");
@@ -45,6 +47,10 @@ public final class Letters implements AutoCloseable {
         this.clock=clock;
         queue=db.getCollection("outgoing_mail");
         if (mailer.enabled()) queue.createIndex(new Document("state",1).append("due",1));
+        if (background && mailer.enabled()) {
+            OpenWork.gauge("cw.mail","state","overdue",queue,() -> and(in("state","READY","RUNNING"),lt("due",Date.from(clock.instant().minus(LATE)))));
+            OpenWork.gauge("cw.mail","state","failed",queue,() -> eq("state","FAILED"));
+        }
         worker=background && mailer.enabled() ? Thread.ofVirtual().name("letters").start(this::loop) : null;
     }
 

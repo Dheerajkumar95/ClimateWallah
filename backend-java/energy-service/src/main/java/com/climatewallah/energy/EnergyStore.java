@@ -10,7 +10,7 @@ import org.springframework.context.annotation.*;
 @Profile("energy-preview")
 class EnergyStore {
     @Bean(destroyMethod="close")
-    MongoClient energyClient(@Value("${cw.energy.uri}") String uri) { return MongoClients.create(uri); }
+    MongoClient energyClient(@Value("${cw.energy.uri}") String uri) { return com.climatewallah.platform.web.Mongo.open(uri); }
 
     @Bean
     MongoDatabase energyDatabase(MongoClient client,@Value("${cw.energy.database}") String name) {

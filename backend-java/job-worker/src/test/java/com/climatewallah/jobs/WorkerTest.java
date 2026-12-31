@@ -36,6 +36,21 @@ class WorkerTest {
         bus=new QueueBus(uri,name);
     }
 
+    @Test void statusNamesDeadAndLateJobsAndSilence() throws Exception {
+        db.getCollection("inbox").insertMany(List.of(new Document("state","DEAD"),new Document("state","READY").append("due",Date.from(clock.now.minusSeconds(1000))),
+                new Document("state","READY").append("due",Date.from(clock.now))));
+        var status=new Status(db,clock);
+        clock.advance(30);
+        var server=status.listen(0);
+        try {
+            var url=java.net.URI.create("http://127.0.0.1:"+server.getAddress().getPort()+"/metrics");
+            var text=java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(url).build(),java.net.http.HttpResponse.BodyHandlers.ofString()).body();
+            assertTrue(text.contains("cw_jobs{state=\"dead\"} 1\n") && text.contains("cw_jobs{state=\"overdue\"} 1\n") && text.contains("cw_worker_silence_seconds 30\n"),text);
+            status.alive();
+            assertTrue(status.text().contains("cw_worker_silence_seconds 0\n"));
+        } finally { server.stop(0); }
+    }
+
     @AfterEach void stop() throws Exception {
         try {
             if (bus!=null) {

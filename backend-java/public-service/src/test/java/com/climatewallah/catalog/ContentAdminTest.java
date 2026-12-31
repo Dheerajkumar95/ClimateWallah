@@ -265,6 +265,22 @@ class ContentAdminTest {
 
     @Autowired com.mongodb.client.MongoClient storageClient;
 
+    @Test void openToolsLimitTextAndRequestsPerVisitor() throws Exception {
+        var form=new Document("name","Client").append("email","a@example.com").append("answers",new Document());
+        java.util.function.BiFunction<Document,String,Integer> send=(body,visitor) -> {
+            var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/public/assessment")).header("Content-Type","application/json")
+                    .header("X-Forwarded-For","198.51.100."+(int)(Math.random()*250)+", "+visitor).POST(HttpRequest.BodyPublishers.ofString(body.toJson())).build();
+            try { return http.send(req,HttpResponse.BodyHandlers.discarding()).statusCode(); }
+            catch (Exception e) { throw new IllegalStateException(e); }
+        };
+        assertEquals(422,send.apply(new Document(form).append("company","x".repeat(1001)),"203.0.113.1"));
+        assertEquals(413,send.apply(new Document(form).append("company","x".repeat(300_000)),"203.0.113.1"));
+        for (int i=0;i<30;i++) assertEquals(200,send.apply(form,"203.0.113.2"));
+        assertEquals(429,send.apply(form,"203.0.113.2"));
+        assertEquals(200,send.apply(form,"203.0.113.3"));
+        assertEquals(31,db.getCollection("assessment_results").countDocuments());
+    }
+
     @Test void mediaRoundTripChecksHeadersAndRetiresOldCapability() throws Exception {
         var storage=storageClient.getDatabase(NAME.replace("cw_public_","cw_docs_"));
         try {

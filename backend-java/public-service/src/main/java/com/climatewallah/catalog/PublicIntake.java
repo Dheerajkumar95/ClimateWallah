@@ -23,8 +23,12 @@ final class PublicIntake implements AutoCloseable {
     private final MongoDatabase db;
     private final Document config;
     private final Letters letters;
+    private final PublicQuota quota;
+    /** Longest text of one field. The website forms stay far below it. Only a message may be longer. */
+    private static final int TEXT=1000,MESSAGE=4000;
 
-    PublicIntake(MongoDatabase db,org.springframework.core.env.Environment env) throws IOException {
+    PublicIntake(MongoDatabase db,org.springframework.core.env.Environment env,PublicQuota quota) throws IOException {
+        this.quota=quota;
         if (!db.getName().startsWith("cw_public_preview_")) throw new IllegalArgumentException("Preview only");
         this.db=db;
         // Only the desk receives mail from here, so no account is looked up.
@@ -45,7 +49,7 @@ final class PublicIntake implements AutoCloseable {
         var row=new Document("id",UUID.randomUUID().toString()).append("created_at",Instant.now().toString());
         for (String key:("name email company phone "+fields).strip().split(" ")) {
             Object value=input.get(key);
-            require(value==null || value instanceof String);
+            require(value==null || value instanceof String text && text.length()<=("message".equals(key)?MESSAGE:TEXT));
             row.put(key,Objects.toString(value,""));
         }
         if (required) {
@@ -67,7 +71,8 @@ final class PublicIntake implements AutoCloseable {
     }
 
     @PostMapping("/resources/{rid}/download")
-    Document download(@PathVariable String rid,@RequestBody Map<String,Object> input) {
+    Document download(@PathVariable String rid,@RequestBody Map<String,Object> input,HttpServletRequest request) {
+        quota.take(request);
         var row=contact(input,"",false);
         var resource=db.getCollection("resources").findOneAndUpdate(and(eq("id",rid),eq("status","published")),
                 Updates.inc("download_count",1),new FindOneAndUpdateOptions().projection(Projections.include("file_url","title","require_lead")));
@@ -132,10 +137,11 @@ final class PublicIntake implements AutoCloseable {
     }
 
     @PostMapping("/certification-finder")
-    Document finder(@RequestBody Map<String,Object> input) {
+    Document finder(@RequestBody Map<String,Object> input,HttpServletRequest request) {
+        quota.take(request);
         var row=contact(input,"building_type location construction_type project_stage floor_area desired_outcome timeline budget_range",true);
         if (!(input.getOrDefault("priorities",List.of()) instanceof List<?> priorities) ||
-                priorities.stream().anyMatch(p->!(p instanceof String))) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+                priorities.size()>50 || priorities.stream().anyMatch(p->!(p instanceof String text) || text.length()>TEXT)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         row.put("priorities",priorities);
         var rules=db.getCollection("certification_rules").find(eq("active",true)).sort(new Document("display_order",1))
                 .limit(100).into(new ArrayList<>());
@@ -187,7 +193,8 @@ final class PublicIntake implements AutoCloseable {
     }
 
     @PostMapping("/assessment")
-    Document assessment(@RequestBody Map<String,Object> input) {
+    Document assessment(@RequestBody Map<String,Object> input,HttpServletRequest request) {
+        quota.take(request);
         var row=contact(input,"",true);
         if (!(input.getOrDefault("answers",Map.of()) instanceof Map<?,?> answers)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var totals=new LinkedHashMap<String,Double>();

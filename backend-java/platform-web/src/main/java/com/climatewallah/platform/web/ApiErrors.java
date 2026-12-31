@@ -28,6 +28,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @RestControllerAdvice
 final class ApiErrors extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
+    private static final boolean MONGO = org.springframework.util.ClassUtils.isPresent(
+            "com.mongodb.MongoTimeoutException", ApiErrors.class.getClassLoader());
 
     /** Existing clients read detail and request_id. The remaining fields are the Java error envelope. */
     record Problem(String code, String message, String traceId, Map<String, String> fields,
@@ -42,6 +44,9 @@ final class ApiErrors extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object ignored,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         Map<String, String> fields = new TreeMap<>();
+        // The JSON reader hides the refusal of a body that turned out to be too large while it was read.
+        if (ex instanceof HttpMessageNotReadableException) for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause())
+            if (cause instanceof ResponseStatusException refusal) return handleExceptionInternal(refusal, null, headers, refusal.getStatusCode(), request);
         if (ex instanceof MethodArgumentNotValidException validation) {
             status = HttpStatus.UNPROCESSABLE_CONTENT;
             validation.getBindingResult().getFieldErrors()
@@ -78,7 +83,17 @@ final class ApiErrors extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Problem> unexpected(Exception error) {
-        LOG.error("Unhandled request failure, type={}", error.getClass().getName());
+        Throwable cause = error;
+        for (int depth = 0; cause.getCause() != null && depth < 20; depth++) cause = cause.getCause();
+        if (MONGO && Mongo.unavailable(error)) {
+            LOG.warn("Database unavailable, type={}", error.getClass().getName());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Problem.of(
+                    "SERVICE_UNAVAILABLE", "Service Unavailable", Map.of(), "Service unavailable. Please retry shortly."));
+        }
+        // Types and places only. The text of an error can repeat personal data or a credential.
+        var place = java.util.Arrays.stream(cause.getStackTrace()).filter(at -> at.getClassName().startsWith("com.climatewallah."))
+                .findFirst().map(StackTraceElement::toString).orElse("unknown");
+        LOG.error("Unhandled request failure, type={}, cause={}, at={}", error.getClass().getName(), cause.getClass().getName(), place);
         return ResponseEntity.internalServerError().body(Problem.of(
                 "INTERNAL_ERROR", "Unable to complete request", Map.of(),
                 "Service unavailable. Please retry shortly."));

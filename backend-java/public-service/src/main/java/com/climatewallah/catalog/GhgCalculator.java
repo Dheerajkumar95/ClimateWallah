@@ -20,11 +20,13 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/tools/ghg")
 final class GhgCalculator {
     private final ContentGuard guard;
+    private final PublicQuota quota;
     private final MongoCollection<Document> history;
     private final Document factors;
     private final Map<String,Document> activities=new HashMap<>();
 
-    GhgCalculator(ContentGuard guard,MongoDatabase db) throws IOException {
+    GhgCalculator(ContentGuard guard,MongoDatabase db,PublicQuota quota) throws IOException {
+        this.quota=quota;
         this.guard=guard;
         history=db.getCollection("ghg_calculations");
         history.createIndex(new Document("created_at",-1).append("id",-1));
@@ -54,14 +56,15 @@ final class GhgCalculator {
     }
 
     @PostMapping("/calculate")
-    Document calculate(@RequestBody Map<String,Object> body,HttpServletResponse response) {
+    Document calculate(@RequestBody Map<String,Object> body,HttpServletRequest request,HttpServletResponse response) {
+        quota.take(request);
         response.setHeader("Cache-Control","no-store");
         if (!(body.getOrDefault("entries",Map.of()) instanceof Map<?,?> entries))
             throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         var result=new Document("id",UUID.randomUUID().toString());
         for (var key:List.of("organization","name","email","reporting_period")) {
             Object raw=body.get(key);
-            if (raw!=null && !(raw instanceof String)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+            if (raw!=null && !(raw instanceof String text && text.length()<=1000)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
             var value=Objects.toString(raw,"");
             result.put(key,key.equals("email")?value.toLowerCase(Locale.ROOT):value);
         }

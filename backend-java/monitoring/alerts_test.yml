@@ -1,0 +1,70 @@
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - name: a healthy system raises nothing
+    interval: 30s
+    input_series:
+      - {series: 'up{service="identity"}', values: '1x60'}
+      - {series: 'cw_database_up{service="identity"}', values: '1x60'}
+      - {series: 'http_server_requests_seconds_count{service="identity",status="200",uri="/api/auth/me"}', values: '0+30x60'}
+      - {series: 'http_server_requests_seconds_count{service="identity",status="500",uri="/api/auth/me"}', values: '0+0x60'}
+      - {series: 'http_server_requests_seconds_bucket{service="identity",status="200",uri="/api/auth/me",le="3.0"}', values: '0+30x60'}
+      - {series: 'cw_payments_open{service="payments",records="orders"}', values: '0x60'}
+      - {series: 'cw_mail{service="payments",state="failed"}', values: '0x60'}
+      - {series: 'cw_worker_silence_seconds{service="worker"}', values: '1x60'}
+      - {series: 'cw_logins_total{service="identity",result="refused"}', values: '0+1x60'}
+      - {series: 'cw_periodic_failures{service="payments",task="Payment recovery"}', values: '1x60'}
+      - {series: 'disk_free_bytes{service="identity",path="/"}', values: '50x60'}
+      - {series: 'disk_total_bytes{service="identity",path="/"}', values: '100x60'}
+      - {series: 'jvm_memory_used_bytes{service="identity",area="heap",id="Old"}', values: '60x60'}
+      - {series: 'jvm_memory_max_bytes{service="identity",area="heap",id="Old"}', values: '100x60'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS) or vector(0)', eval_time: 30m, exp_samples: [{labels: '{}', value: 0}]}
+  - name: failures of the platform
+    interval: 30s
+    input_series:
+      - {series: 'up{service="energy"}', values: '1x10 0x50'}
+      - {series: 'cw_database_up{service="payments"}', values: '1x10 0x50'}
+      - {series: 'cw_worker_silence_seconds{service="worker"}', values: '1x10 0+30x50'}
+      - {series: 'disk_free_bytes{service="identity",path="/"}', values: '5x60'}
+      - {series: 'disk_total_bytes{service="identity",path="/"}', values: '100x60'}
+      - {series: 'jvm_memory_used_bytes{service="certification",area="heap",id="Old"}', values: '97x60'}
+      - {series: 'jvm_memory_max_bytes{service="certification",area="heap",id="Old"}', values: '100x60'}
+      - {series: 'cw_identity_unreachable_total{service="energy"}', values: '0+2x60'}
+      - {series: 'http_server_requests_seconds_count{service="energy",status="200",uri="/api/energy/audits"}', values: '0+30x60'}
+      - {series: 'http_server_requests_seconds_count{service="energy",status="503",uri="/api/energy/audits"}', values: '0+5x60'}
+      - {series: 'http_server_requests_seconds_bucket{service="energy",status="200",uri="/api/energy/audits",le="3.0"}', values: '0+20x60'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: ServiceDown, exp_alerts: []}
+      - {eval_time: 8m, alertname: ServiceDown, exp_alerts: [{exp_labels: {service: energy, severity: critical}, exp_annotations: {summary: energy does not answer, action: Read the log of the service and start it again. Check memory and disk of the server first.}}]}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - {labels: '{alertname="ServiceDown"}', value: 1}
+          - {labels: '{alertname="DatabaseDown"}', value: 1}
+          - {labels: '{alertname="WorkerSilent"}', value: 1}
+          - {labels: '{alertname="DiskNearlyFull"}', value: 1}
+          - {labels: '{alertname="MemoryNearlyFull"}', value: 1}
+          - {labels: '{alertname="IdentityUnreachable"}', value: 1}
+          - {labels: '{alertname="ServerErrors"}', value: 1}
+          - {labels: '{alertname="SlowRequests"}', value: 1}
+  - name: business conditions
+    interval: 30s
+    input_series:
+      - {series: 'cw_payments_open{service="payments",records="payouts"}', values: '2x80'}
+      - {series: 'cw_mail{service="certification",state="failed"}', values: '1x80'}
+      - {series: 'cw_jobs{service="worker",state="dead"}', values: '1x80'}
+      - {series: 'cw_logins_total{service="identity",result="refused"}', values: '0+10x80'}
+      - {series: 'cw_periodic_failures{service="payments",task="Payment recovery"}', values: '0+1x80'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: PaymentsNeedDecision, exp_alerts: []}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 40m
+        exp_samples:
+          - {labels: '{alertname="PaymentsNeedDecision"}', value: 1}
+          - {labels: '{alertname="MailNotDelivered"}', value: 1}
+          - {labels: '{alertname="JobsNeedAttention"}', value: 1}
+          - {labels: '{alertname="LoginAttack"}', value: 1}
+          - {labels: '{alertname="BackgroundCheckFailed"}', value: 1}

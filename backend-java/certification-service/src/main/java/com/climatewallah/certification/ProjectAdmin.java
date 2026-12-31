@@ -114,7 +114,7 @@ final class ProjectAdmin {
         var projects=new ArrayList<Document>();
         String other=rev?"client":"reviewer";
         var ids=new HashSet<String>();
-        store.projects.find(and(eq(role+"_id",id),ne("status","deleted"))).sort(new Document("created_at",-1)).limit(1000)
+        store.projects.find(and(eq(role+"_id",id),ne("status","deleted"))).sort(new Document("created_at",-1)).limit(1000).batchSize(ClientProjects.BATCH)
                 .projection(new Document("evidence",0).append("snapshots",0).append("score_history",0).append("room_history",0))
                 .forEach(p->{
                     String status=p.getString("status");

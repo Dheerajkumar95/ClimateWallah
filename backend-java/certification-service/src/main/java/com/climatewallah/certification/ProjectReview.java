@@ -95,21 +95,22 @@ final class ProjectReview {
         if (!admin) filter.append("reviewer_id",a.id());
         var fields=new Document("_id",0);
         for(String k:"id name project_type certification_type occupancy_type location.city reporting_year building_info status reviewer_id client_id created_at updated_at submitted_at review_payment expert_request draft_authorized draft_stage responses template_snapshot.under_configuration template_snapshot.total_max template_snapshot.thresholds template_snapshot.categories.id template_snapshot.categories.max_points template_snapshot.categories.criteria.id template_snapshot.categories.criteria.max_points template_snapshot.categories.criteria.mandatory".split(" ")) fields.put(k,1);
-        var projects=store.projects.find(filter).projection(fields).sort(new Document(admin?"created_at":"submitted_at",-1))
-                .limit(admin?1000:500).into(new ArrayList<>());
+        // A row carries a whole template and all answers. Each one is reduced to its summary before the next batch is read.
+        var rows=store.projects.find(filter).projection(fields).sort(new Document(admin?"created_at":"submitted_at",-1))
+                .limit(admin?1000:500).batchSize(ClientProjects.BATCH).map(p->ClientProjects.summary(p)
+                        .append("expert_requested",p.get("expert_request")!=null).append("draft_authorized",p.get("draft_authorized"))
+                        .append("draft_stage",p.get("draft_stage")).append("client",p.get("client_id"))).into(new ArrayList<>());
         var ids=new HashSet<String>();
-        for (var p:projects) {
-            ids.add(p.getString("client_id"));
-            if (admin && p.get("reviewer_id")!=null) ids.add(p.getString("reviewer_id"));
+        for (var row:rows) {
+            ids.add(row.getString("client"));
+            if (admin && row.get("reviewer_id")!=null) ids.add(row.getString("reviewer_id"));
         }
         var directory=people(ids);
-        return projects.stream().map(p->{
-            var row=ClientProjects.summary(p).append("expert_requested",p.get("expert_request")!=null)
-                    .append("draft_authorized",p.get("draft_authorized")).append("draft_stage",p.get("draft_stage"))
-                    .append("client",directory.getOrDefault(p.get("client_id"),new Document()));
-            if (admin && p.get("reviewer_id")!=null) row.put("reviewer",pick(directory.getOrDefault(p.get("reviewer_id"),new Document()),"name email"));
-            return row;
-        }).toList();
+        for (var row:rows) {
+            row.put("client",directory.getOrDefault(row.getString("client"),new Document()));
+            if (admin && row.get("reviewer_id")!=null) row.put("reviewer",pick(directory.getOrDefault(row.getString("reviewer_id"),new Document()),"name email"));
+        }
+        return rows;
     }
 
     @GetMapping("/reviewer/assignments")

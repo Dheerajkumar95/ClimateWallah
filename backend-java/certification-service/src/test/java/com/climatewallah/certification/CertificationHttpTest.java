@@ -194,6 +194,29 @@ class CertificationHttpTest {
         call("GET","reviewer/projects/"+id,"reviewer","",404);
         call("DELETE","admin/portal/reviewers/reviewer","admin","",200);
     }
+    /** More projects than one read holds. The order, the people and the points must stay the same as for a single project. */
+    @Test void projectListReadsInParts() throws Exception {
+        var id=simple();
+        var projects=store.projects;
+        var one=projects.find(new Document("id",id)).first();
+        var more=new ArrayList<Document>();
+        for (int n=0;n<ClientProjects.BATCH*2+5;n++) {
+            var copy=new Document(one).append("id","copy"+n).append("name","Copy "+n).append("created_at","2020-01-01T00:%02d:%02d+00:00".formatted(n/60,n%60));
+            copy.remove("_id");
+            more.add(copy);
+        }
+        projects.insertMany(more);
+        for (var view:Map.of("admin/portal/certification-projects","admin","reviewer/assignments","reviewer").entrySet()) {
+            var rows=Document.parse("{rows:"+call("GET",view.getKey(),view.getValue(),"",200).body()+"}").getList("rows",Document.class);
+            assertEquals(more.size()+1,rows.size());
+            var single=rows.stream().filter(r -> id.equals(r.get("id"))).findFirst().orElseThrow();
+            for (var row:rows) for (String same:List.of("client","claimed_total","total_max","band","expert_requested","draft_authorized"))
+                assertEquals(single.get(same),row.get(same),same);
+            assertFalse(rows.getFirst().containsKey("responses") || rows.getFirst().containsKey("template_snapshot"));
+        }
+        var names=Document.parse("{rows:"+call("GET","admin/portal/certification-projects","admin","",200).body()+"}").getList("rows",Document.class);
+        assertEquals(List.of(id,"copy"+(more.size()-1),"copy"+(more.size()-2)),names.stream().limit(3).map(r -> r.get("id")).toList());
+    }
     HttpResponse<byte[]> download(String path,String who) throws Exception {
         var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
                 .header("Cookie","access_token="+who).GET().build();

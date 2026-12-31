@@ -45,6 +45,7 @@ class IdentityTest {
     static void config(DynamicPropertyRegistry properties) {
         properties.add("cw.identity.database", () -> NAME);
         properties.add("cw.identity.secret", () -> SECRET);
+        properties.add("cw.identity.address-failures", () -> 12);
         properties.add("cw.identity.uri", () -> "mongodb://127.0.0.1:" + System.getenv().getOrDefault("CW_TEST_PORT","27017"));
     }
 
@@ -127,6 +128,21 @@ class IdentityTest {
         assertEquals(200,call("logout","",latest,true).statusCode());
         assertEquals(401,call("me",null,original,false).statusCode());
         assertEquals(401,call("refresh","",latest,true).statusCode());
+    }
+
+    @Test void guessingOverManyAccountsStopsOnlyThatAddress() throws Exception {
+        java.util.function.BiFunction<String,String,Integer> login=(body,address) -> {
+            var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/login")).header("Content-Type","application/json")
+                    .header("X-Forwarded-For",address).POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            try { return http.send(req,HttpResponse.BodyHandlers.discarding()).statusCode(); }
+            catch (Exception e) { throw new IllegalStateException(e); }
+        };
+        for (int i=0;i<12;i++) assertEquals(401,login.apply("{\"identifier\":\"person"+i+"\",\"password\":\"Wrong987654\"}","203.0.113.5"));
+        assertEquals(429,login.apply(LOGIN,"203.0.113.5"));
+        assertEquals(200,login.apply(LOGIN,"203.0.113.6"));
+        // The right password does not wipe the failures of the address.
+        db.getCollection("login_attempts").updateMany(new Document(),set("expires",Date.from(Instant.now().minusSeconds(1))));
+        assertEquals(200,login.apply(LOGIN,"203.0.113.5"));
     }
 
     @Test void expirationAndAccountState() throws Exception {
