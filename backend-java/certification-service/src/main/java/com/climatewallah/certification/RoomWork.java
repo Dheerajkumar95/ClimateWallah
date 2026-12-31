@@ -56,15 +56,22 @@ final class RoomWork {
         r.change(fields(r,key,value),r.log("Contribution").append("criterion",key).append("before",doc(p,"responses").get(key)).append("after",value));
         return new Document("saved",true);
     }
+    /** The client side may work on this requirement now. */
+    static boolean open(Room r,String key){
+        var p=r.p();
+        boolean correction="under_review".equals(p.get("status"))&&"Changes requested".equals(doc(doc(p,"decisions"),key).get("status"));
+        return r.a().role().equals("client")&&(correction||Set.of("draft","changes_requested").contains(p.get("status")));
+    }
+    static boolean own(Room r,String key,Document file){
+        return r.permitted(key,"replace")&&r.a().id().equals(file.get("uploaded_by"))&&Objects.equals(file.get("stage"),r.p().get("evidence_stage"));
+    }
     @PostMapping("/collaboration/{pid}/contribute/file")
     Document upload(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestParam String key,@RequestParam MultipartFile file,
                     @RequestParam(defaultValue="") String document,@RequestParam(defaultValue="") String replace_id) throws IOException {
         var r=Room.open(store,pid,a);var p=r.p();
-        boolean correction="under_review".equals(p.get("status"))&&"Changes requested".equals(doc(doc(p,"decisions"),key).get("status"));
-        require(a.role().equals("client")&&(correction||Set.of("draft","changes_requested").contains(p.get("status"))),FORBIDDEN,"Editing unavailable.");
+        require(open(r,key),FORBIDDEN,"Editing unavailable.");
         require(r.permitted(key,"upload"),FORBIDDEN,"This section is outside your access.");
-        if(!replace_id.isEmpty())require(r.permitted(key,"replace")&&rows(doc(p,"evidence"),key).stream().anyMatch(f->
-                replace_id.equals(f.get("id"))&&a.id().equals(f.get("uploaded_by"))&&Objects.equals(f.get("stage"),p.get("evidence_stage"))),FORBIDDEN,
+        if(!replace_id.isEmpty())require(rows(doc(p,"evidence"),key).stream().anyMatch(f->replace_id.equals(f.get("id"))&&own(r,key,f)),FORBIDDEN,
                 "Only your own current-stage evidence can be replaced.");
         var row=criteria(p).get(key);String stage=p.getString("evidence_stage");
         require(row!=null&&(!replace_id.isEmpty()||document.isEmpty()||doc(row,"documents").getList(stage==null?"":stage,String.class,List.of()).contains(document)),

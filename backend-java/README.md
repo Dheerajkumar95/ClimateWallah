@@ -351,3 +351,7 @@ All services import `cw-platform.yml` from `platform-web`. The gateway holds the
 * The address of a visitor comes from `X-Forwarded-For`, and only if the sender is on the loopback address. The web server must set this header itself.
 * The limits count in the memory of one process. With several copies of a service each copy counts alone.
 * [Monitoring and alerts](monitoring/README.md), [backup and restore](recovery/README.md), [assurance checks and release gate](assurance/README.md), [retention](../docs/phase06/audit-retention.md).
+
+## Editing of stored files
+
+`FileEditor` in `platform-web` applies a fixed list of steps to a PDF or photo. `FileEditing` (certification) and `EnergyDocuments` (energy) check the rights and store each result as a new version. `EditPlanner` asks the private Python worker for suggestions and uses `CW_AI_BRIDGE_TOKEN` and `CW_AI_BRIDGE_PORT` like the energy analysis. Rules, limits and what is not proven: [docs/file-editing](../docs/file-editing/README.md).

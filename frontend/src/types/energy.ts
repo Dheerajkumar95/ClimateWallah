@@ -1,3 +1,4 @@
+import type {EditedMark} from '@/components/files/editing';
 import type {AssignmentEntry, DraftProject} from "./portal";
 
 /** Shapes returned by the energy audit API, shared by the client, auditor and administrator screens. */
@@ -104,6 +105,8 @@ export interface EnergyBill {
 }
 
 export interface EnergyDocument {
+  /** Present when the file was changed in the editor. */
+  edited?: EditedMark;
   id: string;
   label: string;
   filename: string;

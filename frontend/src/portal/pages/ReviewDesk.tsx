@@ -16,6 +16,7 @@ import {
 import { resolveUploadUrl, BACKEND } from "@/lib/api";
 import ReviewerClaim from "./ReviewerClaim";
 import Worksheet from "./Worksheet";
+import EditedNote from "@/components/files/EditedNote";
 
 function Preview({ file, close }: {file: EvidenceFile; close: () => void}) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -284,6 +285,7 @@ export default function ReviewDesk({
                       ))}
                     </div>
                   )}
+                  <EditedNote edited={f.edited} href={change => resolveUploadUrl(change.file.url)}/>
                 </div>
               ))}
             </div>

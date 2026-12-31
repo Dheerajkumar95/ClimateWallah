@@ -180,3 +180,74 @@ class CertificationBridgeTest(unittest.IsolatedAsyncioTestCase):
         report = await certification_advice(data, provider)
         self.assertEqual(["x" * 500] * 6, report["observations"])
         self.assertNotIn("points", report)
+
+
+class EditPlanTest(unittest.IsolatedAsyncioTestCase):
+    REQUEST = {"consent": True, "page": 1, "pages": 3}
+
+    async def plan(self, steps, instruction="Hide the phone number and write Checked on site", **change):
+        from app.energy.ai_worker import edit_plan
+        import base64
+
+        async def provider(prompt, **kwargs):
+            self.prompt, self.sent = prompt, kwargs
+            return {"steps": steps, "note": "Done."}
+        content = base64.b64encode(change.pop("raw", b"%PDF-test")).decode()
+        return await edit_plan(dict(self.REQUEST, instruction=instruction, content=content, **change), provider)
+
+    async def test_service_identity_consent_and_disabled_provider(self):
+        key = "e" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+                path = "/internal/v1/edit-plan"
+                self.assertEqual(401, (await c.post(path, json={})).status_code)
+                c.headers["Authorization"] = "Bearer " + key
+                self.assertEqual(403, (await c.post(path, json={"consent": "true"})).status_code)
+                self.assertEqual(503, (await c.post(path, json={"consent": True})).status_code)
+
+    async def test_positions_and_order_for_the_editor(self):
+        plan = await self.plan([
+            {"action": "delete", "pages": [3]}, {"action": "rotate", "pages": [2], "angle": 90}, {"action": "delete", "pages": [2, 3]},
+            {"action": "hide", "page": 1, "boxes": [[100, 200, 150, 600]]},
+            {"action": "text", "page": 1, "at": [900, 50], "text": "checked on  site", "color": "green"}])
+        self.assertEqual(["text", "hide", "rotate", "delete"], [s["action"] for s in plan["steps"]])
+        text, hide, _, delete = plan["steps"]
+        self.assertEqual([.05, .9], text["at"])
+        self.assertEqual("green", text["color"])
+        for want, have in zip([.2, .1, .4, .05], hide["boxes"][0]):
+            self.assertAlmostEqual(want, have)
+        self.assertEqual([2, 3], delete["pages"])
+        self.assertEqual("Done.", plan["note"])
+        self.assertEqual("application/pdf", self.sent["mime"])
+
+    async def test_provider_cannot_write_or_replace_content(self):
+        for step in [{"action": "text", "page": 1, "at": [1, 1], "text": "Total 4,000 kWh"},
+                     {"action": "replace", "page": 1, "text": "Checked"},
+                     {"action": "insert", "after": 1, "file": "x"},
+                     {"action": "adjust", "brightness": 10},
+                     {"action": "hide", "page": 4, "boxes": [[1, 1, 50, 50]]},
+                     {"action": "hide", "page": 1, "boxes": [[50, 50, 1, 1]]},
+                     {"action": "hide", "page": True, "boxes": [[1, 1, 50, 50]]},
+                     {"action": "delete", "pages": [1, 2, 3]}, {"action": "rotate", "pages": [1], "angle": 45}, "text", {}]:
+            plan = await self.plan([step])
+            self.assertEqual([], plan["steps"], step)
+            self.assertIn("left out", plan["note"])
+
+    async def test_ambiguous_page_moves_are_left_out(self):
+        move = {"action": "move", "page": 3, "to": 1}
+        self.assertEqual([move], (await self.plan([move]))["steps"])
+        self.assertEqual([move], (await self.plan([move, {"action": "move", "page": 2, "to": 1}]))["steps"])
+        self.assertEqual(["delete"], [s["action"] for s in (await self.plan([move, {"action": "delete", "pages": [2]}]))["steps"]])
+
+    async def test_photo_steps_and_invalid_requests(self):
+        from fastapi import HTTPException
+        photo = {"raw": b"\x89PNG\r\n\x1a\n", "pages": 1}
+        plan = await self.plan([{"action": "crop", "box": [0, 0, 500, 500]}, {"action": "adjust", "brightness": 20}], **photo)
+        self.assertEqual([{"action": "adjust", "brightness": 20, "contrast": 0, "gray": False},
+                          {"action": "crop", "page": 1, "box": [0, 0, .5, .5]}], plan["steps"])
+        self.assertEqual([], (await self.plan([{"action": "delete", "pages": [1]}], **photo))["steps"])
+        for change in [{"raw": b"GIF89a"}, {"page": 9}, {"instruction": " a "}]:
+            with self.assertRaises(HTTPException):
+                await self.plan([], **change)
+        with self.assertRaises(ValueError):
+            await self.plan("none")

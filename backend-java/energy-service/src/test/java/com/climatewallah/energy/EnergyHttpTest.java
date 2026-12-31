@@ -876,4 +876,47 @@ class EnergyHttpTest {
         assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
         assertEquals("submitted",db.getCollection("energy_audits").find().first().get("status"));
     }
+
+    @Test void editedDocumentKeepsItsVersions() throws Exception {
+        seedTeam();
+        byte[] pdf;
+        try (var doc=new org.apache.pdfbox.pdmodel.PDDocument();var out=new java.io.ByteArrayOutputStream()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            doc.save(out,org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+            pdf=out.toByteArray();
+        }
+        // The helper sends text, so the file must hold only plain letters.
+        String text=new String(pdf,java.nio.charset.StandardCharsets.ISO_8859_1).replaceAll("[^\\x00-\\x7F]","x");
+        var sent=multipart("audits/a/documents","enabled","plan.pdf",text);
+        assertEquals(200,sent.statusCode(),sent.body());
+        String path="audits/a/documents/"+Document.parse(sent.body()).get("id"),edit=path+"/edit";
+        var steps=new Document("steps",List.of(new Document("action","delete").append("pages",List.of(1)))).toJson();
+        assertEquals(403,call("POST",edit,steps,"auditor",true).statusCode());
+        assertEquals(404,call("POST",edit,steps,"other",true).statusCode());
+        assertEquals(403,call("POST",edit+"/plan","{\"instruction\":\"Remove page 1\"}","enabled",true).statusCode());
+        assertEquals(503,call("POST",edit+"/plan","{\"instruction\":\"Remove page 1\",\"consent\":true}","enabled",true).statusCode());
+        assertEquals(422,call("POST",edit,"{\"steps\":[]}","enabled",true).statusCode());
+        var preview=call("POST",edit+"/preview",steps,"enabled",true);
+        assertEquals(200,preview.statusCode(),preview.body());
+        assertEquals(1,Document.parse(preview.body()).get("pages"));
+        var saved=call("POST",edit,steps,"enabled",true);
+        assertEquals(200,saved.statusCode(),saved.body());
+        assertFalse(saved.body().contains("file_id"));
+        var row=Document.parse(saved.body());
+        assertEquals("plan (edited).pdf",row.get("filename"));
+        assertEquals(List.of("Page 1: removed"),row.get("edited",Document.class).getList("changes",Document.class).getFirst().get("steps"));
+        assertFalse(call("GET","audits/a","","auditor",false).body().contains("file_id"));
+        assertEquals(text,call("GET",path+"/file?version=0","","auditor",false).body(),"the auditor can open the original");
+        assertEquals(404,call("GET",path+"/file?version=1","","auditor",false).statusCode());
+        assertEquals(404,call("GET",path+"/file?version=0","","other",false).statusCode());
+        assertEquals(1,db.getCollection("energy_events").countDocuments(new Document("event","Supporting document edited")));
+        assertEquals(200,call("POST",edit+"/restore","{}","enabled",true).statusCode());
+        assertEquals(text,call("GET",path+"/file","","enabled",false).body());
+        assertEquals(1,db.getCollection("energy_files.files").countDocuments());
+        assertEquals(409,call("POST",edit+"/restore","{}","enabled",true).statusCode());
+        assertEquals(200,call("POST",edit,steps,"enabled",true).statusCode());
+        assertEquals(200,call("DELETE",path,"","enabled",true).statusCode());
+        assertEquals(0,db.getCollection("energy_files.files").countDocuments());
+    }
 }

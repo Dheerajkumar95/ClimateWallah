@@ -42,7 +42,10 @@ final class EnergyDetail {
         var projection=new Document("_id",0).append("pendingActivity",0).append("file_id",0);
         switch (name) {
             case "messages" -> filter.append("kind",new Document("$in",Arrays.asList(null,"Message")));
-            case "documents" -> filter.append("removing",new Document("$ne",true));
+            case "documents" -> {
+                filter.append("removing",new Document("$ne",true));
+                projection.append("edited.changes.file.file_id",0);
+            }
             case "events" -> projection.append("details.before",0).append("details.after",0);
             case "bills" -> projection.append("replacement_history",0);
         }

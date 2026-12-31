@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        groups: ["control pages", "people finance", "projects energy"]
+        groups: ["control pages", "people finance", "projects energy", "editing"]
     services:
       mongodb:
         image: mongo:8.0
@@ -113,8 +113,10 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: npm ci --legacy-peer-deps && npm run build
         working-directory: frontend
+        env:
+          REACT_APP_FILE_EDITING: ${{ matrix.groups == 'editing' }}
       - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
-      - name: Play the journeys against FastAPI and Java
+      - name: Play the journeys
         run: bash backend-java/browser/verify.sh "$RUNNER_TEMP/browser" ${{ matrix.groups }}
       - name: Number the artifact
         if: failure()
