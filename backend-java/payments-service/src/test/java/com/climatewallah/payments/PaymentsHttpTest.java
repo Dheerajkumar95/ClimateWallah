@@ -170,4 +170,39 @@ class PaymentsHttpTest {
             assertTrue(yes(Document.parse(call("GET","professional/plan",role,null,200)),"active"));
         }
     }
+    @Test void financeReportScopeAndSafeExport()throws Exception{
+        b.orders.insertOne(new Document("id","order").append("owner_id","client").append("status","paid").append("kind","client_review_fee")
+                .append("amount_paise",12000).append("refunded_paise",2000).append("transaction_id","=invalid").append("currency","INR")
+                .append("created_at","2026-01-31T20:00:00Z"));
+        String path="admin/portal/billing-report";
+        call("GET",path,"client",null,403);
+        var summary=Document.parse(call("GET",path+"?state=refunded&start=2026-02-01&q=client","admin",null,200));
+        assertEquals(1,number(summary,"total",0));
+        assertEquals(2000,number(summary.getList("groups",Document.class).getFirst(),"refund",0));
+        assertTrue(call("GET",path+"/export","admin",null,200).contains("'=invalid"));
+        call("GET",path+"?start=2026-05-01&end=2026-01-01","admin",null,422);
+    }
+    @Test void documentsAndAccountIsolation()throws Exception{
+        String path="reviewer/onboarding/";
+        b.users.updateOne(new Document("id","reviewer"),new Document("$set",new Document("reviewer_status","pending_documents")));
+        var consent=new Document("guidelines_accepted",true).append("declaration_accepted",true);
+        call("POST",path+"submit","reviewer",consent,400);
+        for(String type:List.of("identity","qualification")){
+            var form="--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-test\r\n--cw--\r\n";
+            var res=http.send(req(path+"documents?document_type="+type,"reviewer").header("Content-Type","multipart/form-data; boundary=cw")
+                    .POST(HttpRequest.BodyPublishers.ofString(form)).build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,res.statusCode(),res.body());
+            String id=Document.parse(res.body()).getString("id");
+            call("GET","reviewer/documents/"+id,"auditor",null,403);
+            call("GET","admin/portal/reviewer-documents/"+id,"admin",null,200);
+        }
+        call("POST",path+"submit","reviewer",consent,200);
+        call("POST","admin/portal/reviewer-applications/reviewer/decision","admin",new Document("decision","approved"),200);
+        var d=new Document("account_holder_name","Sample Only").append("account_number","123456789").append("confirm_account_number","123456789").append("ifsc","ABCD0123456");
+        call("PUT","reviewer/payout-profile","reviewer",d,200);
+        for(String url:List.of("reviewer/account","admin/portal/reviewer-applications")){
+            String response=call("GET",url,url.startsWith("admin")?"admin":"reviewer",null,200);
+            assertFalse(response.contains("encrypted"));assertFalse(response.contains("123456789"));assertTrue(response.contains("6789"));
+        }
+    }
 }
