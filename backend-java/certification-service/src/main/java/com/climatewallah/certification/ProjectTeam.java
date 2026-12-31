@@ -89,7 +89,7 @@ final class ProjectTeam {
         }
         r.change(new Document("members",new ArrayList<>(members.values())),r.log("Project access updated").append("private",true)
                 .append("before",before).append("after",after));
-        for(String id:ids)store.notifyUser(id,yes(members.get(id),"accepted")?"Project access updated":"Project invitation",p);
+        for(String id:ids)store.notifyUser(id,yes(members.get(id),"accepted")?"Project access updated":"Project invitation",p,"/portal/projects");
         return new Document("saved",ids.size()).append("unavailable",mail);
     }
     @PostMapping("/collaboration/{pid}/invite")
@@ -121,7 +121,7 @@ final class ProjectTeam {
         var result=accept?"accepted":"declined";
         store.save(p,new Document("members",list),new Document("room_history",new Document("kind","Invitation "+result)
                 .append("at",now()).append("actor",a.name()).append("actor_id",a.id())));
-        store.notifyUser(p.getString("client_id"),"Invitation "+result,p);
+        store.notifyUser(p.getString("client_id"),"Invitation "+result,p,"/portal/team");
         return new Document(result,true);
     }
     @PutMapping("/collaboration/{pid}/members/{uid}")
@@ -148,7 +148,7 @@ final class ProjectTeam {
     Document assistance(@PathVariable String pid,@RequestParam boolean enabled,@RequestParam(defaultValue="0") int assignment_version,@RequestAttribute("actor") Actor a){
         var r=Room.open(store,pid,a);
         require(r.owner()&&!r.locked(),FORBIDDEN);
-        require(!r.expert()&&Objects.equals(assignment_version,r.p().getOrDefault("assignment_version",0)),CONFLICT);
+        require(!r.expert()&&r.assignment(assignment_version),CONFLICT);
         r.change(new Document("assisted",enabled).append("draft_submit",enabled&&yes(r.p(),"draft_submit")),r.log("Reviewer assistance").append("enabled",enabled));
         return new Document("assisted",enabled);
     }

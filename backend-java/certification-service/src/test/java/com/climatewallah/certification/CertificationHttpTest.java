@@ -293,6 +293,8 @@ class CertificationHttpTest {
         var detail=Document.parse(call("GET","collaboration/"+id+"?view=checklist","other","",200).body());
         assertEquals(1,rows(detail,"sections").size());
         call("GET",path+"feed","other","",403);
+        var activity=call("GET",path+"activity","other","",200).body();
+        assertFalse(activity.contains("Project access updated"));
         call("GET",path+"readiness","other","",403);
         call("GET",path+"v1/passport","other","",403);
         call("GET",path+"project-files","other","",403);
@@ -317,7 +319,10 @@ class CertificationHttpTest {
         call("PUT",path+"draft-work","client",request.toJson(),422);
         call("PUT",path+"draft-work","client",request.append("confirmed",true).toJson(),200);
         call("PUT",path+"assistance?enabled=false","client","",409);
-        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("reviewer_id","reviewer").append("assisted",true)));
+        store.users.insertOne(new Document("id","reviewer").append("name","Reviewer").append("role","reviewer").append("active",true));
+        var assignment=new Document("reviewer_id","reviewer").append("project_id",id);
+        call("POST","admin/portal/assign","admin",assignment.toJson(),200);
+        call("PUT",path+"draft-work","client",new Document("action","allow_submit").append("assignment_version",1).toJson(),200);
         var ask=new Document("action","awaiting_information").append("note","Please confirm");
         call("PUT",path+"draft-work","reviewer",ask.toJson(),200);
         call("PUT",path+"draft-work","client",ask.append("action","reply").toJson(),200);
@@ -326,6 +331,9 @@ class CertificationHttpTest {
         call("POST",endpoint+"false","reviewer","",422);
         call("POST",endpoint+"true","reviewer","",200);
         call("POST",endpoint+"true","reviewer","",409);
+        var alert=store.views.getCollection("notifications").find(new Document("user_id","client")
+                .append("href","/portal/projects/"+id+"?chat=Message")).first();
+        assertNotNull(alert);
         call("GET",path+"draft-work","reviewer","",200);
         call("PUT",path+"draft-work","client",new Document("action","allow_submit").append("assignment_version",2).toJson(),409);
     }
@@ -388,5 +396,28 @@ class CertificationHttpTest {
         consent.put("consent",true);
         call("POST",path+"copilot","client",consent.toJson(),503);
         call("POST",screen,"client",consent.toJson(),503);
+    }
+    @Test void sectionRestrictionsAndRevocationApplyOnNextPoll() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/",team=teamInvite();
+        call("POST",team+"accept","other","",200);
+        var file=Document.parse(upload(id,"stage=Certification").body());
+        var access=Document.parse(call("GET",path+"access","client","",200).body());
+        var sections=new Document();
+        for(var section:rows(access,"sections"))sections.append(section.getString("slug"),"none");
+        var grant=new Document("uid","other").append("level","editor").append("sections",sections);
+        var update=new Document("version",version(id)).append("assignments",List.of(grant));
+        call("PUT",path+"access","client",update.toJson(),200);
+        call("POST",path+"accept","other","",200);
+        String url=file.getString("url").substring(5);
+        assertEquals(404,download(url,"other").statusCode());
+        assertFalse(call("GET",path+"activity","other","",200).body().contains(file.getString("id")));
+        var feed=Document.parse(call("GET",path+"feed?kind=Message","other","",200).body());
+        sections.put(rows(access,"sections").getFirst().getString("slug"),"view");
+        call("PUT",path+"access","client",update.append("version",version(id)).toJson(),200);
+        assertEquals(200,download(url,"other").statusCode());
+        assertEquals(403,photo(path+"contribute/file?key=gnb4-ssp-mr-1","other").statusCode());
+        call("DELETE",path+"members/other","client","",200);
+        call("GET",path+"feed?kind=Message&revision="+feed.get("revision"),"other","",404);
+        assertEquals(404,download(url,"other").statusCode());
     }
 }

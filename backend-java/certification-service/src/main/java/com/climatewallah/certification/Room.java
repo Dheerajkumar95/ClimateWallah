@@ -53,7 +53,16 @@ record Room(ProjectStore store,Document p,Actor a,String role,Document member,Se
         return out;
     }
     static Room open(ProjectStore s,String pid,Actor a){
-        var p=s.projects.find(and(eq("id",pid),ne("status","deleted"))).first();
+        return open(s,pid,a,null);
+    }
+    static Room open(ProjectStore s,String pid,Actor a,String fields){
+        var query=s.projects.find(and(eq("id",pid),ne("status","deleted")));
+        if(fields!=null){
+            var projection=new Document();
+            for(String key:("id status name client_id reviewer_id members updated_at "+fields).strip().split(" "))projection.put(key,1);
+            query.projection(projection);
+        }
+        var p=query.first();
         require(p!=null,NOT_FOUND);
         String role=a.role();
         if(role.equals("reviewer")) require(a.id().equals(p.get("reviewer_id")),NOT_FOUND);
@@ -66,6 +75,10 @@ record Room(ProjectStore store,Document p,Actor a,String role,Document member,Se
             role="owner";
         } else a.only("admin");
         return new Room(s,p,a,role,null,PRESETS.get("manager"));
+    }
+    boolean assignment(Object requested){
+        return requested instanceof Number n && n.longValue()>=0 && n.doubleValue()==n.longValue() &&
+                p.getOrDefault("assignment_version",0) instanceof Number current && current.longValue()==n.longValue();
     }
     boolean owner(){return role.equals("owner");}
     boolean locked(){return Set.of("forwarded","certified","rejected").contains(p.get("status"));}

@@ -45,34 +45,49 @@ final class RoomViews {
                 doc(p,k).forEach((key,v)->{if(keys.contains(key))subset.put(key,v);});
             out.put(k,subset);
         }
-        return out.append("history",r.member()==null&&(view.equals("activity")||view.equals("full"))?events(r,false):List.of());
+        return out.append("history",r.member()==null&&(view.equals("activity")||view.equals("full"))?events(r):List.of());
     }
-    private List<Document> events(Room r,boolean timeline){
+    private List<Document> events(Room r){
         var p=r.p();
         var list=new ArrayList<>(rows(p,"score_history"));
         for(var e:rows(p,"room_history"))if(e.get("criterion")==null)list.add(e);
-        if(timeline)list.addAll(rows(p,"timeline"));
-        list.removeIf(e->{
-            if(yes(e,"private")&&!r.owner()&&!r.role().equals("admin"))return true;
-            if(r.member()==null)return false;
-            if(e.containsKey("channel")&&!r.rights().contains("read_chat"))return true;
-            String key=e.getString("criterion");
-            if(key==null)return false;
-            boolean docs=r.permitted(key,"documents"),assessment=r.permitted(key,"assessment");
-            return !(docs&&assessment||docs&&Set.of("Evidence","Evidence replaced").contains(e.get("kind",""))
-                    ||assessment&&Set.of("Draft","Contribution","Correction submitted").contains(e.get("kind","")));
-        });
+        if(!r.owner()&&!r.role().equals("admin"))list.removeIf(e->yes(e,"private"));
         list.sort(Comparator.comparing(e->e.get("at","")));
         return list;
     }
     @GetMapping("/collaboration/{pid}/activity")
     Document activity(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestParam(defaultValue="0") int offset){
         require(offset>=0,UNPROCESSABLE_ENTITY);
-        var r=Room.open(store,pid,a);
-        var list=events(r,true);
-        Collections.reverse(list);
+        var r=Room.open(store,pid,a,"template_snapshot project_type occupancy_type certification_type evidence");
         var index=criteria(r.p());
-        var page=list.stream().skip(offset).limit(10).map(e->new Document(e)).toList();
+        var pipeline=new ArrayList<org.bson.conversions.Bson>();
+        pipeline.add(new Document("$match",pick(r.p(),"_id updated_at status client_id reviewer_id members")));
+        var scoreHistory=new Document("$ifNull",List.of("$score_history",List.of()));
+        var roomHistory=new Document("$filter",new Document("input",new Document("$ifNull",List.of("$room_history",List.of())))
+                .append("as","e").append("cond",new Document("$not",List.of("$$e.criterion"))));
+        var timeline=new Document("$ifNull",List.of("$timeline",List.of()));
+        pipeline.add(new Document("$project",new Document("events",new Document("$concatArrays",List.of(scoreHistory,roomHistory,timeline)))));
+        pipeline.add(new Document("$unwind",new Document("path","$events").append("includeArrayIndex","pos")));
+        if(!r.owner()&&!r.role().equals("admin"))pipeline.add(com.mongodb.client.model.Aggregates.match(ne("events.private",true)));
+        if(r.member()!=null){
+            var keys=new HashSet<String>();var docs=new HashSet<String>();
+            for(var section:rows(template(r.p()),"categories"))if(!r.scope(section).equals("none"))
+                for(var row:rows(section,"criteria")){
+                    if(r.rights().contains("assessment"))keys.add(row.getString("id"));
+                    if(r.rights().contains("documents"))docs.add(row.getString("id"));
+                }
+            var both=new HashSet<>(keys);both.retainAll(docs);
+            pipeline.add(com.mongodb.client.model.Aggregates.match(or(exists("events.criterion",false),in("events.criterion",both),
+                    and(in("events.criterion",keys),in("events.kind","Draft","Contribution","Correction submitted")),
+                    and(in("events.criterion",docs),in("events.kind","Evidence","Evidence replaced")))));
+            if(!r.rights().contains("read_chat"))pipeline.add(com.mongodb.client.model.Aggregates.match(exists("events.channel",false)));
+        }
+        pipeline.add(new Document("$sort",new Document("events.at",-1).append("pos",-1)));
+        pipeline.add(new Document("$skip",offset));
+        pipeline.add(new Document("$limit",11));
+        pipeline.add(new Document("$replaceRoot",new Document("newRoot","$events")));
+        var list=store.projects.aggregate(pipeline).into(new ArrayList<>());
+        var page=list.stream().limit(10).toList();
         for(var e:page){
             String key=e.getString("criterion");
             if(key==null||!index.containsKey(key))continue;
@@ -84,7 +99,7 @@ final class RoomViews {
                     after.get("file")!=null&&after.get("file").equals(f.get("original_name"))).toList();
             if(matches.size()==1)e.put("attachment",matches.getFirst());
         }
-        return new Document("items",page).append("more",list.size()>offset+10L);
+        return new Document("items",page).append("more",list.size()>10);
     }
     @GetMapping("/collaboration/{pid}/project-files")
     List<Document> files(@PathVariable String pid,@RequestAttribute("actor") Actor a){

@@ -105,9 +105,12 @@ final class ProjectStore {
         p.putAll(set);
     }
     void notifyUser(String id,String title,Document p) {
+        notifyUser(id,title,p,null);
+    }
+    void notifyUser(String id,String title,Document p,String href) {
         if (id==null) return;
         String key=uid();
         views.getCollection("notifications").insertOne(new Document("id",key).append("key",key).append("user_id",id)
-                .append("title",title).append("message",p.get("name")).append("read",false).append("level","info").append("created_at",now()));
+                .append("title",title).append("href",href).append("message",p.get("name")).append("read",false).append("level","info").append("created_at",now()));
     }
 }

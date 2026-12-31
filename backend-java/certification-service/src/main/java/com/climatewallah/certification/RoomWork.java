@@ -149,7 +149,7 @@ final class RoomWork {
             case "allow_submit","deny_submit" -> {
                 require(r.owner()&&assigned!=null,FORBIDDEN);
                 boolean allow=action.equals("allow_submit");
-                require(Objects.equals(p.getOrDefault("assignment_version",0),b.getOrDefault("assignment_version",0))&&(!allow||yes(p,"assisted")),CONFLICT);
+                require(r.assignment(b.getOrDefault("assignment_version",0))&&(!allow||yes(p,"assisted")),CONFLICT);
                 if(allow)review.complimentary(p,a,false);
                 patch.append("draft_submit",allow);title=allow?"Submission allowed":"Submission disabled";recipient=assigned;
             }

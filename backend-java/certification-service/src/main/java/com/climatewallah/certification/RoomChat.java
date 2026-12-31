@@ -47,13 +47,17 @@ final class RoomChat {
         ids.add(p.getString("client_id"));ids.add(p.getString("reviewer_id"));
         for(var m:rows(p,"members"))if(yes(m,"accepted")&&Room.rights(m).contains("read_chat")&&Room.live(store,p,m))ids.add(m.getString("id"));
         ids.remove(r.a().id());
-        for(var id:ids)store.notifyUser(id,kind+" · "+p.get("name"),p);
+        ids.remove(null);
+        for(var id:ids){
+            String prefix=id.equals(p.get("client_id"))?"/portal/projects/":id.equals(p.get("reviewer_id"))?"/reviewer/projects/":"/portal/shared/";
+            store.notifyUser(id,kind+" · "+p.get("name"),p,prefix+p.get("id")+"?chat="+kind);
+        }
     }
     @PostMapping("/collaboration/{pid}/messages")
     Document send(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestParam(defaultValue="") String body,
             @RequestParam(defaultValue="Message") String kind,@RequestParam(defaultValue="") String due,
             @RequestParam(required=false) MultipartFile file) throws java.io.IOException {
-        var r=Room.open(store,pid,a);
+        var r=Room.open(store,pid,a,"is_demo demo_batch_id");
         require(!r.locked(),FORBIDDEN);
         require(Room.CHANNEL.containsKey(kind)&&(!body.isBlank()||file!=null)&&body.length()<=4000&&due.length()<=40,UNPROCESSABLE_ENTITY);
         r.need(Room.CHANNEL.get(kind));
@@ -82,7 +86,7 @@ final class RoomChat {
         return pick(row,"id");
     }
     private Room read(String pid,Actor a){
-        var r=Room.open(store,pid,a);
+        var r=Room.open(store,pid,a,"is_demo demo_batch_id");
         r.need("read_chat");return r;
     }
     @GetMapping("/collaboration/{pid}/messages")

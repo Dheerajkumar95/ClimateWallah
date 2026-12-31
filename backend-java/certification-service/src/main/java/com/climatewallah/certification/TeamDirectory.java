@@ -60,7 +60,7 @@ final class TeamDirectory {
         m.append("_id",a.id()+"|"+email).append("id",uid()).append("owner",a.id()).append("inviter",a.name()).append("updated",now())
                 .append("expires",Room.deadline()).append("status","pending").append("history",List.of(log(a,"Invitation sent")));
         try{team().insertOne(m);}catch(com.mongodb.MongoWriteException e){if(e.getCode()!=11000)throw e;throw new ResponseStatusException(CONFLICT);}
-        if(target!=null)store.notifyUser(target.getString("id"),"Team invitation",m);
+        if(target!=null)store.notifyUser(target.getString("id"),"Team invitation",m,"/portal/team");
         return new Document("delivery","unavailable");
     }
     @PostMapping("/team/{mid}/{action}")
@@ -108,7 +108,7 @@ final class TeamDirectory {
             var target=store.users.find(eq("email",m.get("email"))).first();
             if(target!=null&&Room.same(m,target))id=target.getString("id");
         }
-        store.notifyUser(reply?m.getString("owner"):id,"Team · "+action,m);
+        store.notifyUser(reply?m.getString("owner"):id,"Team · "+action,m,"/portal/team");
         return new Document("delivery",action.equals("resend")?"unavailable":null);
     }
 }
