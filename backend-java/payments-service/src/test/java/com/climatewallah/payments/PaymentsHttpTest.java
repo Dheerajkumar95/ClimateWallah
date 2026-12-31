@@ -4,6 +4,7 @@ import org.bson.Document;
 import java.util.*;
 import java.net.*;
 import java.net.http.*;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -46,6 +47,15 @@ class PaymentsHttpTest {
     }
     @DynamicPropertySource static void props(DynamicPropertyRegistry p){
         p.add("cw.pay.database",()->db);
+        // The mail server is stopped on purpose. Delivery is covered by the browser comparison.
+        p.add("EMAIL_ENABLED",()->"true");
+        p.add("SMTP_HOST",()->"127.0.0.1");
+        p.add("SMTP_PORT",()->"1");
+        p.add("SMTP_USERNAME",()->"desk@example.org");
+        p.add("SMTP_PASSWORD",()->"synthetic");
+        p.add("CW_MAIL_PREVIEW_RECIPIENT",()->"reviewer@example.org");
+        p.add("FRONTEND_URL",()->"https://example.org");
+        p.add("cw.reminders.first",()->"PT24H");
         p.add("cw.pay.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
         p.add("cw.pay.identity-port",()->fixture.getAddress().getPort());
         p.add("cw.pay.fixture-port",()->fixture.getAddress().getPort());
@@ -54,6 +64,7 @@ class PaymentsHttpTest {
     }
     @AfterAll static void stop(){fixture.stop(0);}
     @Autowired Billing b;
+    @Autowired PlanReminders reminders;
     @LocalServerPort int port;
     final HttpClient http=HttpClient.newHttpClient();
     @BeforeEach void seed(){
@@ -192,7 +203,7 @@ class PaymentsHttpTest {
     }
     @Test void documentsAndAccountIsolation()throws Exception{
         String path="reviewer/onboarding/";
-        b.users.updateOne(new Document("id","reviewer"),new Document("$set",new Document("reviewer_status","pending_documents")));
+        b.users.updateOne(new Document("id","reviewer"),new Document("$set",new Document("reviewer_status","pending_documents").append("email","reviewer@example.org")));
         var consent=new Document("guidelines_accepted",true).append("declaration_accepted",true);
         call("POST",path+"submit","reviewer",consent,400);
         for(String type:List.of("identity","qualification")){
@@ -206,12 +217,35 @@ class PaymentsHttpTest {
         }
         call("POST",path+"submit","reviewer",consent,200);
         call("POST","admin/portal/reviewer-applications/reviewer/decision","admin",new Document("decision","approved"),200);
+        var letter=b.db.getCollection("outgoing_mail").find(new Document("user_id","reviewer")).first();
+        assertEquals("ClimateWallah reviewer account approved",letter.get("subject"));
+        assertTrue(letter.getString("text").contains("Login: https://example.org/portal/login"));
         var d=new Document("account_holder_name","Sample Only").append("account_number","123456789").append("confirm_account_number","123456789").append("ifsc","ABCD0123456");
         call("PUT","reviewer/payout-profile","reviewer",d,200);
         for(String url:List.of("reviewer/account","admin/portal/reviewer-applications")){
             String response=call("GET",url,url.startsWith("admin")?"admin":"reviewer",null,200);
             assertFalse(response.contains("encrypted"));assertFalse(response.contains("123456789"));assertTrue(response.contains("6789"));
         }
+    }
+    @Test void plansAreAnnouncedOnceBeforeTheyEnd(){
+        b.identity.getCollection("admins").insertOne(new Document("id","admin"));
+        var notices=b.views.getCollection("notifications");
+        var now=Instant.now();
+        var seconds=Map.of("reviewer",3*86400-60,"auditor",-60);
+        seconds.forEach((id,left)->b.users.updateOne(new Document("id",id),new Document("$set",new Document("subscription",
+                new Document("status","active").append("ends_at",now.plusSeconds(left).toString())))));
+        reminders.run();
+        assertEquals(0,notices.countDocuments(),"the free mode has no plans");
+        b.settings.updateOne(new Document("id","billing"),new Document("$set",new Document("paid_mode",true).append("reviewer_monthly_plan_paise",29900)));
+        reminders.run();
+        reminders.run();
+        assertEquals("Your professional plan expires in 3 day(s). Renew it to keep receiving assignments.",notices.find(new Document("user_id","reviewer")).first().get("message"));
+        assertEquals("Professional plan expired",notices.find(new Document("user_id","auditor")).first().get("title"));
+        assertEquals(2,notices.countDocuments(new Document("user_id","admin")));
+        assertEquals(4,notices.countDocuments());
+        b.users.updateMany(new Document(),new Document("$set",new Document("subscription.ends_at",now.plusSeconds(5*86400).toString())));
+        reminders.run();
+        assertEquals(4,notices.countDocuments(),"five days before the end nothing is sent");
     }
     @Test void finalAssignmentAndSinglePayout()throws Exception{
         String url="admin/portal/payouts",approval=url+"/earnings/earning/approve";

@@ -1,5 +1,6 @@
 package com.climatewallah.catalog;
 
+import com.climatewallah.platform.web.*;
 import com.mongodb.client.*;
 import com.mongodb.client.model.*;
 import jakarta.servlet.http.*;
@@ -18,13 +19,16 @@ import static org.springframework.http.HttpStatus.*;
 @RestController
 @Profile("content-preview & rehearsal")
 @RequestMapping("/api/public")
-final class PublicIntake {
+final class PublicIntake implements AutoCloseable {
     private final MongoDatabase db;
     private final Document config;
+    private final Letters letters;
 
-    PublicIntake(MongoDatabase db) throws IOException {
+    PublicIntake(MongoDatabase db,org.springframework.core.env.Environment env) throws IOException {
         if (!db.getName().startsWith("cw_public_preview_")) throw new IllegalArgumentException("Preview only");
         this.db=db;
+        // Only the desk receives mail from here, so no account is looked up.
+        letters=new Letters(new Mailer(env),db,null);
         try (var input=new ClassPathResource("assessment-rules.json").getInputStream()) {
             config=Document.parse(new String(input.readAllBytes(),StandardCharsets.UTF_8));
         }
@@ -84,10 +88,33 @@ final class PublicIntake {
         rows.insertOne(new Document(row));
         boolean booking="bookings".equals(name);
         lead(booking?"Discovery Call":"Contact Form",row,row.getString(booking?"service":"service_of_interest"));
-        // Reference only. No email or recipient data leaves the rehearsal database.
-        db.getCollection("outreach_outbox").insertOne(new Document("_id",row.get("id")).append("source",name)
-                .append("created_at",row.get("created_at")).append("state","preview"));
+        tell(name+"-"+row.get("id"),booking?new Document(row).append("subject","New Discovery Call Booking").append("service_of_interest",row.get("service"))
+                .append("source_page","Book a Consultation").append("message","Preferred: "+row.get("preferred_date")+" "+row.get("preferred_time")+" | Mode: "
+                        +row.get("meeting_mode")+" | Type: "+row.get("project_type")+" | Location: "+row.get("project_location")+"\n\n"+row.get("message")):row);
     }
+
+    /** The desk hears about every enquiry and booking. */
+    private void tell(String key,Document row) {
+        var cells=new StringBuilder();
+        for (var field:List.of(List.of("Name","name"),List.of("Email","email"),List.of("Phone","phone"),List.of("Company","company"),List.of("Subject","subject"),
+                List.of("Service of Interest","service_of_interest"),List.of("Source Page","source_page")))
+            cells.append("<tr><td style=\"padding:8px 12px;font-weight:600;color:#103e34\">").append(field.get(0)).append("</td><td style=\"padding:8px 12px;color:#111827\">")
+                    .append(safe(row,field.get(1))).append("</td></tr>");
+        String title=value(row,"subject").equals("-")?value(row,"name").equals("-")?"Website":value(row,"name"):value(row,"subject");
+        letters.desk(key,"New RES enquiry: "+title.replaceAll("\\p{Cntrl}+"," "),new Letters.Body(
+                "A new RES website enquiry has been received.\n\nName: "+value(row,"name")+"\nEmail: "+value(row,"email")+"\nPhone: "+value(row,"phone")
+                        +"\nMessage: "+value(row,"message"),
+                "<h2 style=\"color:#103e34\">New RES Website Enquiry</h2><table style=\"width:100%;border-collapse:collapse\">"+cells
+                        +"</table><div style=\"margin-top:18px;padding:14px;background:#F6F8FA;border-radius:10px;color:#111827\"><strong>Message</strong><div style=\"margin-top:8px\">"
+                        +safe(row,"message").replace("\n","<br>")+"</div></div>"));
+    }
+    private static String value(Document row,String key) {
+        String text=Objects.toString(row.get(key),"");
+        return text.isEmpty()?"-":text;
+    }
+    private static String safe(Document row,String key) { return org.springframework.web.util.HtmlUtils.htmlEscape(value(row,key),"UTF-8"); }
+
+    @Override public void close() { letters.close(); }
 
     @PostMapping("/bookings")
     Document booking(@RequestBody Map<String,Object> input,HttpServletRequest request) {

@@ -1,6 +1,7 @@
 package com.climatewallah.certification;
 
 import java.util.*;
+import com.climatewallah.platform.web.Letters;
 import jakarta.servlet.http.*;
 import com.climatewallah.platform.web.ServiceFee;
 import org.bson.Document;
@@ -348,6 +349,12 @@ final class ProjectReview {
         store.notice(p.getString("client_id"),approved?"Internal assessment approved":"Project decision completed","Internal review of "+named(p,"your project")
                 +" was "+outcome+"."+(cert.get("number")==null?"":" Certificate: "+cert.get("number")+"."),approved?"success":"warning",null);
         store.notice(p.getString("reviewer_id"),"Review completed","Admin finalized "+named(p,"the project")+" as "+outcome+".","success",null);
+        String key="finalized-"+project_id+"-"+record.get("finalized_at");
+        store.letters.post(key+"-client",p.getString("client_id"),"ClimateWallah project decision completed",Letters.message(
+                "Your project {} was {} in our internal assessment. Official certification is issued separately by the rating authority. "
+                +"Sign in to view the final score and download the available reports.",named(p,"project"),outcome),true);
+        store.letters.post(key+"-reviewer",p.getString("reviewer_id"),"ClimateWallah review finalized",Letters.message(
+                "The project {} you reviewed has been finalized as {} internally.",named(p,"project"),outcome),true);
         store.audit(a,"project_finalized",project_id,"Project "+decision,new Document("decision",decision)
                 .append("certificate_number",cert.get("number")).append("final_total",result.get("claimed_total")));
         return update;

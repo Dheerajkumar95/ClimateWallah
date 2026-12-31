@@ -17,7 +17,7 @@ import static com.mongodb.client.model.Filters.*;
 import static com.mongodb.client.model.Updates.*;
 import static org.springframework.http.HttpStatus.*;
 
-import com.climatewallah.platform.web.SessionClient;
+import com.climatewallah.platform.web.*;
 import org.springframework.beans.factory.annotation.Value;
 import javax.crypto.*;
 import javax.crypto.spec.*;
@@ -42,6 +42,7 @@ final class Billing implements AutoCloseable {
     final Gateway gateway;
     private final byte[] key;
     final String payoutSecret;
+    final Letters letters;
     record Actor(String id,String role,boolean demo,boolean delegated,boolean billing,Set<String> blocked){
         /** Route access is decided by identity. These rules cover fields inside a permitted route. */
         boolean manages(String action){return !delegated||billing&&!blocked.contains(action);}
@@ -51,7 +52,8 @@ final class Billing implements AutoCloseable {
     }
     Billing(@Value("${cw.pay.uri}") String uri,@Value("${cw.pay.database}") String database,
             @Value("${cw.pay.identity-port:18081}") int port,@Value("${cw.pay.fixture-port:0}") int fixture,
-            @Value("${CW_PAY_PREVIEW_KEY:}") String secret,@Value("${CW_PAY_PREVIEW_X_SECRET:}") String payoutSecret){
+            @Value("${CW_PAY_PREVIEW_KEY:}") String secret,@Value("${CW_PAY_PREVIEW_X_SECRET:}") String payoutSecret,
+            org.springframework.core.env.Environment env){
         if(!database.matches("cw_pay_preview_[a-z0-9_]{1,24}")||!uri.matches("mongodb://(127[.]0[.]0[.]1|localhost):[0-9]{1,5}/?"))
             throw new IllegalArgumentException("Local preview database required");
         key=Base64.getDecoder().decode(secret);
@@ -63,6 +65,7 @@ final class Billing implements AutoCloseable {
         String suffix=database.substring("cw_pay_preview_".length());
         identity=client.getDatabase("cw_identity_preview_"+suffix);
         users=identity.getCollection("users");
+        letters=new Letters(new Mailer(env),db,users);
         cert=client.getDatabase("cw_cert_preview_"+suffix);
         energy=client.getDatabase("cw_energy_preview_"+suffix);
         views=client.getDatabase("cw_views_preview_"+suffix);
@@ -83,7 +86,7 @@ final class Billing implements AutoCloseable {
     private void unique(MongoCollection<Document> c,String field){
         com.climatewallah.platform.web.Indexes.unique(c,new Document(field,1),gt(field,""));
     }
-    public void close(){client.close();}
+    public void close(){letters.close();client.close();}
     static void check(boolean ok,org.springframework.http.HttpStatus code){if(!ok)throw new ResponseStatusException(code);}
     static void check(boolean ok,org.springframework.http.HttpStatus code,String reason){if(!ok)throw new ResponseStatusException(code,reason);}
     static String now(){return Instant.now().toString();}
@@ -128,10 +131,11 @@ final class Billing implements AutoCloseable {
                 .append("created_at",now()));
     }
     static String rupees(long paise){return String.format(Locale.ROOT,"₹%,.2f",paise/100d);}
-    void notify(String user,String id,String title,String message,String level){
-        views.getCollection("notifications").updateOne(eq("_id","pay:"+id),new Document("$setOnInsert",new Document("id",uid())
+    /** Returns whether the notification is new. */
+    boolean notify(String user,String id,String title,String message,String level){
+        return views.getCollection("notifications").updateOne(eq("_id","pay:"+id),new Document("$setOnInsert",new Document("id",uid())
             .append("key",id).append("user_id",user).append("read",false).append("title",title).append("level",level)
-            .append("message",message).append("created_at",now())),new UpdateOptions().upsert(true));
+            .append("message",message).append("created_at",now())),new UpdateOptions().upsert(true)).getUpsertedId()!=null;
     }
     private byte[] crypt(int mode,String context,byte[] data,byte[] iv){
         check(key.length==32,SERVICE_UNAVAILABLE);

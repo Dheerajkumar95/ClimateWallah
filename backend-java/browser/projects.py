@@ -236,4 +236,59 @@ def drafts(w):
     w.step('draft deleted', 'client')
 
 
-PLAN = {'certification project': (lifecycle, {}), 'draft project': (drafts, {})}
+def photo():
+    """A picture as a phone stores it: the sensor lies on its side and a note tells how to turn it."""
+    import io
+    from PIL import Image, ImageDraw
+    image = Image.new('RGB', (900, 600), 'white')
+    ImageDraw.Draw(image).rectangle((0, 0, 300, 600), fill=(20, 120, 80))
+    note, out = Image.Exif(), io.BytesIO()
+    note[0x0112] = 6
+    image.save(out, 'JPEG', exif=note, quality=95)
+    return out.getvalue()
+
+
+def guideline(w):
+    """The guideline of the administrator reaches the right requirement, and files in the project chat open as a preview."""
+    guide = pdf('Guideline of the authority')
+    desk = w.enter('manage')
+    w.go('manage', '/admin/certification/checklists')
+    desk.locator('select', has=desk.locator('option', has_text='Commercial')).select_option('Commercial')
+    w.settle('manage')
+    title = desk.locator('article summary', has_text='Guideline PDF').first
+    title.click()
+    desk.locator('article').first.locator('input[type=file]').set_input_files(dict(name='मार्गदर्शिका.PDF', mimeType='application/pdf', buffer=guide))
+    desk.get_by_role('link', name='View PDF').wait_for()
+    w.step('guideline attached', 'manage')
+    w.press('manage', 'Save draft')
+    w.step('checklist saved', 'manage')
+    page = w.enter('client')
+    create(w, 'Before Publication')
+    w.tap('client', 'overview-continue-btn')
+    assert not page.locator('a[href*="/checklist-guides/"]').count(), 'A draft checklist must not reach a client.'
+    w.press('manage', 'Publish')
+    w.step('checklist published', 'manage')
+    w.go('client', '/portal/projects')
+    create(w, 'किर्लोस्कर भवन')
+    w.step('project with a Hindi name', 'client')
+    w.tap('client', 'overview-continue-btn')
+    row = page.locator('details.cw-requirement', has=page.locator('a[href*="/checklist-guides/"]'))
+    assert row.count() == 1, f'{row.count()} requirements show the guideline'
+    row.locator('summary').first.click()
+    w.step('requirement with its guideline', 'client')
+    link = row.locator('a[href*="/checklist-guides/"]').get_attribute('href')
+    assert 'Guideline of the authority' in w.download('client', link)[1]
+    for name, raw, kind in (('साइट फोटो.jpg', photo(), 'image/jpeg'), ('Drawing.PDF', pdf('Shared drawing'), 'application/pdf')):
+        w.go('client', '/portal/projects/{project}')
+        w.press('client', 'Project chat')
+        room = page.locator('.cw-room')
+        room.locator('input[type=file]').set_input_files(dict(name=name, mimeType=kind, buffer=raw))
+        room.get_by_placeholder('Write a message…').fill('Please check ' + name)
+        w.press('client', 'Send', room)
+        w.step(f'{kind} sent', 'client')
+        w.press('client', name, room)
+        page.get_by_alt_text('Page 1').wait_for()
+        w.step(f'{kind} preview', 'client')
+
+
+PLAN = {'certification project': (lifecycle, {}), 'draft project': (drafts, {}), 'guideline and chat files': (guideline, {})}

@@ -1,5 +1,6 @@
 package com.climatewallah.identity;
 
+import com.climatewallah.platform.web.Mailer;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -7,12 +8,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 class OtpDeliveryTest {
     @Test void onlyListedPeopleReceiveCodes() {
-        assertTrue(SmtpOtpDelivery.allowed("one@example.org","One@example.org"));
-        assertTrue(SmtpOtpDelivery.allowed("one@example.org, two@example.org","two@example.org"));
-        assertFalse(SmtpOtpDelivery.allowed("one@example.org,two@example.org","three@example.org"));
-        assertFalse(SmtpOtpDelivery.allowed("one@example.org","one@example.org,three@example.org"));
-        assertFalse(SmtpOtpDelivery.allowed("",""));
-        assertFalse(SmtpOtpDelivery.allowed(",","one@example.org"));
+        assertTrue(Mailer.listed("one@example.org","One@example.org"));
+        assertTrue(Mailer.listed("one@example.org, two@example.org","two@example.org"));
+        assertFalse(Mailer.listed("one@example.org,two@example.org","three@example.org"));
+        assertFalse(Mailer.listed("one@example.org","one@example.org,three@example.org"));
+        assertFalse(Mailer.listed("",""));
+        assertFalse(Mailer.listed(",","one@example.org"));
     }
 
     @Test void nothingIsSentWithoutTheSetting() {

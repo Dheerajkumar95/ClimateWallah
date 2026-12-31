@@ -21,6 +21,15 @@ class ContentAdminTest {
     @DynamicPropertySource static void config(DynamicPropertyRegistry props) {
         props.add("cw.catalog.identity-port",()->identity.getAddress().getPort());
         props.add("cw.catalog.database",()->NAME);
+        // The mail server is stopped on purpose. Delivery is covered by the browser comparison.
+        props.add("EMAIL_ENABLED",()->"true");
+        props.add("SMTP_HOST",()->"127.0.0.1");
+        props.add("SMTP_PORT",()->"1");
+        props.add("SMTP_USERNAME",()->"desk@example.org");
+        props.add("SMTP_PASSWORD",()->"synthetic");
+        props.add("CW_MAIL_PREVIEW_RECIPIENT",()->"desk@example.org");
+        props.add("FRONTEND_URL",()->"https://example.org");
+        props.add("cw.reminders.first",()->"PT24H");
         props.add("cw.catalog.uri",()->"mongodb://127.0.0.1:"+System.getenv().getOrDefault("CW_TEST_PORT","27017"));
     }
 
@@ -204,7 +213,11 @@ class ContentAdminTest {
             assertEquals(i==3?429:200,call("POST",path,contact.toJson(),null,false).statusCode());
         }
         assertEquals(200,call("POST","public/bookings",contact.toJson(),null,false).statusCode());
-        assertEquals(4,db.getCollection("outreach_outbox").countDocuments());
+        var mail=db.getCollection("outgoing_mail").find(new Document("desk",true)).into(new java.util.ArrayList<>());
+        assertEquals(4,mail.size());
+        assertEquals(1,mail.stream().filter(row->"New RES enquiry: New Discovery Call Booking".equals(row.get("subject"))).count());
+        assertEquals(3,mail.stream().filter(row->"New RES enquiry: Client".equals(row.get("subject"))).count());
+        assertTrue(mail.stream().allMatch(row->row.getString("text").contains("Email: test@example.com")));
         assertEquals(4,db.getCollection("leads").countDocuments(new Document("email","test@example.com")));
         db.getCollection("resources").insertOne(new Document("id","file").append("require_lead",true)
                 .append("status","published").append("file_url","/docs/guide.pdf"));

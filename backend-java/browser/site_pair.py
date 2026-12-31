@@ -15,7 +15,7 @@ from pathlib import Path
 
 HOST = 'cw.localhost'
 # Java sends codes only to a fixed list of addresses, so the people who register in a journey are named here.
-PEOPLE = [f'{who}@example.com' for who in ('client1', 'client2', 'new.client', 'late.client', 'invited', 'new.member', 'new.reviewer', 'new.auditor', 'reviewer1', 'auditor1')]
+PEOPLE = [f'{who}@example.com' for who in ('client1', 'client2', 'new.client', 'late.client', 'invited', 'new.member', 'new.reviewer', 'new.auditor', 'reviewer1', 'reviewer2', 'auditor1', 'auditor2')]
 # Headers that belong to one connection and must not be copied.
 HOP = {'connection', 'keep-alive', 'transfer-encoding', 'content-length', 'date', 'server', 'upgrade', 'te', 'trailer'}
 
@@ -164,7 +164,8 @@ class Mailbox:
                             rows.append(row[1:] if row.startswith(b'..') else row)
                         letter = message_from_bytes(b''.join(rows), policy=policy.default)
                         text = letter.get_body(('plain', 'html')).get_content()
-                        outer.letters.append(dict(sender=user, to=to, subject=str(letter['Subject']), text=text))
+                        outer.letters.append(dict(sender=user, to=to, subject=str(letter['Subject']), text=text,
+                                                  files=[(part.get_filename(), part.get_content_type(), len(part.get_payload(decode=True))) for part in letter.iter_attachments()]))
                         to = []
                         say('250 kept')
                     elif upper == 'QUIT':

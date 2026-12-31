@@ -1,6 +1,7 @@
 package com.climatewallah.certification;
 
 import java.util.*;
+import com.climatewallah.platform.web.Letters;
 import jakarta.servlet.http.*;
 import org.bson.Document;
 import org.springframework.context.annotation.Profile;
@@ -265,21 +266,34 @@ final class ProjectAdmin {
         }
         store.db.getCollection("review_assignments").insertOne(new Document("id",history.get("id")).append("project_id",id)
                 .append("reviewer_id",target).append("assigned_at",history.get("at")).append("assigned_by",a.id()));
+        boolean delivered=true;
         if (replace) {
             String name=named(p,"Project");
-            store.notice((String)previous,"Assignment ended",name+" · Your project access has ended.","info",null);
-            store.notice(target,"Project reassigned to you",name+" · Review the existing work and handover.","info","/reviewer/projects/"+id);
-            store.notice(p.getString("client_id"),"Reviewer changed",name+" · "+oldName+" → "+u.get("name"),"info","/portal/projects/"+id);
+            // The transfer is final at this point. A failed notice is reported and does not undo it.
+            try {
+                store.notice((String)previous,"Assignment ended",name+" · Your project access has ended.","info",null);
+                store.notice(target,"Project reassigned to you",name+" · Review the existing work and handover.","info","/reviewer/projects/"+id);
+                store.notice(p.getString("client_id"),"Reviewer changed",name+" · "+oldName+" → "+u.get("name"),"info","/portal/projects/"+id);
+            } catch (com.mongodb.MongoException failure) { delivered=false; }
             store.audit(a,"reviewer_reassigned",id,"Reviewer changed",new Document("before",previous).append("after",target));
         } else {
             store.notice(target,"New project assignment","You have been assigned to "+named(p,"a certification project")
                     +". Due: "+(b.get("due_date")==null?"not specified":b.get("due_date"))+".","info",null);
             store.notice(p.getString("client_id"),"Reviewer assigned","A reviewer has been assigned to "+named(p,"your project")+".","success",null);
+            // Drafts are prepared together in the application. A formal review also reaches both people by mail.
+            if (!draft) {
+                String letter="assigned-"+history.get("id");
+                store.letters.post(letter+"-reviewer",target,"New ClimateWallah review assignment",Letters.message(
+                        "You have been assigned to review {}. Due date: {}. Please sign in to begin the assessment.",
+                        named(p,"a certification project"),b.get("due_date")==null || "".equals(b.get("due_date"))?"not specified":b.get("due_date")),true);
+                store.letters.post(letter+"-client",p.getString("client_id"),"Reviewer assigned to your ClimateWallah project",Letters.message(
+                        "A reviewer has been assigned to {}. You can track progress from your portal dashboard.",named(p,"your project")),true);
+            }
             store.audit(a,"reviewer_assigned",id,"Reviewer assignment updated",new Document("reviewer_id",target)
                     .append("due_date",b.get("due_date")).append("priority",assignment.get("priority")));
         }
         var result=new Document("assigned",true).append("reassigned",replace);
-        return replace?result.append("ok",true).append("notifications_sent",true).append("assignment_version",revision+1):result;
+        return replace?result.append("ok",true).append("notifications_sent",delivered).append("assignment_version",revision+1):result;
     }
     @PostMapping("/admin/portal/projects/{project_id}/unassign")
     Document unassign(@PathVariable String project_id,@RequestAttribute("actor") Actor a,@RequestParam(defaultValue="0") long assignment_version) {

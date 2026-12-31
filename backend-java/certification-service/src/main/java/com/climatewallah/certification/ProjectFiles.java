@@ -6,10 +6,10 @@ import java.util.zip.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 import com.mongodb.client.gridfs.*;
-import javax.imageio.ImageIO;
 import org.apache.pdfbox.pdmodel.*;
 import jakarta.servlet.http.*;
 import org.bson.Document;
+import com.climatewallah.platform.web.*;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -211,45 +211,26 @@ final class ProjectFiles {
         throw new ResponseStatusException(NOT_FOUND);
     }
     @GetMapping("/uploads/evidence/preview/{pid}/{source}/{fid}")
-    Document preview(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestParam(defaultValue="1") int page,
+    ResponseEntity<Document> preview(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestParam(defaultValue="1") int page,
                      @RequestAttribute("actor") Actor a) {
         var room=Room.open(store,pid,a);
         var p=room.p();
-        require(source.equals("evidence"),NOT_FOUND);
-        var file=find(evidence(p),fid);
-        require(room.member()==null||room.permitted(file.get("criterion_id",""),"documents"),FORBIDDEN);
-        var bytes=read(p,file);
-        int pages=1;
-        java.awt.image.BufferedImage image;
-        try {
-            if (file.getString("filename").endsWith(".pdf")) {
-                try (var pdf=org.apache.pdfbox.Loader.loadPDF(bytes)) {
-                    pages=pdf.getNumberOfPages();
-                    require(page>0 && page<=pages,UNPROCESSABLE_ENTITY);
-                    var box=pdf.getPage(page-1).getCropBox();
-                    float max=Math.max(box.getWidth(),box.getHeight());
-                    require(max>0 && Float.isFinite(max),UNPROCESSABLE_ENTITY);
-                    image=new org.apache.pdfbox.rendering.PDFRenderer(pdf).renderImage(page-1,Math.min(3f,1400f/max));
-                }
-            } else {
-                require(page==1 && mime(file.getString("filename")).startsWith("image/"),UNPROCESSABLE_ENTITY);
-                try(var stream=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-                    var reader=ImageIO.getImageReaders(stream).next();
-                    try {
-                        reader.setInput(stream,true,true);
-                        int w=reader.getWidth(0),h=reader.getHeight(0);
-                        require((long)w*h<=24000000,UNPROCESSABLE_ENTITY);
-                        var params=reader.getDefaultReadParam();
-                        int factor=Math.max(1,(int)Math.ceil(Math.max(w,h)/1400d));
-                        params.setSourceSubsampling(factor,factor,0,0);
-                        image=reader.read(0,params);
-                    } finally { reader.dispose(); }
-                }
-            }
-            var out=new ByteArrayOutputStream();
-            ImageIO.write(image,"png",out);
-            return new Document("pages",pages).append("image",Base64.getEncoder().encodeToString(out.toByteArray()));
-        } catch(IOException|RuntimeException ex) { throw new ResponseStatusException(UNPROCESSABLE_ENTITY); }
+        String name;
+        byte[] bytes;
+        if (source.equals("chat")) {
+            room.need("read_chat");
+            var message=store.db.getCollection("room_messages").find(and(eq("project",pid),eq("id",fid))).first();
+            require(message!=null && message.get("key")!=null,NOT_FOUND,"Attachment no longer available.");
+            name=message.getString("filename");
+            bytes=RoomChat.stored(store,pid,message);
+        } else {
+            require(source.equals("evidence"),NOT_FOUND);
+            var file=find(evidence(p),fid);
+            require(room.member()==null||room.permitted(file.get("criterion_id",""),"documents"),FORBIDDEN);
+            name=file.getString("filename");
+            bytes=read(p,file);
+        }
+        return ResponseEntity.ok().header("Cache-Control","private, no-store").body(PagePreview.render(bytes,name,page));
     }
 
     private String person(Object id) {
@@ -311,32 +292,19 @@ final class ProjectFiles {
             lines.addAll((comment.isEmpty()?"No reviewer comments were recorded.":comment).lines().toList());
         }
         try (var pdf=new PDDocument();var stream=new ByteArrayOutputStream()) {
-            var font=new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA);
-            var wrapped=new ArrayList<String>();
-            for (var line:lines) {
-                String safe=Objects.toString(line,"").replaceAll("[^ -~]","?");
-                do {
-                    int end=Math.min(70,safe.length());
-                    int space=end<safe.length()?safe.lastIndexOf(' ',end):-1;
-                    if (space>0) end=space;
-                    wrapped.add(safe.substring(0,end));
-                    safe=space>0?safe.substring(end).stripLeading():safe.substring(end);
-                }
-                while(!safe.isEmpty());
+            var writer=new PdfText(pdf);
+            record Line(String text,int size) {}
+            var wrapped=new ArrayList<Line>();
+            for (int i=0;i<lines.size();i++) {
+                int size=i<2?16:10;
+                for (String part:writer.wrap(Objects.toString(lines.get(i),""),size,false,522)) wrapped.add(new Line(part,size));
             }
             for (int i=0;i<wrapped.size();i+=39) {
                 var page=new PDPage();
                 pdf.addPage(page);
                 try(var content=new PDPageContentStream(pdf,page)) {
-                    content.beginText();
-                    content.newLineAtOffset(45,740);
-                    content.setLeading(17);
-                    for (int k=i;k<Math.min(i+39,wrapped.size());k++) {
-                        content.setFont(font,k<2?16:10);
-                        content.showText(wrapped.get(k));
-                        content.newLine();
-                    }
-                    content.endText();
+                    for (int k=i;k<Math.min(i+39,wrapped.size());k++)
+                        writer.draw(content,wrapped.get(k).text(),45,740-(k-i)*17,wrapped.get(k).size(),false,java.awt.Color.BLACK);
                 }
             }
             pdf.save(stream);

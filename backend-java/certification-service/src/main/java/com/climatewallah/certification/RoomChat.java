@@ -114,13 +114,16 @@ final class RoomChat {
         read(pid,a).need("download");
         var m=messages().find(and(eq("project",pid),eq("id",mid))).first();
         require(m!=null&&m.get("key") instanceof org.bson.types.ObjectId,NOT_FOUND);
-        var f=bucket().find(and(eq("_id",m.get("key")),eq("metadata.project",pid),eq("filename",mid))).first();
-        require(f!=null&&f.getLength()<=10485760,NOT_FOUND);
-        var out=new java.io.ByteArrayOutputStream();
-        bucket().downloadToStream(f.getObjectId(),out);
         return ResponseEntity.ok().header("Content-Type","application/octet-stream").header("X-Content-Type-Options","nosniff")
                 .header("Content-Disposition",org.springframework.http.ContentDisposition.attachment()
-                        .filename(m.getString("filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(out.toByteArray());
+                        .filename(m.getString("filename"),java.nio.charset.StandardCharsets.UTF_8).build().toString()).body(stored(store,pid,m));
+    }
+    static byte[] stored(ProjectStore store,String pid,Document message){
+        var files=GridFSBuckets.create(store.db,"room_files");
+        var f=files.find(and(eq("_id",message.get("key")),eq("metadata.project",pid),eq("filename",message.get("id")))).first();
+        require(f!=null&&f.getLength()<=10485760,NOT_FOUND);
+        var out=new java.io.ByteArrayOutputStream();
+        files.downloadToStream(f.getObjectId(),out);return out.toByteArray();
     }
     @PutMapping("/collaboration/{pid}/tasks/{mid}")
     Document task(@PathVariable String pid,@PathVariable String mid,@RequestParam boolean done,@RequestAttribute("actor") Actor a){
