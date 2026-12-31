@@ -1,6 +1,6 @@
 # Phase 03: strict TypeScript
 
-The whole React application is now strict TypeScript. The work is based on PR #44, commit `c94bcca`. It changes no page, URL, style, API request or stored record, and it is not deployed. The split into microfrontends is planned in [microfrontends.md](microfrontends.md) and not built.
+The whole React application is now strict TypeScript. The work is based on PR #44. The baseline was measured at `c94bcca`; the later commits of that branch change only the browser comparison tool and are merged. It changes no page, URL, style, API request or stored record, and it is not deployed. The split into microfrontends is planned in [microfrontends.md](microfrontends.md) and not built.
 
 ## Result
 
