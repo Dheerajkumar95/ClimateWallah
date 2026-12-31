@@ -71,7 +71,7 @@ class Halt(Exception):
 
 class Report:
     def __init__(self):
-        self.steps, self.lock = [], threading.Lock()
+        self.steps, self.lock, self.last = [], threading.Lock(), time.time()
 
     def add(self, journey, step, actor, found, notes=(), writes=(), ops=()):
         open_, known = [], []
@@ -79,7 +79,10 @@ class Report:
             why = reviewed.reason(f'{journey}: {step}', kind, detail, ops)
             (known if why else open_).append([kind, detail] + ([why] if why else []))
         with self.lock:
-            self.steps.append(dict(journey=journey, step=step, actor=actor, differences=open_, reviewed=known, both=sorted(set(notes)), writes=sorted(writes)))
+            took, self.last = round(time.time() - self.last, 1), time.time()
+            if took > 40:
+                print(f'  slow: {journey}: {step} [{actor}] {took:.0f}s', flush=True)
+            self.steps.append(dict(seconds=took, journey=journey, step=step, actor=actor, differences=open_, reviewed=known, both=sorted(set(notes)), writes=sorted(writes)))
         if open_:
             print(f'  ! {journey}: {step} [{actor}]', *(f'\n      {k}: {d[:260]}' for k, d in open_[:6]), flush=True)
 
