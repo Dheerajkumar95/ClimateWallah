@@ -835,4 +835,14 @@ class EnergyHttpTest {
         assertEquals("issued",db.getCollection("energy_reviews").find().first().get("status"));
         assertEquals(409,call("POST",path,body.toJson(),"auditor",true).statusCode());
     }
+
+    @Test void separateExpertAndStandardPricesAreEnforced() throws Exception {
+        billingConfig().insertOne(new Document("id","billing").append("paid_mode",true)
+                .append("energy_standard_paise",0).append("energy_expert_paise",5000));
+        var path="audits/"+post("audits",new Document("name","HQ").append("city","Delhi").append("start","2026-01")).getString("id");
+        var request=new Document("action","request_expert").append("confirmed",true);
+        assertEquals(402,call("PUT",path+"/draft-work",request.toJson(),"enabled",true).statusCode());
+        assertEquals(200,call("POST",path+"/submit","{}","enabled",true).statusCode());
+        assertEquals("submitted",db.getCollection("energy_audits").find().first().get("status"));
+    }
 }

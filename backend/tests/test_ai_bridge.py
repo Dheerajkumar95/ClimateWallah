@@ -122,3 +122,34 @@ class BillBridgeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.json()["data"], {"provider": "Example"})
                 self.assertEqual(result.headers["cache-control"], "no-store")
                 local.assert_called_once()
+
+
+class AuditLifecycleBridgeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_review_rejects_incomplete_and_mixed_accounts(self):
+        key = "r" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/review"
+                payload = sample()
+                self.assertEqual(401, (await client.post(route, json=payload)).status_code)
+                client.headers["Authorization"] = "Bearer " + key
+                response = await client.post(route, json=payload)
+                self.assertEqual(1440, response.json()["analysis"]["total_kwh"])
+                payload["bills"][0]["data"]["account"] = "other"
+                self.assertEqual(422, (await client.post(route, json=payload)).status_code)
+                payload["bills"].pop(0)
+                self.assertEqual(422, (await client.post(route, json=payload)).status_code)
+
+    async def test_settings_and_scan_fail_closed(self):
+        key = "s" * 40
+        with patch.dict(os.environ, CW_AI_BRIDGE_TOKEN=key, CW_AI_ENABLE_GEMINI="false", DB_NAME="wrong"):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                route = "/internal/v1/settings"
+                self.assertEqual(401, (await client.post(route, json={})).status_code)
+                client.headers["Authorization"] = "Bearer " + key
+                self.assertEqual(503, (await client.post(route, json={"action": "read"})).status_code)
+                route = "/internal/v1/label"
+                headers = {"Content-Type": "image/jpeg"}
+                self.assertEqual(400, (await client.post(route, content=b"bad", headers=headers)).status_code)
+                headers["X-Owner-Consent"] = "true"
+                self.assertEqual(503, (await client.post(route, content=b"\xff\xd8", headers=headers)).status_code)

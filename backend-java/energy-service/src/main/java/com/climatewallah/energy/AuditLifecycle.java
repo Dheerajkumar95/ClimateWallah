@@ -143,15 +143,22 @@ final class AuditLifecycle {
         check(settings!=null && settings.get("paid_mode") instanceof Boolean,SERVICE_UNAVAILABLE);
         return settings;
     }
-    private boolean fee(Document a,boolean expert) {
+    private boolean fee(Document a,Actor actor,boolean expert) {
         var payment=nested(a,"review_payment");
         if ("paid".equals(payment.get("status"))) {
             check(!expert || "expert".equals(nested(payment,"quote").getOrDefault("service","expert")),CONFLICT);
             return false;
         }
         if (!expert && (yes(a,"complimentary_submission") || yes(nested(a,"expert_request"),"complimentary"))) return true;
-        check(!yes(policy(),"paid_mode"),PAYMENT_REQUIRED);
-        return true;
+        if (actor.role().equals("client") && "climatewallah-showcase-v04".equals(actor.batch())
+                && actor.batch().equals(a.get("demo_batch_id")) && yes(a,"is_demo")
+                && "demo_waived".equals(payment.get("status")) && "demonstration".equals(payment.get("provider"))
+                && payment.get("amount_paise") instanceof Number amount && amount.doubleValue()==0) return true;
+        var settings=policy();
+        if (!yes(settings,"paid_mode")) return true;
+        Object price=settings.getOrDefault(expert?"energy_expert_paise":"energy_standard_paise",0);
+        check(price instanceof Number n && n.doubleValue()==0,PAYMENT_REQUIRED);
+        return expert;
     }
 
     @PutMapping("/audits/{id}/draft-work")
@@ -168,7 +175,7 @@ final class AuditLifecycle {
                 check(yes(body,"confirmed"),UNPROCESSABLE_ENTITY);
                 check(!assigned && !expert && !yes(a,"under_configuration") && !yes(nested(a,"template_snapshot"),"under_configuration"),CONFLICT);
                 patch.append("draft_authorized",true).append("draft_submit",false).append("draft_stage","Awaiting assignment")
-                        .append("expert_request",new Document("complimentary",fee(a,true)).append("by",actor.id())
+                        .append("expert_request",new Document("complimentary",fee(a,actor,true)).append("by",actor.id())
                                 .append("at",now()).append("role","auditor").append("note",note));
                 title="Expert assistance requested";
             }
@@ -183,7 +190,7 @@ final class AuditLifecycle {
                 check(owner && assigned,FORBIDDEN);
                 version(a,body);
                 boolean grant=action.equals("allow_submit");
-                if (grant) { check(yes(a,"auditor_edit"),CONFLICT); fee(a,false); }
+                if (grant) { check(yes(a,"auditor_edit"),CONFLICT); fee(a,actor,false); }
                 patch.append("draft_submit",grant);
                 title=grant?"Submission allowed":"Submission disabled";
             }
@@ -239,7 +246,8 @@ final class AuditLifecycle {
         check(yes(person,"active") && "approved".equals(person.get("auditor_status")),BAD_REQUEST);
         check(Objects.equals(workspace.batch(a),workspace.batch(person)),FORBIDDEN);
         var settings=policy();
-        if (yes(settings,"paid_mode") && !yes(person,"is_demo")) {
+        var price=(Number)settings.getOrDefault("auditor_monthly_plan_paise",settings.getOrDefault("reviewer_monthly_plan_paise",29900));
+        if (yes(settings,"paid_mode") && !yes(person,"is_demo") && price.longValue()>0) {
             var sub=nested(person,"subscription");
             try {
                 check("active".equals(sub.get("status")) && Instant.parse(Objects.toString(sub.get("ends_at"),"")).isAfter(Instant.now()),CONFLICT);
@@ -304,7 +312,7 @@ final class AuditLifecycle {
         var fields=new Document("status",assigned?"assigned":"submitted").append("auditor_edit",false)
                 .append("draft_authorized",false).append("draft_submit",false).append("draft_stage","")
                 .append("submitted_by",actor.id()).append("submitted_at",at).append("updated_at",at)
-                .append("complimentary_submission",fee(a,false));
+                .append("complimentary_submission",fee(a,actor,false));
         activity.change("energy_audits",guard(a),new Document("$set",fields),
                 EnergyActivity.event(a,actor,"Audit submitted",new Document(),assigned?"Audit submitted for review":null));
         return new Document("ok",true);
