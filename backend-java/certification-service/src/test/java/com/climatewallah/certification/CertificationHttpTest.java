@@ -91,4 +91,62 @@ class CertificationHttpTest {
         call("DELETE",base,"client",new Document("confirmation","DELETE").toJson(),200);
         call("GET",base,"client","",404);
     }
+
+    String simple() throws Exception {
+        var credit=new Document("id","c").append("code","C").append("name","Credit").append("max_owner",100);
+        var category=new Document("id","s").append("name","Section").append("criteria",List.of(credit))
+                .append("max_points",new Document("owner",100));
+        var tpl=new Document("categories",List.of(category)).append("total_max",new Document("owner",100));
+        store.db.getCollection("certification_checklists").insertOne(new Document("certification_code","IGBC")
+                .append("project_type","Commercial").append("status","published").append("published_template",tpl));
+        var id=create().getString("id");
+        var input=new Document("responses",new Document("c",new Document("claimed_points",70)));
+        call("PUT","client/projects/"+id+"/responses","client",input.toJson(),200);
+        store.users.insertOne(new Document("id","reviewer").append("name","Reviewer").append("role","reviewer").append("active",true));
+        call("POST","client/projects/"+id+"/submit","client","{}",200);
+        call("POST","client/projects/"+id+"/submit","client","{}",409);
+        var assignment=new Document("reviewer_id","reviewer").append("project_id",id);
+        call("POST","admin/portal/assign","admin",assignment.toJson(),200);
+        call("POST","admin/portal/assign","admin",assignment.toJson(),409);
+        return id;
+    }
+    String version(String id) {
+        return store.projects.find(new Document("id",id)).first().getString("updated_at");
+    }
+    @Test void correctionAndFinalization() throws Exception {
+        var id=simple();
+        var review="reviewer/projects/"+id;
+        var finalPath="admin/portal/projects/"+id+"/finalize";
+        call("POST",review+"/forward","reviewer","{}",409);
+        call("POST",finalPath,"admin","{}",409);
+        var request=new Document("version",version(id)).append("action","request").append("feedback","Recheck");
+        String path="collaboration/"+id+"/decision/c";
+        call("POST",path,"reviewer",request.toJson(),200);
+        call("POST",path,"reviewer",request.toJson(),409);
+        var reply=new Document("response",new Document("claimed_points",65)).append("reply","Updated").append("version",version(id));
+        call("POST","collaboration/"+id+"/correction/c","client",reply.toJson(),200);
+        call("POST",review+"/forward","reviewer","{}",409);
+        var partial=new Document("action","partial").append("points",60).append("feedback","Adjusted").append("version",version(id));
+        call("POST",path,"reviewer",partial.toJson(),200);
+        call("POST",review+"/forward","reviewer","{}",200);
+        var decision=new Document("decision","certified").append("certificate",new Document("number","CW-TEST"));
+        call("POST",finalPath,"admin",decision.toJson(),422);
+        decision.put("final",new Document("c",new Document("final_points",60)));
+        call("POST",finalPath,"admin",decision.toJson(),200);
+        call("POST",finalPath,"admin",decision.toJson(),409);
+        var result=Document.parse(call("GET","client/projects/"+id,"client","",200).body());
+        assertEquals("certified",result.get("status"));
+        assertFalse(result.containsKey("reviewer_recommendations"));
+    }
+    @Test void reviewerDirectoryAndAssignmentRevocation() throws Exception {
+        var id=simple();
+        call("GET","admin/portal/dashboard","client","",403);
+        for (String path:List.of("dashboard","analytics","reviewers","reviewers/reviewer","certification-projects",
+                "certification-projects/assignment/options","certification-projects/"+id))
+            call("GET","admin/portal/"+path,"admin","",200);
+        call("DELETE","admin/portal/reviewers/reviewer","admin","",409);
+        call("POST","admin/portal/projects/"+id+"/unassign?assignment_version=1","admin","{}",200);
+        call("GET","reviewer/projects/"+id,"reviewer","",404);
+        call("DELETE","admin/portal/reviewers/reviewer","admin","",200);
+    }
 }
