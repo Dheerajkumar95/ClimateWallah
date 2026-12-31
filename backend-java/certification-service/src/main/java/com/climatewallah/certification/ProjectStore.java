@@ -36,6 +36,13 @@ final class ProjectStore {
             projects.createIndex(new Document("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             projects.createIndex(new Document("reviewer_id",1).append("submitted_at",-1));
             projects.createIndex(new Document("client_id",1).append("created_at",-1));
+            var messages=db.getCollection("room_messages");
+            messages.createIndex(new Document("project",1).append("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
+            for(var key:List.of("created_at","changed_at")){
+                messages.createIndex(new Document("project",1).append("kind",1).append(key,-1).append("id",-1));
+                messages.createIndex(new Document("project",1).append(key,-1).append("id",-1));
+            }
+            identity.getCollection("team_members").createIndex(new Document("owner",1).append("status",1).append("uid",1));
         }
     }
     void auth(HttpServletRequest req,HttpServletResponse resp) {

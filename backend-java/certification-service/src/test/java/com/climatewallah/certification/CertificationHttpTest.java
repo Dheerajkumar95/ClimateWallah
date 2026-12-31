@@ -162,13 +162,16 @@ class CertificationHttpTest {
         return http.send(req,HttpResponse.BodyHandlers.ofByteArray());
     }
     HttpResponse<String> upload(String id,String query) throws Exception {
+        return photo("client/projects/"+id+"/files?criterion_id=gnb4-ssp-mr-1&"+query,"client");
+    }
+    HttpResponse<String> photo(String path,String who) throws Exception {
         var image=new java.awt.image.BufferedImage(8,6,java.awt.image.BufferedImage.TYPE_INT_RGB);
         var out=new java.io.ByteArrayOutputStream();
         out.write("--cw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".getBytes());
         javax.imageio.ImageIO.write(image,"png",out);
         out.write("\r\n--cw--\r\n".getBytes());
-        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/client/projects/"+id+"/files?criterion_id=gnb4-ssp-mr-1&"+query))
-                .header("Cookie","access_token=client; csrf_token=test").header("X-CSRF-Token","test")
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
+                .header("Cookie","access_token="+who+"; csrf_token=test").header("X-CSRF-Token","test")
                 .header("Content-Type","multipart/form-data; boundary=cw").POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())).build();
         return http.send(req,HttpResponse.BodyHandlers.ofString());
     }
@@ -257,5 +260,34 @@ class CertificationHttpTest {
         call("POST",team+"accept","other","",409);
         call("POST",team+"resend","client","",200);
         call("POST",team+"accept","other","",404);
+    }
+    @Test void separateFeedsAndTaskState() throws Exception {
+        String path="collaboration/"+create().getString("id")+"/";
+        call("POST",path+"messages?body=hello","client","",200);
+        var meeting=Document.parse(call("POST",path+"messages?kind=Meeting&body=review&due=2099-01-01T10:00:00Z","client","",200).body());
+        call("PUT",path+"tasks/"+meeting.get("id")+"?done=true","client","",409);
+        var feed=Document.parse(call("GET",path+"feed?kind=Message","admin","",200).body());
+        assertEquals(1,rows(feed,"rows").size());
+        assertEquals(2,feed.getList("unread",String.class).size());
+        call("PUT",path+"receipts","admin",new Document("ids",List.of(meeting.get("id"))).append("seen",true).toJson(),200);
+        var poll=Document.parse(call("GET",path+"feed?kind=Message&revision="+feed.get("revision"),"admin","",200).body());
+        assertTrue(yes(poll,"unchanged"));
+        assertEquals(List.of("Message"),poll.get("unread"));
+        call("GET",path+"feed?kind=Message&revision="+feed.get("revision"),"other","",404);
+        var item=Document.parse(call("POST",path+"messages?kind=Action&body=review","client","",200).body());
+        String action=path+"tasks/"+item.get("id")+"?done=";
+        call("PUT",action+"true","admin","",200);
+        call("PUT",action+"true","admin","",409);
+        assertEquals(1,rows(Document.parse(call("GET",path+"agenda?closed=true","client","",200).body()),"items").size());
+        call("PUT",action+"false","admin","",200);
+    }
+    @Test void chatFileScope() throws Exception {
+        String path="collaboration/"+create().getString("id")+"/";
+        var result=photo(path+"messages","client");
+        assertEquals(200,result.statusCode(),result.body());
+        String file=path+"messages/"+Document.parse(result.body()).get("id")+"/file";
+        assertEquals(200,download(file,"client").statusCode());
+        assertEquals(404,download(file,"other").statusCode());
+        assertFalse(call("GET",path+"messages","client","",200).body().contains("key"));
     }
 }

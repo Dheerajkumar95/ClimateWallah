@@ -53,7 +53,7 @@ final class ProjectFiles {
             default -> throw new ResponseStatusException(BAD_REQUEST);
         };
     }
-    private static void inspect(String ext,byte[] bytes) {
+    static void inspect(String ext,byte[] bytes) {
         var magic=new String(bytes,0,Math.min(12,bytes.length),java.nio.charset.StandardCharsets.ISO_8859_1);
         require(switch(ext) {
             case ".pdf" -> magic.startsWith("%PDF-");
