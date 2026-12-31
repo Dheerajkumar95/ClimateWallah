@@ -105,4 +105,69 @@ class PaymentsHttpTest {
         assertEquals(11800,number(Document.parse(call("GET",path,"client",null,200)),"total_paise",0));
         assertEquals(23600,number(Prices.service(b,b.policy(),b.projects(false).find().first(),false,true),"total_paise",0));
     }
+    String sign(String secret,String body)throws Exception{
+        var mac=javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(Gateway.bytes(secret),"HmacSHA256"));
+        return HexFormat.of().formatHex(mac.doFinal(Gateway.bytes(body)));
+    }
+    void webhook(String event,String type,Document value,int code)throws Exception{
+        var payload=new Document("event",event).append("payload",new Document(type,new Document("entity",value)));
+        String raw=payload.toJson();
+        var request=req("webhooks/razorpay","none").header("X-Razorpay-Signature",sign("fixturehook",raw))
+                .POST(HttpRequest.BodyPublishers.ofString(raw)).build();
+        var res=http.send(request,HttpResponse.BodyHandlers.ofString());
+        assertEquals(code,res.statusCode(),res.body());
+    }
+    @Test void checkoutReplayWrongAmountAndRefund()throws Exception{
+        String path="client/projects/hq/payment-order";
+        var data=new Document("service","expert").append("expected_paise",23600);
+        call("POST",path,"client",data,409);
+        assertEquals(0,b.orders.countDocuments());
+        live();
+        var tier=new Document("id","a").append("label","A").append("max_sqft",20000).append("base_paise",10000).append("expert_paise",20000);
+        call("PUT","admin/portal/billing-settings","admin",new Document("area_tiers",List.of(tier)),200);
+        call("POST",path,"other",data,404);
+        call("POST",path,"client",new Document(data).append("expected_paise",1),409);
+        var order=Document.parse(call("POST",path,"client",data,200));
+        String oid=order.getString("order_id"),id=order.getString("internal_id");
+        assertEquals(oid,Document.parse(call("POST",path,"client",data,200)).get("order_id"));
+        assertEquals(1,b.orders.countDocuments());
+        call("GET","payments/orders/"+id+"/status","other",null,404);
+        payment=new Document("id","pay_capture").append("status","captured").append("order_id",oid).append("amount",400).append("currency","INR");
+        var proof=new Document("razorpay_order_id",oid).append("razorpay_payment_id","pay_capture").append("razorpay_signature","0".repeat(64));
+        call("POST","payments/verify","client",proof,400);
+        proof.put("razorpay_signature",sign("fixturesecret",oid+"|pay_capture"));
+        call("POST","payments/verify","client",proof,409);
+        webhook("payment.failed","payment",payment,200);
+        payment.put("amount",23600);
+        call("POST","payments/verify","client",proof,200);
+        webhook("order.paid","payment",payment,200);
+        webhook("payment.failed","payment",payment,200);
+        assertEquals("paid",b.orders.find().first().get("status"));
+        assertEquals("paid",doc(b.projects(false).find().first(),"review_payment").get("status"));
+        call("GET","client/invoices/"+id+"/pdf","other",null,404);
+        var pdf=http.send(req("client/invoices/"+id+"/pdf","client").build(),HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200,pdf.statusCode());assertEquals((byte)'%',pdf.body()[0]);
+        var refund=new Document("id","rfnd_123").append("payment_id","pay_capture").append("amount",5000).append("status","processed").append("currency","INR");
+        webhook("refund.processed","refund",refund,200);
+        webhook("refund.processed","refund",refund,200);
+        webhook("refund.processed","refund",new Document(refund).append("id","rfnd_2").append("amount",19000),409);
+        assertEquals(5000,number(b.orders.find().first(),"refunded_paise",0));
+    }
+    @Test void duplicateCallbacksDoNotExtendPlanTwice()throws Exception{
+        live();
+        for(String role:List.of("reviewer","auditor")){
+            String url=role.equals("reviewer")?"reviewer/plan-order":"professional/auditor-order";
+            var input=new Document("expected_days",30).append("expected_limit",0).append("expected_paise",35282);
+            var order=Document.parse(call("POST",url,role,input,200));
+            var paid=new Document("order_id",order.get("order_id")).append("amount",35282).append("currency","INR")
+                    .append("status","captured").append("id","pay_"+role);
+            webhook("payment.captured","payment",paid,200);
+            webhook("payment.captured","payment",paid,200);
+            var u=b.users.find(new Document("id",role)).first();
+            assertEquals(1,u.getList("applied_plan_orders",String.class).size());
+            call("POST",url,role,input,409);
+            assertTrue(yes(Document.parse(call("GET","professional/plan",role,null,200)),"active"));
+        }
+    }
 }
