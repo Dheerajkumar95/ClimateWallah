@@ -13,6 +13,10 @@ export PYTHONDONTWRITEBYTECODE=1
 failed=0
 for group in "${groups[@]}"; do
   echo "== $group"
+  if [[ "$group" == editing ]]; then  # Needs its own build, see README.md.
+    python3 editing.py --shots "$out/shots" --logs "$out/logs-$group" || failed=1
+    continue
+  fi
   python3 main.py "$group" --out "$out/$group.json" --shots "$out/shots" --logs "$out/logs-$group" || failed=1
 done
 exit "$failed"

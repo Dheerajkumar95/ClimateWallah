@@ -599,4 +599,107 @@ class CertificationHttpTest {
         assertEquals(1,ledger.countDocuments());
         assertEquals("approved",ledger.find().first().get("status"));
     }
+
+    private static Document steps(Document... steps){return new Document("steps",List.of(steps));}
+    private static final Document HIDE=new Document("action","hide").append("boxes",List.of(List.of(0,0,.5,1)));
+    private Document evidence(String id){return rows(doc(store.projects.find(new Document("id",id)).first(),"evidence"),"gnb4-ssp-mr-1").getFirst();}
+    private long stored(String id){return store.db.getCollection("certification_files.files").countDocuments(new Document("metadata.project_id",id));}
+
+    @Test void editedEvidenceKeepsTheOriginalAndNamesTheChange() throws Exception {
+        String id=create().getString("id");
+        var file=Document.parse(upload(id,"stage=Certification").body());
+        var original=download(file.getString("url").substring(5),"client").body();
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("evidence.gnb4-ssp-mr-1.0.status","approved")));
+        String edit="collaboration/"+id+"/files/"+file.get("id")+"/edit";
+        var preview=Document.parse(call("POST",edit+"/preview","client",steps(HIDE).toJson(),200).body());
+        assertEquals(List.of("1 area hidden"),preview.get("changes"));
+        assertEquals(1,stored(id),"a preview stores nothing");
+        call("POST",edit,"client",steps().toJson(),422);
+        call("POST",edit,"client",new Document("steps",List.of("x")).toJson(),422);
+        call("POST",edit,"client",steps(new Document("action","hide").append("boxes",List.of(List.of(0,0,9,9)))).toJson(),422);
+        for(var who:Map.of("other",404,"reviewer",404,"admin",403).entrySet())for(var part:List.of("","/preview","/plan","/restore"))
+            call("POST",edit+part,who.getKey(),steps(HIDE).toJson(),who.getValue());
+
+        var saved=Document.parse(call("POST",edit,"client",steps(HIDE).toJson(),200).body());
+        assertEquals("photo (edited).png",saved.get("original_name"));
+        assertEquals("pending",saved.get("status"),"an edited file needs a new review");
+        assertEquals(file.get("stage"),saved.get("stage"));
+        var change=rows(doc(saved,"edited"),"changes").getFirst();
+        assertEquals("client",change.get("by"));
+        assertNotNull(change.get("at"));
+        assertEquals(List.of("1 area hidden"),change.get("steps"));
+        assertEquals(file.get("url"),doc(change,"file").get("url"));
+        call("POST",edit,"client",steps(HIDE).toJson(),404);
+
+        String next="collaboration/"+id+"/files/"+saved.get("id")+"/edit";
+        var second=Document.parse(call("POST",next,"client",steps(new Document("action","rotate").append("angle",90)).toJson(),200).body());
+        assertEquals("photo (edited).png",second.get("original_name"));
+        assertEquals(3,stored(id));
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("reviewer_id","reviewer").append("status","under_review")));
+        assertArrayEquals(original,download(file.getString("url").substring(5),"reviewer").body(),"the reviewer can open the original");
+        assertEquals(200,download("uploads/evidence/preview/"+id+"/evidence/"+file.get("id"),"reviewer").statusCode());
+        assertEquals(404,download(file.getString("url").substring(5),"other").statusCode());
+        call("POST","collaboration/"+id+"/files/"+second.get("id")+"/edit","client",steps(HIDE).toJson(),403);
+        call("POST","collaboration/"+id+"/files/"+second.get("id")+"/edit","reviewer",steps(HIDE).toJson(),403);
+        var history=call("GET","collaboration/"+id+"/activity","client","",200).body();
+        assertTrue(history.contains("Evidence edited") && history.contains("Turned by 90"));
+        assertTrue(call("GET","collaboration/"+id+"/readiness","client","",200).body().contains("Edited in ClimateWallah"));
+
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("status","draft")));
+        var restored=Document.parse(call("POST","collaboration/"+id+"/files/"+second.get("id")+"/edit/restore","client","{}",200).body());
+        assertEquals("photo.png",restored.get("original_name"));
+        assertNull(restored.get("edited"));
+        assertArrayEquals(original,download(restored.getString("url").substring(5),"client").body());
+        assertEquals(1,stored(id));
+        call("POST","collaboration/"+id+"/files/"+restored.get("id")+"/edit/restore","client","{}",409);
+    }
+
+    @Test void editedMediaCanBeRemovedWithAllVersions() throws Exception {
+        String id=create().getString("id");
+        var file=Document.parse(photo("client/projects/"+id+"/files?scope=media","client").body());
+        var saved=Document.parse(call("POST","collaboration/"+id+"/files/"+file.get("id")+"/edit","client",steps(HIDE).toJson(),200).body());
+        assertEquals(2,stored(id));
+        assertEquals("media",saved.get("scope"));
+        call("DELETE","client/projects/"+id+"/files/"+saved.get("id"),"client","",200);
+        assertEquals(0,stored(id));
+    }
+
+    @Test void reusedEditedEvidenceStaysMarked() throws Exception {
+        String src=create().getString("id"),target=create().getString("id");
+        var file=Document.parse(upload(src,"stage=Certification").body());
+        var original=download(file.getString("url").substring(5),"client").body();
+        var saved=Document.parse(call("POST","collaboration/"+src+"/files/"+file.get("id")+"/edit","client",steps(HIDE).toJson(),200).body());
+        call("POST","collaboration/"+target+"/reuse/"+src+"/"+saved.get("id"),"client","",200);
+        var copy=evidence(target);
+        var from=doc(rows(doc(copy,"edited"),"changes").getFirst(),"file");
+        assertNotEquals(file.get("id"),from.get("id"));
+        assertArrayEquals(original,download(from.getString("url").substring(5),"client").body());
+        assertEquals(2,stored(target));
+    }
+
+    @Test void teamMembersEditOnlyWhatTheyMayReplace() throws Exception {
+        String id=create().getString("id"),path="collaboration/"+id+"/",team=teamInvite();
+        call("POST",team+"accept","other","",200);
+        var owners=Document.parse(upload(id,"stage=Certification").body());
+        var grant=new Document("uid","other").append("level","contributor");
+        call("PUT",path+"access","client",new Document("version",version(id)).append("assignments",List.of(grant)).toJson(),200);
+        call("POST",path+"accept","other","",200);
+        call("POST",path+"files/"+owners.get("id")+"/edit","other",steps(HIDE).toJson(),403);
+        assertEquals(200,photo(path+"contribute/file?key=gnb4-ssp-mr-1","other").statusCode());
+        var own=rows(doc(store.projects.find(new Document("id",id)).first(),"evidence"),"gnb4-ssp-mr-1").getLast();
+        call("POST",path+"files/"+own.get("id")+"/edit","other",steps(HIDE).toJson(),200);
+        assertTrue(call("GET",path+"activity","other","",200).body().contains("Evidence edited"));
+    }
+
+    @Test void aiHelpNeedsConsentAndIsOnlyAProposal() throws Exception {
+        String id=create().getString("id");
+        var file=Document.parse(upload(id,"stage=Certification").body());
+        String plan="collaboration/"+id+"/files/"+file.get("id")+"/edit/plan";
+        var ask=new Document("instruction","Hide the phone number");
+        call("POST",plan,"client",ask.toJson(),403);
+        call("POST",plan,"client",ask.append("consent",true).toJson(),503);
+        store.projects.updateOne(new Document("id",id),new Document("$set",new Document("is_demo",true)));
+        call("POST",plan,"client",ask.toJson(),403);
+        assertEquals(1,stored(id));
+    }
 }

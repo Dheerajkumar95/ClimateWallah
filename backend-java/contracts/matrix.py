@@ -8,7 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'docs/phase02/contract-matrix.json'
 CALL = re.compile(r'\b(?:api|axios|http|client)\s*\.\s*(get|post|put|patch|delete)\s*(?:<[^()]*?>)?\(', re.I)
+EDITING = 'New editing of stored files. FastAPI has none. The frontend calls it in a build with REACT_APP_FILE_EDITING=true.'
 SPRING_ONLY = {
+    **{f'POST /api/{base}/edit{part}': EDITING for base in ('collaboration/{pid}/files/{fid}', 'energy/audits/{id}/documents/{did}')
+       for part in ('', '/plan', '/preview', '/restore')},
     'POST /api/admin/portal/transactions/{id}/cancel': 'New administrator action for an unpaid checkout. Full administrators only. No frontend caller.',
     'POST /api/admin/portal/transactions/{id}/refund': 'New administrator action that asks the provider for a refund. Full administrators only. No frontend caller.',
 }

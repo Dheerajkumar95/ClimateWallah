@@ -16,6 +16,8 @@ A MongoDB without authentication must listen on 127.0.0.1:27017. `verify.sh resu
 
 The run needs `openssl` for a certificate that exists only during the run, and several GB of memory for the two backends and browsers.
 
+`verify.sh results editing` plays the file editor. FastAPI does not have it, so only the Java side plays, and each step must be free of browser errors, refused requests and horizontal overflow. It needs a build with `REACT_APP_FILE_EDITING=true`. `planner.py` starts the real AI worker with fixed answers in place of the provider.
+
 ## Safety
 
 * All sites, the mailbox and the payment provider listen on loopback. The seed holds invented people at example.com and example.org.
