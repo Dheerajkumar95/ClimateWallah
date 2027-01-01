@@ -40,6 +40,7 @@ EXPECTED = [(re.compile(op), re.compile(detail), reason) for op, detail, reason 
     ('GET /api/(admin/portal/(reviewers|clients|reviewer-applications).*|energy/auditors)',
      r'(\[\])?/(applied_plan_orders|profile_updated_at|dashboard_preferences|deleted_at|deleted_by|password_updated_at|approved_by|decision_at|decision_by|requires_subscription|subscription|payout_profile) missing in Java',
      'Internal field. The page of this list does not read it.'),
+    ('GET /api/reviewer/account', '^(/profile/(applied_plan_orders|profile_updated_at|dashboard_preferences|password_updated_at) missing in Java|/limit value)', 'Internal fields. No limit applies while paid mode is off.'),
     ('GET /api/auth/me', '/requires_subscription only in Java', 'Added field.'),
 ]]
 
@@ -169,7 +170,8 @@ def rehearse(folder, logs, only):
         for table, field in (('users', 'email'), ('admins', 'login_id')):
             stack.old[table].update_many({field: {'$in': list(ACTORS.values())}}, {'$set': {'password_hash': known}})
         # The accounting journey writes three bare projects, which the lists of FastAPI cannot show.
-        stack.old.certification_projects.update_many({'project_type': {'$exists': False}}, {'$set': {'project_type': 'Commercial'}})
+        for day, bare in enumerate(stack.old.certification_projects.find({'project_type': {'$exists': False}}).sort('id', 1), 1):
+            stack.old.certification_projects.update_one({'_id': bare['_id']}, {'$set': {'project_type': 'Commercial', 'created_at': f'2026-01-0{day}', 'updated_at': f'2026-01-0{day}'}})
         from scenarios import pdf, png
         for actor in ACTORS:
             stack.legacy.login(actor)

@@ -44,4 +44,6 @@ These errors were corrected before this was handed over:
 - **Time and size.** The data is small.
 - **The real server**: its Nginx, certificate, firewall, memory and disk.
 - **Mail, Gemini, SMS and Razorpay** with real accounts.
-- **A browser on the containers.** The browser journeys run against the same services outside of containers, in their own jobs. Here the requests are sent without a browser.
+- **All pages in a browser on the containers.** The complete browser journeys run against the same services outside of containers, in their own jobs. On the containers, a browser opened one or two pages each as client, reviewer and administrator.
+
+Tried by hand on 1 January 2027, not part of the script: after a restart of Docker all containers came back on their own, and `cw database`, `cw start` and `cw smoke` passed. The Nginx states passed in front of the running containers (`deploy/docker/host/test.sh PORT`). The systemd units were not run.
