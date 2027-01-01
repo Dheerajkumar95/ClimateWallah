@@ -31,7 +31,6 @@ beforeEach(() => {
   (global as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-  window.confirm = jest.fn(() => true);
   URL.createObjectURL = jest.fn(() => 'blob:test-pdf'); URL.revokeObjectURL = jest.fn();
   api.put.mockResolvedValue({data: {ok: true}});
   api.get.mockResolvedValue({data: new Blob(['%PDF-test'], {type: 'application/pdf'})});
@@ -49,6 +48,7 @@ test('a concurrent bill revision preserves unsaved values and blocks confirmatio
   expect(button('Confirm bill values')!.disabled).toBe(true);
   expect(api.put).not.toHaveBeenCalled();
   await click(button('Reload bill values'));
+  await click(document.querySelector('[data-testid="ask-confirm"]'));
   expect(field('Energy (kWh)')!.value).toBe('220');
   expect(button('Confirm bill values')!.disabled).toBe(false);
   expect(container.querySelector('[role="alert"]')).toBeNull();

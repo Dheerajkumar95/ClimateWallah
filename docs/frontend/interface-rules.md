@@ -12,7 +12,7 @@ Use `Popup` from `frontend/src/theme/Popup.tsx`, or `Panel`, `Modal`, `ConfirmDi
 * The title and the close button stay visible. Long content scrolls inside. Put the actions into `footer`, so that they stay visible too.
 * `busy` blocks closing while a request runs.
 
-`ask` and `askText` in `theme/ask.tsx` replace `window.confirm` and `window.prompt`. Only the warnings about unsaved changes still use the browser dialog, because the code around them must stop in the same moment. The prompt to sign in again cannot be closed.
+`ask` and `askText` in `theme/ask.tsx` replace `window.confirm` and `window.prompt`. `askDiscard` warns about unsaved changes. Only closing or reloading the tab shows the warning of the browser, because browsers allow nothing else there. The prompt to sign in again cannot be closed.
 
 ## Text and tables
 

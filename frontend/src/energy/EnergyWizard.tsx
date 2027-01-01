@@ -1,3 +1,4 @@
+import {askDiscard} from '@/theme/ask';
 import type {SectionEntry, AuditForm, Cells, EnergyAudit, FormSchema, Run} from '@/types/energy';
 import type { ApiFailure } from "@/lib/api";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -43,9 +44,9 @@ export default function EnergyWizard({audit, schema, user, role, run, busy, onCl
   }, [base, loadVersion, initialStep, loadSection, sections]);
   useEffect(() => {onDirtyChange?.(dirty || billDirty); return () => onDirtyChange?.(false);}, [dirty, billDirty, onDirtyChange]);
   const changeCells = (updates: Cells) => {setCells(current => ({...current, ...updates})); setDirty(true); setNotice('');};
-  function navigate(id: string) {
+  async function navigate(id: string) {
     if (locked || id === sectionId) return;
-    if ((dirty || billDirty) && !window.confirm('This section has unsaved changes. Leave without saving?')) return;
+    if ((dirty || billDirty) && !await askDiscard('This section has unsaved changes. Leave without saving?')) return;
     setError(''); setNotice(''); loadSection(form!, id); heading.current?.focus();
   }
   async function save(complete?: boolean) {
@@ -85,12 +86,12 @@ export default function EnergyWizard({audit, schema, user, role, run, busy, onCl
     <div className="ea-wizard-content">
       <header className="ea-step-heading"><div><span className="cw-eyebrow">Step {index + 1} of {sections.length}</span><h2 ref={heading} tabIndex={-1}>{section.title}</h2><p>{section.description}</p></div>
         <span className={`ea-status ${dirty || billDirty ? 'is-pending' : form.sections?.[sectionId]?.complete ? 'is-complete' : ''}`}>{dirty || billDirty ? <><Circle size={12}/> Unsaved changes</> : form.sections?.[sectionId]?.complete ? <><CheckCircle2 size={14}/> Complete</> : 'Draft'}</span></header>
-      {error && <div className="cw-error" role="alert"><AlertCircle size={17}/><span>{error}</span>{error.startsWith('This audit changed') && <button type="button" onClick={() => {if (window.confirm('Reload the latest draft? Your unsaved changes will be discarded.')) setLoadVersion(value => value + 1);}}>Reload draft</button>}</div>}
+      {error && <div className="cw-error" role="alert"><AlertCircle size={17}/><span>{error}</span>{error.startsWith('This audit changed') && <button type="button" onClick={async () => {if (await askDiscard('Reload the latest draft? Your unsaved changes will be discarded.', 'Reload draft')) setLoadVersion(value => value + 1);}}>Reload draft</button>}</div>}
       {notice && <p className="cw-notice" role="status">{notice}</p>}
       {form.migration_notes?.filter(item => item.section_id === sectionId).map((item,index) => <p className="ea-warning" key={index}>{item.message}</p>)}
-      {section.id === '1_Project_Site' && <div className="ea-period-field"><label>First month of the 12-month audit period <span className="ea-required">*</span><input type="month" aria-label="First month of audit period" value={period} disabled={locked || form.bill_period_locked || !!audit.bills?.length} onChange={event => {setPeriod(event.target.value); setDirty(true);}}/></label><p>{form.bill_period_locked || audit.bills?.length ? 'The audit period is fixed once bill upload begins. Retry uploads for this period, or create a separate audit for another period.' : 'Each bill will belong to its exact month and year. Save this step before uploading bills.'}</p></div>}
+      {section.id === '1_Project_Site' && <div className="ea-period-field"><label><span>First month of the 12-month audit period <span className="ea-required">*</span></span><input type="month" aria-label="First month of audit period" value={period} disabled={locked || form.bill_period_locked || !!audit.bills?.length} onChange={event => {setPeriod(event.target.value); setDirty(true);}}/></label><p>{form.bill_period_locked || audit.bills?.length ? 'The audit period is fixed once bill upload begins. Retry uploads for this period, or create a separate audit for another period.' : 'Each bill will belong to its exact month and year. Save this step before uploading bills.'}</p></div>}
       {section.allow_not_applicable && !finalStep && <div className="ea-na-control"><label className="cw-check"><input type="checkbox" disabled={locked} checked={notApplicable} onChange={event => {setNotApplicable(event.target.checked); setDirty(true);}}/> This section does not apply to this building</label>
-        {notApplicable && <label>Reason <span className="ea-required">*</span><textarea value={notes} disabled={locked} onChange={event => {setNotes(event.target.value); setDirty(true);}} placeholder="Explain why this section does not apply." maxLength={2000}/></label>}</div>}
+        {notApplicable && <label><span>Reason <span className="ea-required">*</span></span><textarea value={notes} disabled={locked} onChange={event => {setNotes(event.target.value); setDirty(true);}} placeholder="Explain why this section does not apply." maxLength={2000}/></label>}</div>}
       <fieldset disabled={locked} className="ea-fieldset">
         {finalStep ? <MonthlyBills audit={{...audit, start: form.start, expected: form.expected || audit.expected}} role={role} user={user} busy={locked} run={run} onDirtyChange={setBillDirty}/>
           : !notApplicable && <EnergyFormFields key={section.id} section={section} cells={cells} calculated={form.calculated?.[sectionId]} onChange={changeCells}/>}

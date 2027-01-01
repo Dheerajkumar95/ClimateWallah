@@ -5,6 +5,7 @@ import {canEdit, billsSection} from './auditRights';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {CheckCircle2, FileText, Upload, Plus} from 'lucide-react';
 import {api} from '@/lib/api';
+import {ask, askDiscard} from '@/theme/ask';
 import {Popup} from '@/theme/Popup';
 import {monthLabel, money, number, pretty, download} from './energyUi';
 
@@ -34,7 +35,7 @@ function BillEditor({bill, role, busy, run, base, onDirtyChange}: {bill: EnergyB
   }}>
     <div className="ea-panel-heading"><div><h3>{monthLabel(bill.month)} · Bill details</h3><p>{bill.extraction_status || 'Review the values against your original bill.'}</p></div>
       <span className={`ea-status ${bill.confirmed && !dirty ? 'is-complete' : 'is-pending'}`}>{dirty ? 'Unsaved changes' : bill.confirmed ? 'Confirmed' : 'Needs confirmation'}</span></div>
-    {changedElsewhere && <div className="ea-warning" role="alert">This bill changed in another session. Your edits are still here. Copy any information you need, then reload the latest bill values.<button type="button" onClick={() => {if (window.confirm('Discard these unsaved edits and load the latest bill values?')) {setDirty(false); onDirtyChange?.(false);}}}>Reload bill values</button></div>}
+    {changedElsewhere && <div className="ea-warning" role="alert">This bill changed in another session. Your edits are still here. Copy any information you need, then reload the latest bill values.<button type="button" onClick={async () => {if (await askDiscard('Discard these unsaved edits and load the latest bill values?', 'Reload bill values')) {setDirty(false); onDirtyChange?.(false);}}}>Reload bill values</button></div>}
     {groups.map(([groupTitle, fields], groupIndex) => <details className="ea-bill-field-group" key={groupTitle} open={groupIndex === 1}>
       <summary>{groupTitle}</summary><div className="ea-field-grid">{fields.map(field => <label key={field}>{labels[field] || pretty(field)}
         {field === 'demand_unit' ? <select disabled={!editable || busy} value={(data[field] || '') as string} onChange={e => change({[field]: e.target.value})}>
@@ -76,16 +77,17 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
   const uploaded = (audit.bills || []).filter(bill => (audit.expected || []).includes(bill.month)).length;
   const confirmed = (audit.bills || []).filter(bill => bill.confirmed && (audit.expected || []).includes(bill.month)).length;
   useEffect(() => () => {if (preview?.url) URL.revokeObjectURL(preview.url);}, [preview]);
-  function selectMonth(month: string) {
+  async function selectMonth(month: string) {
     if (selected === month) return;
-    if (editorDirty && !window.confirm('You have unsaved bill edits. Leave this bill without saving?')) return;
+    if (editorDirty && !await askDiscard('You have unsaved bill edits. Leave this bill without saving?')) return;
     setEditorDirty(false); onDirtyChange?.(false); setSelected(month); setLocalError('');
   }
   async function upload(file: File, month: string, existing?: EnergyBill) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 10000000) {setLocalError('Choose a PDF bill of 10 MB or less.'); return;}
-    if (existing && !window.confirm(`Replace the ${monthLabel(month)} bill? Its extracted values will need confirmation again.`)) return;
-    if (editorDirty && !window.confirm('Replacing this bill will discard your unsaved bill edits. Continue?')) return;
+    if (existing && !await ask({title: `Replace the ${monthLabel(month)} bill?`, action: 'Replace bill', danger: editorDirty,
+      message: `Its extracted values will need confirmation again.${editorDirty ? ' Your unsaved bill edits will be discarded.' : ''}`})) return;
+    if (!existing && editorDirty && !await askDiscard('Uploading this bill will discard your unsaved bill edits. Continue?')) return;
     setLocalError(''); setWorkingMonth(month);
     const body = new FormData(); body.append('file', file); body.append('consent', String(consent && !demo));
     if (!existing) body.append('month', month);

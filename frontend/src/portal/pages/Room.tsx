@@ -9,7 +9,7 @@ import Access from "./Access";
 import Worksheet from "./Worksheet";
 import {History,Users} from "lucide-react";
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
-import {ask} from "@/theme/ask";
+import {ask,askDiscard} from "@/theme/ask";
 import {Link,useParams,useLocation} from "react-router-dom";
 import {api,apiError} from "@/lib/api";
 import {canOpenInEditor,fileEditing} from "@/components/files/editing";
@@ -61,10 +61,11 @@ function Contribution({data,base,refresh,credit,onUpdate}: ContributionProps & {
   if(!row)return <p>No available sections.</p>;
   return <section className="cert-assessment">
     <label className="cw-field-title" htmlFor="cw-current-requirement">Requirement</label>
-    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} disabled={pending} onChange={e=>{
-      if(modified.current&&!window.confirm("Discard unsaved changes and switch requirements?"))return;
+    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} disabled={pending} onChange={async e=>{
+      const next=e.target.value;
+      if(modified.current&&!await askDiscard("Discard unsaved changes and switch requirements?"))return;
       modified.current=false;
-      pick(e.target.value);
+      pick(next);
     }}>
       {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
         <option key={c.id} value={c.id}>{c.code} · {c.name}{data.decisions[c.id]?.status && " — "+data.decisions[c.id]!.status}</option>)}</optgroup>)}

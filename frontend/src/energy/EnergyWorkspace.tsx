@@ -6,6 +6,7 @@ import type { ApiFailure } from "@/lib/api";
 import {Handover,AssignmentHistory,useAssignmentGuard} from "@/workspace/Handover";
 import DraftWork from "@/workspace/DraftWork";
 import {toast} from 'sonner';
+import {askDiscard} from "@/theme/ask";
 import {Panel, SearchField, Skeleton} from "@/theme/Controls";
 import {canEdit, billsSection} from './auditRights';
 import Room from '../portal/pages/Room';
@@ -73,6 +74,12 @@ function DeleteAudit({item, close, onDeleted}: {item: AuditListItem; close: () =
   </Panel>;
 }
 
+function toParams(view: Partial<AuditView>) {
+  const params = new URLSearchParams();
+  Object.entries(view).forEach(([key, value]) => {if (value !== '' && value !== false && value != null) params.set(key, value === true ? '1' : String(value));});
+  return params;
+}
+
 export default function EnergyWorkspace({role}: {role: string}) {
   const {user} = useSession() as SignedInSession;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -99,6 +106,16 @@ export default function EnergyWorkspace({role}: {role: string}) {
   const dirtyRef = useRef(false);
   const requestSequence = useRef(0);
   const mounted = useRef(true);
+  const asking = useRef(false);
+  const leave = useCallback(async (message: string) => {
+    if (!dirtyRef.current) return true;
+    if (asking.current) return false;
+    asking.current = true;
+    const yes = await askDiscard(message).finally(() => {asking.current = false;});
+    if (!mounted.current) return false;
+    if (yes) dirtyRef.current = false;
+    return yes;
+  }, []);
   const markDirty = useCallback((value: boolean) => {dirtyRef.current = value;}, []);
   const searchString = searchParams.toString();
   const acceptedSearch = useRef(searchString);
@@ -107,21 +124,31 @@ export default function EnergyWorkspace({role}: {role: string}) {
   useEffect(() => {
     const next = viewFrom(new URLSearchParams(searchString), location.hash);
     if (JSON.stringify(next) === JSON.stringify(viewRef.current)) {acceptedSearch.current = searchString; return;}
-    if (dirtyRef.current && !window.confirm('You have unsaved audit changes. Leave this section without saving?')) {setSearchParams(acceptedSearch.current, {replace: true}); return;}
+    if (dirtyRef.current) {
+      // The address already changed. Put it back, ask, and go there only after a yes.
+      setSearchParams(acceptedSearch.current, {replace: true});
+      if (!asking.current) leave('You have unsaved audit changes. Leave this section without saving?').then(yes => {if (yes) setSearchParams(toParams(next));});
+      return;
+    }
     dirtyRef.current = false; acceptedSearch.current = searchString; viewRef.current = next; setView(next); setError(''); setNotice('');
-  }, [searchString, location.hash, setSearchParams]);
+  }, [searchString, location.hash, setSearchParams, leave]);
 
   useEffect(() => {
     function beforeUnload(event: BeforeUnloadEvent) {if (dirtyRef.current) {event.preventDefault(); event.returnValue = '';}}
     function beforeLink(event: MouseEvent) {
       const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
       if (!dirtyRef.current || !link || event.defaultPrevented || link.target === '_blank' || link.hasAttribute('download')) return;
-      if (link.href !== window.location.href && !window.confirm('You have unsaved audit changes. Leave without saving?')) {event.preventDefault(); event.stopPropagation();}
-      else dirtyRef.current = false;
+      // A new tab keeps this page, and a link to this page changes nothing.
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.href === window.location.href) return;
+      event.preventDefault(); event.stopPropagation();
+      leave('You have unsaved audit changes. Leave without saving?').then(yes => {
+        if (!yes) return;
+        if (link.isConnected) link.click(); else window.location.assign(link.href);
+      });
     }
     window.addEventListener('beforeunload', beforeUnload); document.addEventListener('click', beforeLink, true);
     return () => {window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('click', beforeLink, true);};
-  }, []);
+  }, [leave]);
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -164,13 +191,10 @@ export default function EnergyWorkspace({role}: {role: string}) {
     return ()=>{active=false;clearTimeout(timer);controller.abort();};
   }, [audit?.report?.status, view.audit, refresh]);
 
-  function navigate(next: Partial<AuditView>) {
+  async function navigate(next: Partial<AuditView>) {
     if (busyRef.current) return;
-    if (dirtyRef.current && !window.confirm('You have unsaved audit changes. Leave without saving?')) return;
-    dirtyRef.current = false;
-    const params = new URLSearchParams();
-    Object.entries(next).forEach(([key, value]) => {if (value !== '' && value !== false && value != null) params.set(key, value === true ? '1' : String(value));});
-    setSearchParams(params); window.scrollTo?.({top: 0, behavior: 'instant'});
+    if (!await leave('You have unsaved audit changes. Leave without saving?')) return;
+    setSearchParams(toParams(next)); window.scrollTo?.({top: 0, behavior: 'instant'});
   }
   async function run<Value>(fn: () => Promise<Value>, reload = true, successMessage = 'Changes saved.'): Promise<{ok: boolean; value?: Value}> {
     if (busyRef.current) return {ok: false};
