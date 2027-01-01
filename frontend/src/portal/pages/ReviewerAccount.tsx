@@ -15,6 +15,8 @@ import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { money, openRazorpayCheckout } from "@/lib/razorpay";
 import { usePortalAuth } from "../PortalAuthContext";
+import { kycOn } from "@/kyc/kyc";
+import KycCard from "@/kyc/KycCard";
 
 const fieldClass = "w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm text-[#172033] outline-none focus:ring-2 focus:ring-[#27F580]";
 
@@ -139,6 +141,7 @@ export default function ReviewerAccount() {
         <Btn variant="outline" onClick={load}><RefreshCw className="h-4 w-4" /> Refresh</Btn>
       </PageHead>
 
+      {kycOn && <KycCard role={auditor ? "auditor" : "reviewer"}/>}
       {account.portfolio&&<section className="rounded-2xl border bg-white p-5 text-emerald-950">
         <h2 className="font-semibold">My portfolio</h2>
         <p className="mb-4 text-sm text-slate-600">Current assignments and outcomes · {account.portfolio.total} projects</p>
@@ -191,7 +194,8 @@ export default function ReviewerAccount() {
           {approved && profile?.requires_subscription && <button onClick={renew} disabled={busy||!quote||!paymentMethods?.razorpay_enabled} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-3 font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} {subscription?.active ? "Extend plan" : "Activate plan"}</button>}
         </section>
 
-        {auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
+        {/* The verification form replaces these older document lists. */}
+        {kycOn?null:auditor?<AuditorCredentials/>:        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
           <h2 className="flex items-center gap-2 font-semibold text-[#111827]"><ShieldCheck className="h-5 w-5 text-[#7C5CFC]" /> Verification documents</h2>
           <div className="mt-4 space-y-2">{documents.length ? documents.map((document) => <div key={document.id} className="flex items-center justify-between rounded-xl border border-[#E4E7EC] px-4 py-3"><div><div className="text-sm font-medium capitalize text-[#172033]">{document.document_type}</div><div className="max-w-[230px] truncate text-xs text-[#667085]">{document.original_name}</div></div><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold capitalize text-amber-700">{document.status || "pending"}</span></div>) : <p className="rounded-xl border border-dashed border-[#E4E7EC] p-6 text-center text-sm text-[#667085]">No documents uploaded.</p>}</div>
           {["pending_documents", "changes_requested"].includes(profile?.reviewer_status!) && <div className="mt-5 rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] p-4"><p className="text-sm font-semibold text-[#172033]">Continue reviewer onboarding</p><p className="mt-1 text-xs text-[#667085]">Upload only missing/corrected files. Existing uploaded files are kept.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="cursor-pointer rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-3 text-center text-sm font-medium text-[#172033]">Upload / replace Identity<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" disabled={onboardingBusy} onChange={(e) => uploadOnboardingDocument("identity", e.target.files?.[0])} /></label><label className="cursor-pointer rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-3 text-center text-sm font-medium text-[#172033]">Upload / replace Qualification<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" disabled={onboardingBusy} onChange={(e) => uploadOnboardingDocument("qualification", e.target.files?.[0])} /></label></div><label className="mt-4 flex items-start gap-2 text-xs text-[#172033]"><input type="checkbox" className="mt-0.5 accent-[#27F580]" checked={onboardingAccepted.guidelines} onChange={(e) => setOnboardingAccepted({ ...onboardingAccepted, guidelines: e.target.checked })} /> I have read and accept the reviewer guidelines.</label><label className="mt-2 flex items-start gap-2 text-xs text-[#172033]"><input type="checkbox" className="mt-0.5 accent-[#27F580]" checked={onboardingAccepted.declaration} onChange={(e) => setOnboardingAccepted({ ...onboardingAccepted, declaration: e.target.checked })} /> I confirm that my submitted information and documents are accurate.</label><button type="button" onClick={submitOnboarding} disabled={onboardingBusy} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-2.5 text-sm font-semibold text-[#172033] hover:bg-[#20DB72] disabled:opacity-60">{onboardingBusy && <Loader2 className="h-4 w-4 animate-spin" />} Submit / resubmit application</button></div>}

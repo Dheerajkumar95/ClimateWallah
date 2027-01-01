@@ -284,7 +284,8 @@ def documents(w):
 PLAN = {'evidence editing': evidence, 'energy document editing': documents}
 
 
-def main():
+def run(plan, flag, provider=None):
+    """Play journeys that only the Java side knows. Returns whether something went wrong."""
     parser = argparse.ArgumentParser()
     parser.add_argument('part', nargs='?', help='one journey instead of both')
     parser.add_argument('--build', default=str(HERE.parent.parent / 'frontend/build'))
@@ -292,25 +293,25 @@ def main():
     parser.add_argument('--logs')
     args = parser.parse_args()
     if not (Path(args.build) / 'index.html').is_file():
-        parser.error('Build the frontend with REACT_APP_FILE_EDITING=true first.')
+        parser.error(f'Build the frontend with {flag}=true first.')
     shots = Path(args.shots) if args.shots else None
     shots and shots.mkdir(parents=True, exist_ok=True)
-    report, chosen, done = Report(), [args.part] if args.part else list(PLAN), 0
+    report, chosen, done = Report(), [args.part] if args.part else list(plan), 0
     with tempfile.TemporaryDirectory() as folder:
         public, tls = certificate(folder)
         sites, mail = [Site(args.build, tls) for _ in range(2)], Mailbox(folder, public, tls, PEOPLE)
         try:
-            with Stack(args.logs, origins=[site.origin for site in sites], mail=mail, provider=HERE / 'planner.py') as stack:
+            with Stack(args.logs, origins=[site.origin for site in sites], mail=mail, provider=provider) as stack:
                 sites[1].locate = stack.spring.locate
                 for name in chosen:
-                    done += Single(stack, report, name, sites, mail, shots).run(PLAN[name])
+                    done += Single(stack, report, name, sites, mail, shots).run(plan[name])
         finally:
             for item in (*sites, mail):
                 item.close()
     bad = [s for s in report.steps if s['differences']]
-    print(f'{done} of {len(chosen)} editing journeys finished. {len(report.steps)} steps, {len(bad)} with problems.')
-    sys.exit(bool(bad) or done != len(chosen))
+    print(f'{done} of {len(chosen)} journeys finished. {len(report.steps)} steps, {len(bad)} with problems.')
+    return bool(bad) or done != len(chosen)
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(run(PLAN, 'REACT_APP_FILE_EDITING', HERE / 'planner.py'))

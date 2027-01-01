@@ -18,6 +18,8 @@ The run needs `openssl` for a certificate that exists only during the run, and s
 
 `verify.sh results editing` plays the file editor. FastAPI does not have it, so only the Java side plays, and each step must be free of browser errors, refused requests and horizontal overflow. It needs a build with `REACT_APP_FILE_EDITING=true`. `planner.py` starts the real AI worker with fixed answers in place of the provider.
 
+`verify.sh results kyc` plays the verification of a reviewer and the change of a role in the same way. It needs a build with `REACT_APP_PROFESSIONAL_KYC=true`. All people, numbers and documents are invented. The journey also fails if a request of the browser contains the full Aadhaar number.
+
 ## Safety
 
 * All sites, the mailbox and the payment provider listen on loopback. The seed holds invented people at example.com and example.org.

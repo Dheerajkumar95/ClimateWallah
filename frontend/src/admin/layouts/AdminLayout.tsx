@@ -8,11 +8,12 @@ import {
   Image, FileDown, Settings, Search, Scale, KeyRound, LogOut, X, Leaf, ChevronRight,
   Building2, Workflow, Compass, Gauge, BookOpen, Handshake, CalendarDays, CalendarCheck, UserSquare,
   Award, UserCog, ListChecks, Layers3, UserCheck, BadgeIndianRupee, ClipboardList, History,
-  Globe, PanelsTopLeft, UserRound, ArrowUpRight, ShieldCheck,
+  Globe, PanelsTopLeft, BadgeCheck, UserRound, ArrowUpRight, ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import WorkspaceActions from "@/workspace/WorkspaceActions";
 import { toast } from "sonner";
+import {kycOn} from "@/kyc/kyc";
 import "@/workspace/workspace.css";
 
 interface NavItem {to: string; label: string; Icon: LucideIcon; end?: boolean}
@@ -54,6 +55,7 @@ const SOFTWARE_NAV: NavItem[] = [
   { to: "/admin/certification/clients", label: "Clients", Icon: UserCog },
   { to: "/admin/certification/reviewers", label: "Reviewers", Icon: ListChecks },
   { to: "/admin/certification/reviewer-applications", label: "Reviewer Applications", Icon: UserCheck },
+  ...(kycOn ? [{ to: "/admin/certification/verifications", label: "Verifications", Icon: BadgeCheck }] : []),
   { to: "/admin/certification/types", label: "Certification Types", Icon: Layers3 },
   { to: "/admin/certification/checklists", label: "Checklist Builder", Icon: ClipboardList },
   { to: "/admin/certification/billing", label: "Billing & Payouts", Icon: BadgeIndianRupee },
@@ -73,7 +75,7 @@ export function AdminLayout() {
   });
   const workspace = neutralPage ? lastWorkspace : softwarePage ? "software" : "website";
   const modules: Record<string, string> = {energy:"energy",projects:"certification",clients:"people",reviewers:"people",
-    "reviewer-applications":"people",types:"checklists",checklists:"checklists",billing:"billing",audit:"audit"};
+    "reviewer-applications":"people",verifications:"people",types:"checklists",checklists:"checklists",billing:"billing",audit:"audit"};
   const NAV = user?.delegated ? SOFTWARE_NAV.filter(n=>n.to==="/admin" || user.permissions?.[modules[n.to.split("/").pop()!]]) :
     workspace === "software" ? [...SOFTWARE_NAV,...(user?.super_admin?[{to:"/admin/certification/access",label:"Administrator access",Icon:UserCog}]:[])] : WEBSITE_NAV;
   const current = [...NAV].reverse().find((n) => n.end ? location.pathname === n.to : location.pathname.startsWith(n.to));

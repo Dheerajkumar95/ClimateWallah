@@ -355,3 +355,7 @@ All services import `cw-platform.yml` from `platform-web`. The gateway holds the
 ## Editing of stored files
 
 `FileEditor` in `platform-web` applies a fixed list of steps to a PDF or photo. `FileEditing` (certification) and `EnergyDocuments` (energy) check the rights and store each result as a new version. `EditPlanner` asks the private Python worker for suggestions and uses `CW_AI_BRIDGE_TOKEN` and `CW_AI_BRIDGE_PORT` like the energy analysis. Rules, limits and what is not proven: [docs/file-editing](../docs/file-editing/README.md).
+
+## Verification of reviewers and auditors
+
+`Kyc`, `KycFields`, `Duplicates`, `SmsCodes` and `RoleChange` in `payments-service` hold the verification form, its fields, the search for reused details, codes by SMS and the correction of a wrong role. They live beside the payout details, because those are part of the form. New collections: `professional_kyc`, `professional_kyc_documents`, `professional_role_changes`, `kyc_fields`, `sms_limits`. Codes by SMS are off until a full administrator stores a key. Outside the tests only numbers in `CW_SMS_PREVIEW_RECIPIENT` can receive one. Rules, limits and what is not proven: [docs/professional-kyc](../docs/professional-kyc/README.md).

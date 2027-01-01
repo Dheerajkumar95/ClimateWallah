@@ -5,11 +5,12 @@ import { NavLink, Outlet, useLocation, useNavigate, Link } from "react-router-do
 import {
   LayoutDashboard, FolderKanban, ClipboardList, LogOut, X,
   Leaf, WalletCards, ReceiptIndianRupee, UserRound, ArrowUpRight, ChevronRight,
-  Building2, ShieldCheck, Users,
+  Building2, ShieldCheck, Users, BadgeCheck,
 } from "lucide-react";
 import { usePortalAuth } from "./PortalAuthContext";
 import WorkspaceActions from "@/workspace/WorkspaceActions";
 import { toast } from "sonner";
+import {kycOn} from "@/kyc/kyc";
 import "@/workspace/workspace.css";
 
 const CLIENT_NAV = [
@@ -22,12 +23,14 @@ const CLIENT_NAV = [
 const REVIEWER_NAV = [
   { to: "/reviewer/dashboard", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/reviewer/assignments", label: "Review queue", Icon: ClipboardList },
+  ...(kycOn ? [{ to: "/reviewer/kyc", label: "Verification", Icon: BadgeCheck }] : []),
   { to: "/reviewer/account", label: "Plan & earnings", Icon: WalletCards },
   { to: "/reviewer/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 const AUDITOR_NAV = [
   { to: "/auditor", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/auditor/energy", label: "AI Energy Audit", Icon: Building2 },
+  ...(kycOn ? [{ to: "/auditor/kyc", label: "Verification", Icon: BadgeCheck }] : []),
   { to: "/auditor/account", label: "Plan & earnings", Icon: WalletCards },
   { to: "/auditor/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
@@ -44,7 +47,7 @@ export function PortalLayout({ role }: {role: ProfessionalPortal}) {
   const base = role === "client" ? "/portal" : `/${role}`;
   const home = role === "auditor" ? "/auditor" : `${base}/dashboard`;
   const current = [...NAV].reverse().find((item) => item.end ? location.pathname === item.to : location.pathname.startsWith(item.to));
-  const title = location.pathname.endsWith("/profile") ? "My profile" : current?.label || "Project workspace";
+  const title = location.pathname.endsWith("/profile") ? "My profile" : location.pathname.endsWith("/role-change") ? "Role change" : current?.label || "Project workspace";
 
   useEffect(() => { setOpen(false); }, [location.pathname]);
   useEffect(() => {

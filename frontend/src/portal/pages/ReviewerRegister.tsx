@@ -7,6 +7,8 @@ import ProfessionalHeader from "./ProfessionalHeader";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { kycOn } from "@/kyc/kyc";
+import PersonalFields, { NO_ANSWERS } from "@/kyc/PersonalFields";
 import { apiError, usePortalAuth } from "../PortalAuthContext";
 
 const inputClass = "cw-input";
@@ -27,6 +29,8 @@ export default function ReviewerRegister() {
     name: "", email: "", phone: "", city: "", organization: "", specialisation: "",
     experience_years: "", password: "", confirm_password: "", project_types: [] as string[], rating_systems: [] as string[],
   });
+
+  const [personal, setPersonal] = useState(NO_ANSWERS);
 
   const update = (key: string, value: unknown) => setForm((current) => ({ ...current, [key]: value }));
   const toggle = (key: "project_types" | "rating_systems", value: string) => update(key, form[key].includes(value) ? form[key].filter((item) => item !== value) : [...form[key], value]);
@@ -52,7 +56,7 @@ export default function ReviewerRegister() {
     if (!form.project_types.length || !form.rating_systems.length) return toast.error("Select at least one project type and certification system");
     setBusy(true);
     try {
-      await api.post("/auth/reviewer/register", { ...form, experience_years: Number(form.experience_years || 0), confirm_password: undefined });
+      await api.post("/auth/reviewer/register", { ...form, ...(kycOn && personal), experience_years: Number(form.experience_years || 0), confirm_password: undefined });
       toast.success("Verification code sent to your email");
       setStep(1);
       setResendCooldown(60);
@@ -68,6 +72,7 @@ export default function ReviewerRegister() {
       const { data } = await api.post("/auth/reviewer/verify-otp", { email: form.email, otp });
       setUser(data);
       toast.success("Email verified");
+      if (kycOn) return navigate("/reviewer/account", { replace: true });
       setStep(2);
     } catch (error) {
       toast.error(apiError((error as ApiFailure).response?.data?.detail));
@@ -122,6 +127,7 @@ export default function ReviewerRegister() {
                 <Field label="Specialisation"><input className={inputClass} value={form.specialisation} onChange={(e) => update("specialisation", e.target.value)} placeholder="Green buildings, energy, water…" /></Field>
                 <Field label="Experience (years)"><input min="0" type="number" className={inputClass} value={form.experience_years} onChange={(e) => update("experience_years", e.target.value)} /></Field>
               </div>
+              {kycOn && <PersonalFields value={personal} change={setPersonal} />}
               <ChoiceField title="Project types" items={PROJECT_TYPES} selected={form.project_types} onToggle={(value) => toggle("project_types", value)} />
               <ChoiceField title="Certification experience" items={ratingSystems} selected={form.rating_systems} onToggle={(value) => toggle("rating_systems", value)} />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

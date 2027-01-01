@@ -74,7 +74,7 @@ final class AdminGrants {
         String part=path.split("/")[4];
         if (starts(part,"billing","payout","payment","transaction","razorpay","qr-","earning","plan")) return "billing";
         if (starts(part,"checklist","certification-types")) return "checklists";
-        if (starts(part,"reviewer","client")) return "people";
+        if (starts(part,"reviewer","client","professional")) return "people";
         if (starts(part,"audit")) return "audit";
         return Set.of("projects","assign","certification-projects").contains(part)?"certification":null;
     }
