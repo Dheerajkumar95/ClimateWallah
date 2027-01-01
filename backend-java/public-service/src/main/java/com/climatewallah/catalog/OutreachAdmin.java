@@ -21,7 +21,7 @@ final class OutreachAdmin {
     private final ContentGuard guard;
 
     OutreachAdmin(MongoDatabase db, ContentGuard guard) {
-        if (!db.getName().startsWith("cw_public_preview_")) throw new IllegalArgumentException("Preview only");
+        com.climatewallah.platform.web.Databases.writable(db.getName(),"public");
         this.db=db;
         this.guard=guard;
         for (String name : List.of("leads","enquiries","bookings","assessment_results","certification_results")) {

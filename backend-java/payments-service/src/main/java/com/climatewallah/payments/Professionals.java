@@ -58,7 +58,8 @@ final class Professionals extends Secured {
         var d=file(file,a.id(),document_type).append("reviewer_id",a.id()).append("document_type",document_type).append("status","pending");
         String key=a.id()+"|"+document_type;
         var old=docs().findOneAndReplace(eq("_id",key),d.append("_id",key),new FindOneAndReplaceOptions().upsert(true));
-        if(old!=null)bucket().delete(old.getObjectId("key"));
+        // A record from before the move can name a file that no longer existed.
+        if(old!=null&&old.get("key") instanceof org.bson.types.ObjectId gone&&bucket().find(eq("_id",gone)).first()!=null)bucket().delete(gone);
         d.remove("_id");d.remove("key");return d;
     }
     @PostMapping("/admin/portal/reviewer-welcome-pdf")

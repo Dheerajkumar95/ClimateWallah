@@ -270,6 +270,14 @@ final class ProjectFiles {
         var p=store.load(filename.substring(0,filename.length()-suffix.length()),a,"client","reviewer","admin");
         var record=doc(p,"official_record");
         require(!record.isEmpty() && ("certified".equals(record.get("decision")) || suffix.equals("-review-report.pdf")),NOT_FOUND);
+        // A document that was issued before the move to this service stays as it was, until a new decision replaces it.
+        var issued=GridFSBuckets.create(store.db,"issued_documents");
+        var kept=issued.find(and(eq("filename",filename),eq("metadata.finalized_at",record.get("finalized_at")))).first();
+        if (kept!=null) {
+            var bytes=new ByteArrayOutputStream();
+            issued.downloadToStream(kept.getObjectId(),bytes);
+            return document(bytes.toByteArray(),filename);
+        }
         boolean review=suffix.equals("-review-report.pdf");
         var lines=new ArrayList<String>();
         lines.add("ClimateWallah  /  Internal assessment");
@@ -321,10 +329,13 @@ final class ProjectFiles {
                 }
             }
             pdf.save(stream);
-            String title=suffix.equals("-certificate.pdf")?"RES-Certificate.pdf":suffix.equals("-docket.pdf")?"RES-Docket.pdf":"ClimateWallah-Review-Report.pdf";
-            return ResponseEntity.ok().header("Content-Type","application/pdf").header("X-Content-Type-Options","nosniff")
-                    .header("Content-Disposition","inline; filename=\""+title+"\"; filename*=UTF-8''"+title).body(stream.toByteArray());
+            return document(stream.toByteArray(),filename);
         }
+    }
+    private static ResponseEntity<byte[]> document(byte[] data,String filename) {
+        String title=filename.endsWith("-certificate.pdf")?"RES-Certificate.pdf":filename.endsWith("-docket.pdf")?"RES-Docket.pdf":"ClimateWallah-Review-Report.pdf";
+        return ResponseEntity.ok().header("Content-Type","application/pdf").header("X-Content-Type-Options","nosniff")
+                .header("Content-Disposition","inline; filename=\""+title+"\"; filename*=UTF-8''"+title).body(data);
     }
 
     private static List<Document> edits(Document file) {

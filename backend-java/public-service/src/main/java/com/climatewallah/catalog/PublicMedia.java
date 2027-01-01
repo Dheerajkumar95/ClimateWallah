@@ -45,8 +45,8 @@ final class PublicMedia {
 
     PublicMedia(ContentGuard guard,MongoDatabase db,MongoClient client,@Value("${FRONTEND_URL:}") String origin,
                 @Value("${UPLOAD_MAX_SIZE_MB:10}") int mb) {
-        if (!db.getName().matches("cw_public_preview_[a-z0-9_]{1,30}") || mb<1 || mb>100)
-            throw new IllegalArgumentException("Disposable media database required");
+        com.climatewallah.platform.web.Databases.writable(db.getName(),"public");
+        if (mb<1 || mb>100) throw new IllegalArgumentException("UPLOAD_MAX_SIZE_MB must be 1 to 100");
         this.guard=guard;
         this.origin=origin.replaceFirst("/+$","");
         limit=mb*1024*1024;

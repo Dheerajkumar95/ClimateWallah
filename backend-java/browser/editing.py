@@ -229,6 +229,7 @@ def evidence(w):
     photo = Editor(w, 'client', 'site photo (edited).jpg')
     photo.step('editor on a phone')
     photo.box.get_by_role('button', name='Restore the original').click()
+    page.get_by_test_id('ask-confirm').click()
     photo.box.wait_for(state='detached')
     w.settle('client')
     w.step('original photo restored on a phone', 'client')

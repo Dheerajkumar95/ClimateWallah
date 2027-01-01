@@ -202,9 +202,9 @@ async def settings(payload):
     """Only the authenticated loopback caller may use the isolated settings store."""
     import re
     database = os.getenv("DB_NAME", "")
-    if (not re.fullmatch(r"cw_energy_preview_[a-z0-9_]{1,24}", database)
+    if (not re.fullmatch(r"cw_energy_(preview|release)_[a-z0-9_]{1,24}", database)
             or database != payload.get("database") or not os.getenv("AI_CONFIG_ENCRYPTION_SECRET")):
-        raise HTTPException(503, "Preview settings unavailable")
+        raise HTTPException(503, "Settings unavailable")
     try:
         from . import ai_config
         require(ai_config.db.name == database)

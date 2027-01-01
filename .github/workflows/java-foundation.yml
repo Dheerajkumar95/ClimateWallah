@@ -5,6 +5,8 @@ on:
       - "backend-java/**"
       - "backend/**"
       - "frontend/**"
+      - "deploy/docker/**"
+      - ".dockerignore"
       - "docs/phase01/inventory.json"
       - "docs/phase02/contract-matrix.json"
       - ".github/workflows/java-foundation.yml"
@@ -183,9 +185,49 @@ jobs:
           path: ${{ runner.temp }}/assurance/*.json
           retention-days: 7
 
+  installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python3 deploy/docker/routes.py
+      - run: bash deploy/docker/host/test.sh
+      - run: docker run -d --name rehearsal-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+      - run: python -m pip install -r backend/requirements.txt
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - name: Build the images
+        run: CW_SETTINGS="$RUNNER_TEMP/build.env" deploy/docker/cw init && CW_SETTINGS="$RUNNER_TEMP/build.env" deploy/docker/cw build
+      - name: Move invented records from FastAPI to the containers and back
+        env:
+          CW_MONGO_CONTAINER: rehearsal-mongo
+        run: python3 deploy/docker/rehearse.py --out "$RUNNER_TEMP/rehearsal.json" --logs "$RUNNER_TEMP/logs"
+      # Results only. The service logs stay out.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal
+          path: |
+            ${{ runner.temp }}/rehearsal.json
+            ${{ runner.temp }}/logs/review.txt
+            ${{ runner.temp }}/logs/import.txt
+            ${{ runner.temp }}/logs/readings.json
+          retention-days: 7
+          if-no-files-found: ignore
+
   gate:
     if: always()
-    needs: [verify, contracts, browser, libraries, assurance]
+    needs: [verify, contracts, browser, libraries, assurance, installation]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

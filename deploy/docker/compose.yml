@@ -1,0 +1,210 @@
+# The whole application on one machine. Start it with ./cw, which checks the settings first. See docs/go-live/README.md.
+#
+# All containers share the network of "pod". The services listen on its loopback address only, as they were tested:
+# no container port except the web port leaves it, and that one is published on the loopback address of the machine.
+name: climatewallah-${CW_RUN:?}
+
+x-app: &app
+  restart: unless-stopped
+  network_mode: service:pod
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: &logging {driver: json-file, options: {max-size: 20m, max-file: "5"}}
+
+x-java: &java
+  <<: *app
+  image: climatewallah/java:${CW_VERSION:?}
+  mem_limit: ${CW_SERVICE_MEMORY:-640m}
+  pids_limit: 400
+  stop_grace_period: 30s
+
+x-env: &env
+  CW_DATA_RELEASE: ${CW_RUN:?}
+  CW_JAVA_OPTIONS: -Xmx${CW_HEAP:-224m}
+  FRONTEND_URL: ${CW_SITE_URL:?}
+  UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-15}
+  CW_AI_BRIDGE_PORT: "18912"
+  CW_AI_BRIDGE_TOKEN: ${CW_AI_BRIDGE_TOKEN:?}
+  CW_PAY_PREVIEW_KEY: ${CW_PAY_KEY:?}
+  CW_MAIL_AUDIENCE: ${CW_MAIL_AUDIENCE:-listed}
+  CW_MAIL_PREVIEW_RECIPIENT: ${CW_MAIL_LIST:-}
+  CW_OTP_PREVIEW_RECIPIENT: ${CW_MAIL_LIST:-}
+  CW_SMS_PREVIEW_RECIPIENT: ${CW_SMS_LIST:-}
+  EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+  ENERGY_EMAIL_NOTIFICATIONS: ${ENERGY_EMAIL_NOTIFICATIONS:-false}
+  ENQUIRY_NOTIFY_EMAIL: ${ENQUIRY_NOTIFY_EMAIL:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-ClimateWallah}
+  SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
+  SMTP_USE_SSL: ${SMTP_USE_SSL:-true}
+  SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+  # There is no switch for real payments here, on purpose. The services refuse live keys.
+
+x-database: &database mongodb://app:${CW_APP_PASSWORD:?}@127.0.0.1:27017/?authSource=admin&replicaSet=cw
+
+services:
+  pod:
+    image: busybox:1.37
+    command: [sleep, infinity]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
+    ports: ["127.0.0.1:${CW_HTTP_PORT:-8088}:8080"]
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    network_mode: service:pod
+    # One member, no second machine: a confirmed record then survives a crash. See backend-java/recovery/README.md.
+    entrypoint: [bash, -c, 'printf %s "$$CW_MONGO_MEMBER_KEY" > /tmp/member && chown 999:999 /tmp/member && chmod 400 /tmp/member && unset CW_MONGO_MEMBER_KEY && exec docker-entrypoint.sh mongod --bind_ip 127.0.0.1 --replSet cw --keyFile /tmp/member --wiredTigerCacheSizeGB ${CW_MONGO_CACHE_GB:-0.5} --quiet']
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: owner
+      MONGO_INITDB_ROOT_PASSWORD: ${CW_OWNER_PASSWORD:?}
+      CW_MONGO_MEMBER_KEY: ${CW_MONGO_MEMBER_KEY:?}
+      CW_APP_PASSWORD: ${CW_APP_PASSWORD:?}
+      CW_BACKUP_PASSWORD: ${CW_BACKUP_PASSWORD:?}
+      CW_RUN: ${CW_RUN:?}
+    volumes:
+      - database:/data/db
+      - config:/data/configdb
+      - ./mongo.sh:/cw/mongo.sh:ro
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${CW_MONGO_MEMORY:-1536m}
+    stop_grace_period: 60s
+    healthcheck: {test: [CMD, bash, /cw/mongo.sh, ready], interval: 30s, timeout: 20s, start_period: 60s, start_interval: 3s, retries: 3}
+    logging: *logging
+
+  identity:
+    <<: *java
+    command: [identity-service, --spring.profiles.active=monitoring]
+    depends_on: {mongo: {condition: service_healthy}}
+    environment:
+      <<: *env
+      CW_IDENTITY_URI: *database
+      CW_IDENTITY_DATABASE: cw_identity_release_${CW_RUN}
+      CW_IDENTITY_SECRET: ${CW_IDENTITY_SECRET:?}
+      ADMIN_LOGIN_ID: ${ADMIN_LOGIN_ID:-admin}
+    healthcheck: &ready18081 {test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18081/readyz'], interval: 20s, timeout: 8s, start_period: 120s, start_interval: 3s, retries: 3}
+
+  public:
+    <<: *java
+    command: [public-service, '--spring.profiles.active=rehearsal,content-preview,monitoring']
+    depends_on: &after {identity: {condition: service_healthy}}
+    environment:
+      <<: *env
+      CW_CATALOG_URI: *database
+      CW_CATALOG_DATABASE: cw_public_release_${CW_RUN}
+    healthcheck: {<<: *ready18081, test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18082/readyz']}
+
+  certification:
+    <<: *java
+    command: [certification-service, '--spring.profiles.active=project-preview,monitoring']
+    depends_on: *after
+    environment:
+      <<: *env
+      CW_PROJECTS_URI: *database
+      CW_PROJECTS_DATABASE: cw_cert_release_${CW_RUN}
+    healthcheck: {<<: *ready18081, test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18083/readyz']}
+
+  energy:
+    <<: *java
+    command: [energy-service, '--spring.profiles.active=energy-preview,monitoring']
+    depends_on: *after
+    environment:
+      <<: *env
+      CW_ENERGY_URI: *database
+      CW_ENERGY_DATABASE: cw_energy_release_${CW_RUN}
+      CW_ENERGY_IDENTITY_DATABASE: cw_identity_release_${CW_RUN}
+      CW_ENERGY_PAY_DATABASE: cw_pay_release_${CW_RUN}
+      CW_ENERGY_INBOX: cw_views_release_${CW_RUN}
+    healthcheck: {<<: *ready18081, test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18084/readyz']}
+
+  payments:
+    <<: *java
+    command: [payments-service, '--spring.profiles.active=payments-preview,monitoring']
+    depends_on: *after
+    environment:
+      <<: *env
+      CW_PAY_URI: *database
+      CW_PAY_DATABASE: cw_pay_release_${CW_RUN}
+    healthcheck: {<<: *ready18081, test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18086/readyz']}
+
+  insights:
+    <<: *java
+    command: [insights-service, '--spring.profiles.active=notification-preview,monitoring']
+    depends_on: *after
+    environment:
+      <<: *env
+      CW_VIEWS_URI: *database
+      CW_VIEWS_DATABASE: cw_views_release_${CW_RUN}
+    healthcheck: {<<: *ready18081, test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:18089/readyz']}
+
+  ai:
+    <<: *app
+    image: climatewallah/ai:${CW_VERSION:?}
+    depends_on: {mongo: {condition: service_healthy}}
+    mem_limit: 768m
+    environment:
+      CW_AI_BRIDGE_TOKEN: ${CW_AI_BRIDGE_TOKEN:?}
+      CW_AI_ENABLE_GEMINI: ${CW_AI_ENABLE_GEMINI:-false}
+      # The value that FastAPI used for the saved Gemini key: AI_CONFIG_ENCRYPTION_SECRET there, or JWT_SECRET when that was not set.
+      AI_CONFIG_ENCRYPTION_SECRET: ${AI_CONFIG_ENCRYPTION_SECRET:?}
+      JWT_SECRET: ${CW_AI_BRIDGE_TOKEN:?}
+      MONGO_URL: *database
+      DB_NAME: cw_energy_release_${CW_RUN}
+    healthcheck: {test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 18912), 3)"], interval: 30s, timeout: 8s, start_period: 60s, start_interval: 3s, retries: 3}
+
+  web:
+    <<: *app
+    image: climatewallah/web:${CW_VERSION:?}
+    depends_on: *after
+    mem_limit: 128m
+    healthcheck: {test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/ready'], interval: 30s, timeout: 5s, start_period: 20s, start_interval: 2s, retries: 3}
+
+  migration:
+    <<: *java
+    restart: "no"
+    profiles: [tools]
+    command: [mongo-migration, PLAN]
+    environment:
+      CW_JAVA_OPTIONS: -Xmx${CW_MIGRATION_HEAP:-512m}
+      CW_STAGE_RUN: ${CW_RUN}
+      CW_SNAPSHOT_URI: mongodb://owner:${CW_OWNER_PASSWORD}@127.0.0.1:27017/?authSource=admin&replicaSet=cw
+      CW_SNAPSHOT_DB: cw_snapshot_${CW_RUN}
+      CW_RETURN_DB: climatewallah_return_${CW_RUN}
+      CW_LEGACY_DATA_KEY: ${DATA_ENCRYPTION_KEY:-}
+      CW_PAY_PREVIEW_KEY: ${CW_PAY_KEY}
+      CW_IGNORE_COLLECTIONS: ${CW_IGNORE_COLLECTIONS:-}
+    mem_limit: 1g
+
+  prometheus:
+    <<: *app
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    command: [--config.file=/cw/prometheus.yml, '--web.listen-address=127.0.0.1:9090', --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=15d]
+    volumes: ["./prometheus.yml:/cw/prometheus.yml:ro", "../../backend-java/monitoring/alerts.yml:/cw/alerts.yml:ro", "metrics:/prometheus"]
+    mem_limit: 256m
+
+  alertmanager:
+    <<: *app
+    profiles: [monitoring]
+    image: prom/alertmanager:v0.35.1
+    # The receiver is still open. The example is valid, but its address does not exist.
+    command: [--config.file=/cw/alertmanager.yml, '--web.listen-address=127.0.0.1:9093', '--cluster.listen-address=', --storage.path=/tmp]
+    volumes: ["${CW_ALERTS_FILE:-../../backend-java/monitoring/alertmanager.example.yml}:/cw/alertmanager.yml:ro"]
+    mem_limit: 64m
+
+volumes:
+  database: {}
+  config: {}
+  metrics: {}

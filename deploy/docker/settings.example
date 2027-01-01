@@ -1,0 +1,67 @@
+# Settings of one installation. "./cw init" copies this file to settings.env and fills the empty secrets with random values.
+# settings.env must never enter the repository, a chat or an e-mail.
+
+# One release of the data. Small letters, digits and _, for example staging1 or live1. A new data import needs a new name.
+CW_RUN=staging1
+# The address that people type. Mail links and file addresses use it.
+CW_SITE_URL=https://staging.example.org
+# The web server of the machine sends its requests to 127.0.0.1 and this port.
+CW_HTTP_PORT=8088
+
+# Secrets of this installation. Keep a copy of this file in a safe place that is not the backup of the database.
+CW_OWNER_PASSWORD=
+CW_APP_PASSWORD=
+CW_BACKUP_PASSWORD=
+CW_MONGO_MEMBER_KEY=
+CW_IDENTITY_SECRET=
+CW_AI_BRIDGE_TOKEN=
+# Seals payout profiles. Without it they cannot be opened again. 32 random bytes in Base64.
+CW_PAY_KEY=
+
+# From the .env file of the FastAPI application. Needed for the data import and for a return to FastAPI.
+# DATA_ENCRYPTION_KEY opens the payout profiles. Leave it empty only when there are none.
+DATA_ENCRYPTION_KEY=
+# The value of AI_CONFIG_ENCRYPTION_SECRET there, or of JWT_SECRET when it is not set. An empty value gets a random one:
+# an administrator then has to enter the Gemini key again.
+AI_CONFIG_ENCRYPTION_SECRET=
+ADMIN_LOGIN_ID=admin
+# The name of the FastAPI database inside the backup (DB_NAME there).
+CW_OLD_DB=climatewallah
+# Collections to leave out of the import, separated by commas. Only after a decision about each.
+CW_IGNORE_COLLECTIONS=
+
+# Mail. "listed" writes only to the addresses in CW_MAIL_LIST. A test server must stay that way, because it holds
+# copies of real accounts. "everyone" opens mail and SMS and is for the live site only.
+EMAIL_ENABLED=false
+CW_MAIL_AUDIENCE=listed
+CW_MAIL_LIST=
+# The same for codes by SMS: numbers, separated by commas. SMS stays off until the Super Admin stores a key in the application.
+CW_SMS_LIST=
+ENERGY_EMAIL_NOTIFICATIONS=false
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM_EMAIL=
+SMTP_FROM_NAME=ClimateWallah
+SMTP_REPLY_TO=
+SMTP_USE_SSL=true
+SMTP_USE_TLS=false
+ENQUIRY_NOTIFY_EMAIL=
+
+# Gemini. The key itself is entered by the administrator in the application.
+CW_AI_ENABLE_GEMINI=false
+UPLOAD_MAX_SIZE_MB=15
+
+# Size. The values fit a machine with 8 GB.
+CW_HEAP=224m
+CW_SERVICE_MEMORY=640m
+CW_MONGO_MEMORY=1536m
+CW_MONGO_CACHE_GB=0.5
+
+# Backup. Where, how many stay, and a program that copies the finished file (its first argument) to a second place.
+CW_BACKUP_DIR=/var/backups/climatewallah-java
+CW_BACKUP_KEEP=14
+CW_BACKUP_COPY=
+# Receiver of alerts, a file in the form of backend-java/monitoring/alertmanager.example.yml outside the repository.
+CW_ALERTS_FILE=

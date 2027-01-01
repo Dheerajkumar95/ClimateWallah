@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Operates one installation of ClimateWallah on Java. See docs/go-live/README.md.
+#
+#   cw init               create settings.env with random secrets
+#   cw build              build the images from this commit
+#   cw database           start only the database and prepare it
+#   cw load FILE          load a backup of the FastAPI database as an untouched snapshot
+#   cw review             read-only report about the snapshot: problems, sums of money, file digests, sealed values
+#   cw import             copy the snapshot into the databases of the Java services and compare every record
+#   cw prove              compare again. Only before the first start, because people change records afterwards
+#   cw start | stop       all services. Stopping keeps all data
+#   cw status | smoke     state of the containers | requests through the web port
+#   cw logs [SERVICE]
+#   cw backup             one checked backup, then the copy to the second place
+#   cw return DIR         write all records, with those made since the import, as a database for FastAPI into DIR
+#
+# CW_SETTINGS names another settings file. Nothing here changes the FastAPI application, its database or the web server.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+settings=${CW_SETTINGS:-$here/settings.env}
+say() { printf '%s\n' "$*"; }
+fail() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
+action=${1:-help}
+shift || true
+
+if [[ $action == help || $action == --help ]]; then sed -n '2,20p' "$here/cw" | cut -c3-; exit 0; fi
+
+if [[ $action == init ]]; then
+  [[ -e $settings ]] && fail "$settings exists already"
+  umask 077
+  while IFS= read -r line; do
+    case $line in
+      CW_OWNER_PASSWORD=|CW_APP_PASSWORD=|CW_BACKUP_PASSWORD=|CW_AI_BRIDGE_TOKEN=) line+=$(openssl rand -hex 32) ;;
+      CW_IDENTITY_SECRET=) line+=$(openssl rand -hex 48) ;;
+      CW_MONGO_MEMBER_KEY=) line+=$(openssl rand -hex 64) ;;
+      CW_PAY_KEY=) line+=$(openssl rand -base64 32) ;;
+    esac
+    printf '%s\n' "$line"
+  done < "$here/settings.example" > "$settings"
+  say "Created $settings. Fill in the address and the values from the FastAPI settings, then keep a copy in a safe place."
+  exit 0
+fi
+
+[[ -f $settings ]] || fail "$settings is missing. Run: cw init"
+[[ $(stat -c %a "$settings") =~ ^[46]00$ ]] || fail "$settings holds passwords. Set its mode to 600"
+# Read plain NAME=value lines. The file is never executed.
+while IFS= read -r line || [[ -n $line ]]; do
+  [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+  name=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+  if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+  export "$name=$value"
+done < "$settings"
+[[ ${CW_RUN:-} =~ ^[a-z][a-z0-9_]{0,23}$ ]] || fail 'CW_RUN must start with a small letter and have at most 24 letters, digits or _'
+[[ ${CW_SITE_URL:-} =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ || ${CW_SITE_URL:-} =~ ^http://localhost(:[0-9]+)?$ ]] || fail 'CW_SITE_URL must be the https address without a path'
+[[ ${CW_MAIL_AUDIENCE:-listed} =~ ^(listed|everyone)$ ]] || fail 'CW_MAIL_AUDIENCE must be listed or everyone'
+if [[ -z ${AI_CONFIG_ENCRYPTION_SECRET:-} ]]; then
+  # Stable without being written down a second time. It cannot open a Gemini key that FastAPI saved.
+  AI_CONFIG_ENCRYPTION_SECRET=$(printf 'ai:%s' "$CW_IDENTITY_SECRET" | sha256sum | cut -d' ' -f1); export AI_CONFIG_ENCRYPTION_SECRET
+fi
+[[ -n ${CW_ALERTS_FILE:-} ]] || unset CW_ALERTS_FILE
+
+commit=$(git -C "$here" rev-parse --short=12 HEAD 2> /dev/null || echo local)
+export CW_VERSION=${CW_VERSION:-$commit}
+compose() { docker compose --project-directory "$here" --env-file /dev/null -f "$here/compose.yml" "$@"; }
+mongo() { compose exec -T mongo bash /cw/mongo.sh "$@"; }
+tool() { compose run --rm --no-deps -T migration mongo-migration "$1"; }
+running() { [[ -n $(compose ps -q --status running "$1" 2> /dev/null) ]]; }
+quiet() { for name in identity public certification energy payments insights; do running "$name" && fail "the services are running. Use cw stop first"; done; return 0; }
+
+case $action in
+  build)
+    [[ -z $(git -C "$here" status --porcelain 2> /dev/null) ]] || say 'Note: there are local changes. The images do not match the commit exactly.'
+    extra=()
+    # Only for a network with its own proxy and certificate.
+    [[ -n ${CW_BUILD_CA:-} ]] && extra+=(--secret "id=ca,src=$CW_BUILD_CA")
+    [[ -n ${CW_BUILD_TRUST:-} ]] && extra+=(--secret "id=trust,src=$CW_BUILD_TRUST")
+    [[ -n ${CW_BUILD_MAVEN:-} ]] && extra+=(--secret "id=maven,src=$CW_BUILD_MAVEN")
+    [[ -n ${CW_BUILD_NETWORK:-} ]] && extra+=(--network "$CW_BUILD_NETWORK" --build-arg HTTPS_PROXY)
+    for image in ${1:-java ai web}; do
+      docker build "${extra[@]}" --build-arg "CW_COMMIT=$(git -C "$here" rev-parse HEAD 2> /dev/null || echo local)" \
+        -f "$here/$image.Dockerfile" -t "climatewallah/$image:$CW_VERSION" "$here/../.."
+    done ;;
+  database)
+    compose up -d pod mongo
+    for _ in $(seq 60); do out=$(mongo prepare 2>&1) && break || sleep 2; done
+    [[ ${out:-} == *'database ready'* ]] || fail "the database did not start: ${out:-}"
+    say 'Database ready' ;;
+  load)
+    file=$(realpath -e "${1:?Name the backup file}")
+    (cd "$(dirname "$file")" && sha256sum --check --quiet "$(basename "$file").sha256") || fail 'the backup is damaged or has no .sha256 file'
+    [[ $CW_OLD_DB =~ ^[A-Za-z0-9_-]+$ ]] || fail 'CW_OLD_DB is not a database name'
+    names=$(mongo names)
+    grep -qx "cw_snapshot_$CW_RUN" <<< "$names" && fail "the snapshot of $CW_RUN exists. Choose a new CW_RUN"
+    mongo restore --archive --gzip --stopOnError --quiet --nsInclude "$CW_OLD_DB.*" --nsFrom "$CW_OLD_DB.*" --nsTo "cw_snapshot_$CW_RUN.*" < "$file"
+    names=$(mongo names)
+    grep -qx "cw_snapshot_$CW_RUN" <<< "$names" || fail "the backup has no database $CW_OLD_DB. Check CW_OLD_DB"
+    say "Loaded as cw_snapshot_$CW_RUN" ;;
+  review) tool RECONCILE; [[ -z ${DATA_ENCRYPTION_KEY:-} ]] || tool SEALS ;;
+  import) quiet; tool IMPORT ;;
+  prove) quiet; tool CHECK ;;
+  start)
+    names=$(mongo names) || fail 'the database is not running. Use cw database'
+    grep -qx "cw_identity_release_$CW_RUN" <<< "$names" || [[ ${CW_START_EMPTY:-} == yes ]] || fail "there is no imported data for $CW_RUN. Use cw load and cw import"
+    services=(pod mongo identity public certification energy payments insights ai web)
+    [[ ${CW_MONITORING:-} == yes ]] && services+=(prometheus alertmanager)
+    # Containers that were started before the common network have lost it, for example after a crash of "pod".
+    compose up -d pod
+    since=$(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q pod)")
+    for id in $(compose --profile monitoring ps -q --status running); do
+      [[ $(docker inspect -f '{{.State.StartedAt}}' "$id") < $since ]] && docker stop "$id" > /dev/null
+    done
+    compose --profile monitoring up -d --wait --wait-timeout 300 "${services[@]}"
+    say "Started at 127.0.0.1:${CW_HTTP_PORT:-8088}" ;;
+  stop) compose --profile monitoring --profile tools stop ;;
+  status) compose --profile monitoring ps --format 'table {{.Service}}\t{{.Status}}' ;;
+  logs) compose logs --no-log-prefix --tail "${CW_LINES:-200}" "$@" ;;
+  smoke)
+    base=http://127.0.0.1:${CW_HTTP_PORT:-8088} bad=0
+    probe() {
+      local got
+      got=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$base$2" || true)
+      if [[ $got == "$1" ]]; then say "ok    $got $2"; else say "WRONG $got $2, expected $1"; bad=1; fi
+    }
+    probe 200 /
+    probe 200 /login
+    probe 200 /api/health
+    probe 200 /api/public/home
+    probe 200 /api/public/services
+    for path in /api/auth/me /api/workspace/profile /api/client/projects /api/energy/audits /api/reviewer/invoices /api/admin/overview; do probe 401 "$path"; done
+    probe 404 /api/unknown
+    probe 404 /actuator/health
+    probe 404 /internal/energy/authorize
+    (( bad == 0 )) || fail 'a request had a wrong answer' ;;
+  backup)
+    umask 077
+    dump=$(mktemp); trap 'rm -f "$dump"' EXIT
+    # The backup script of the repository checks space, content and age. It calls this small program instead of mongodump.
+    id=$(compose ps -q mongo)
+    printf '#!/usr/bin/env bash\nexec docker exec -i %s bash /cw/mongo.sh dump "$@"\n' "$id" > "$dump"; chmod 700 "$dump"
+    result=$(CW_BACKUP_DIR=$CW_BACKUP_DIR CW_BACKUP_KEEP=${CW_BACKUP_KEEP:-14} CW_BACKUP_CONFIG='' CW_BACKUP_PORT=27017 CW_MONGODUMP="$dump" bash "$here/../../backend-java/recovery/backup.sh")
+    say "$result"
+    file=${result%% *}
+    if [[ -n ${CW_BACKUP_COPY:-} ]]; then "$CW_BACKUP_COPY" "$file" || fail 'the copy to the second place failed'; say 'Copied to the second place'
+    else say 'Note: CW_BACKUP_COPY is not set. This backup is lost together with the disk of this machine.'; fi ;;
+  return)
+    dir=${1:?Name a directory for the file}
+    quiet
+    umask 077; mkdir -p "$dir"
+    name=climatewallah_return_$CW_RUN
+    names=$(mongo names)
+    grep -qx "$name" <<< "$names" && fail "$name exists already. It may be an older state. Drop it after a check"
+    tool RETURN
+    file=$dir/$name-$(date -u +%Y%m%dT%H%M%SZ).archive.gz
+    compose exec -T mongo bash /cw/mongo.sh dump --db "$name" --archive --gzip --quiet > "$file.part"
+    gzip -t "$file.part"
+    mv "$file.part" "$file"
+    (cd "$dir" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+    say "Database $name is in $file" ;;
+  *) fail "unknown command $action. See: cw help" ;;
+esac

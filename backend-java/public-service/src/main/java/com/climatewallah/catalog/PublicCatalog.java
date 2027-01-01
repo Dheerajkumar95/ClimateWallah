@@ -22,9 +22,7 @@ class CatalogStore {
 
     @Bean
     MongoDatabase catalogDatabase(MongoClient client, @Value("${cw.catalog.database}") String name) {
-        if (!name.matches("cw_public_(stage|preview)_[a-z0-9_]{1,24}"))
-            throw new IllegalArgumentException("Use a disposable staging database");
-        return client.getDatabase(name);
+        return client.getDatabase(com.climatewallah.platform.web.Databases.readable(name,"public"));
     }
 }
 
