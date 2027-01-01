@@ -2,7 +2,7 @@ import React, {useEffect, useState} from "react";
 import {Plus} from "lucide-react";
 import {toast} from "sonner";
 import {api, apiError} from "@/lib/api";
-import {Btn, Loader} from "@/admin/components/ui";
+import {Btn, Loader} from "@/components/panel/ui";
 import {Popup} from "@/theme/Popup";
 import {TableScroll} from "@/theme/TableScroll";
 import {Input} from "../parts";

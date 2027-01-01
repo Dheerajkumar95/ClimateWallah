@@ -21,7 +21,7 @@ from pypdf import PdfReader  # noqa: E402
 
 import projects  # noqa: E402
 from pair import PHONE, Pair, Report, World  # noqa: E402
-from site_pair import PEOPLE, Mailbox, Site, certificate  # noqa: E402
+from site_pair import PEOPLE, Mailbox, Site, certificate, homes  # noqa: E402
 from stack import Stack  # noqa: E402
 
 PHONE_NUMBER = 'Phone 98765 43210'
@@ -293,7 +293,7 @@ def run(plan, flag, provider=None):
     parser.add_argument('--shots')
     parser.add_argument('--logs')
     args = parser.parse_args()
-    if not (Path(args.build) / 'index.html').is_file():
+    if not all((home / 'index.html').is_file() for home in homes(args.build).values()):
         parser.error(f'Build the frontend with {flag}=true first.')
     shots = Path(args.shots) if args.shots else None
     shots and shots.mkdir(parents=True, exist_ok=True)

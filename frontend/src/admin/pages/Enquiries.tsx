@@ -5,7 +5,7 @@ import { TableScroll } from "@/theme/TableScroll";
 import { Search, Download, Trash2, Eye } from "lucide-react";
 import { api, apiError, API } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Details, Modal, ConfirmDialog, Select, TextArea, Loader, Empty } from "@/admin/components/ui";
+import { PageHead, Btn, Details, Modal, ConfirmDialog, Select, TextArea, Loader, Empty } from "@/components/panel/ui";
 
 const STATUSES = ["All", "New", "Read", "Replied", "Closed"];
 const statusColor = { New: "bg-natural-green text-deep-forest-green", Read: "bg-light-mint text-deep-forest-green", Replied: "bg-warm-beige text-charcoal", Closed: "bg-charcoal/15 text-charcoal/70" };

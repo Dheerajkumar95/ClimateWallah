@@ -1,9 +1,7 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import "@/theme/styles";
-import App from "@/App";
+// The single build: every application in one page. It is what `npm start` serves and what the present server runs.
+import {mount} from "@/apps/mount";
+import {siteRoutes} from "@/apps/site/routes";
+import {portalRoutes} from "@/apps/portal/routes";
+import {adminRoutes} from "@/apps/admin/routes";
 
-const container = document.getElementById("root");
-if (!container) throw new Error("Missing application root");
-const root = ReactDOM.createRoot(container);
-root.render(<App />);
+mount(<>{siteRoutes}{adminRoutes}{portalRoutes}</>);

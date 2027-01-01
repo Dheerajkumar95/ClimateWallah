@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState} from "react";
 import {toast} from "sonner";
 import {api, apiError} from "@/lib/api";
-import {Btn, Loader, Toggle} from "@/admin/components/ui";
+import {Btn, Loader, Toggle} from "@/components/panel/ui";
 import {Input} from "../parts";
 import type {SmsView} from "../kyc";
 

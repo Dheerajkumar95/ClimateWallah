@@ -1,4 +1,4 @@
-import {method} from "./src/portal/pages/calculations.ts";
+import {method} from "./src/collaboration/calculations.ts";
 import assert from "node:assert/strict";
 const count={ssp:[3,6],wc:[2,7],ee:[3,5],bmr:[2,4],ieq:[2,7],id:[0,4]};
 for(const [prefix,totals] of Object.entries(count))for(const tenant of [true,false])for(const [i,total] of totals.entries())for(let n=1;n<=total;n++){

@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useRef, useState} from "react";
 import {Paperclip, Trash2} from "lucide-react";
 import {toast} from "sonner";
 import {API, api, apiError} from "@/lib/api";
-import {Btn, Loader, PageHead} from "@/admin/components/ui";
+import {Btn, Loader, PageHead} from "@/components/panel/ui";
 import {ask} from "@/theme/ask";
 import {Popup} from "@/theme/Popup";
 import {complete, RoleFacts, RoleFields} from "./RoleFields";

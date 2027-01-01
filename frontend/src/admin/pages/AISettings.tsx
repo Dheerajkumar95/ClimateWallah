@@ -4,7 +4,7 @@ import React,{useEffect,useState,useCallback} from 'react';
 import { ask } from "@/theme/ask";
 import {api,apiError} from '@/lib/api';
 import {ShieldCheck,CheckCircle2,AlertCircle} from 'lucide-react';
-import {Toggle} from '@/admin/components/ui';
+import {Toggle} from '@/components/panel/ui';
 import '@/energy/energy.css';
 export default function AISettings(){
  const [config,setConfig]=useState<AISettingsView | null>(null),[key,setKey]=useState(''),[model,setModel]=useState('gemini-2.5-flash'),[enabled,setEnabled]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');

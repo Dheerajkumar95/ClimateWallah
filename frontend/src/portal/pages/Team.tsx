@@ -5,13 +5,11 @@ import {Link} from "react-router-dom";
 import {Users,UserPlus,History} from "lucide-react";
 import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
-import "./team.css";
+import "@/collaboration/team.css";
 
 const failure=(e: unknown)=>toast.error(apiError(e)||"Could not save. Please retry.");
 const date=(s: string)=>new Date(s).toLocaleString();
 const blank={name:"",designation:"",email:"",level:"viewer"};
-
-export {Panel};
 
 function Grants({member,projects,run,busy}: {member: TeamMember; projects: TeamProject[]; run?: unknown; busy?: boolean}){
   return <div className="cw-stack"><h3>Project access</h3>

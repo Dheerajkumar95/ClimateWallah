@@ -113,13 +113,16 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install -r backend/requirements.txt playwright==1.63.0 pypdf==7.4.2 pillow==12.3.0
       - run: python -m playwright install --with-deps chromium
-      - run: npm ci --legacy-peer-deps && npm run build
+      - run: npm ci --legacy-peer-deps && npm run build && node scripts/build-apps.cjs
         working-directory: frontend
         env:
           REACT_APP_FILE_EDITING: ${{ matrix.groups == 'editing' }}
           REACT_APP_PROFESSIONAL_KYC: ${{ matrix.groups == 'kyc' }}
       - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      # FastAPI serves the single build and Java the three separate applications, so this compares both pairs at once.
       - name: Play the journeys
+        env:
+          CW_SECOND_BUILD: ${{ github.workspace }}/frontend/build-apps
         run: bash backend-java/browser/verify.sh "$RUNNER_TEMP/browser" ${{ matrix.groups }}
       - name: Number the artifact
         if: failure()

@@ -1,9 +1,8 @@
 import type {MessagePage, RoomMessage, RoomView} from "@/types/collaboration";
 import type {Answer, Criterion, EvidenceFile, ProjectAssessment} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
-import {Checkbox} from "@/theme/Controls";
+import {Checkbox,Panel} from "@/theme/Controls";
 import Passport from "./Passport";
-import {Panel} from "./Team";
 import {Updates,Attachment} from "./Updates";
 import Access from "./Access";
 import Worksheet from "./Worksheet";

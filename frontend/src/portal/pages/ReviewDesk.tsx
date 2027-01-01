@@ -1,6 +1,6 @@
 import type {Answer, Answers, EvidenceFile, PublishDecision, ReviewProject} from "@/types/portal";
 import {useLocation} from "react-router-dom";
-import {Difference} from "./Updates";
+import {Difference} from "@/collaboration/Updates";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -16,7 +16,7 @@ import {
 import { resolveUploadUrl, BACKEND } from "@/lib/api";
 import { Popup } from "@/theme/Popup";
 import ReviewerClaim from "./ReviewerClaim";
-import Worksheet from "./Worksheet";
+import Worksheet from "@/collaboration/Worksheet";
 import EditedNote from "@/components/files/EditedNote";
 
 function Preview({ file, close }: {file: EvidenceFile; close: () => void}) {

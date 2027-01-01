@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState} from "react";
 import {Link, useSearchParams} from "react-router-dom";
 import {api, apiError} from "@/lib/api";
-import {Btn, Loader, PageHead} from "@/admin/components/ui";
+import {Btn, Loader, PageHead} from "@/components/panel/ui";
 import {TableScroll} from "@/theme/TableScroll";
 import {Status} from "../parts";
 import {moment, ROLE_NAMES, type KycRow} from "../kyc";

@@ -3,7 +3,7 @@ import type { ApiFailure } from "@/lib/api";
 import EarningTerms from "@/workspace/EarningTerms";
 import React, { useEffect, useRef, useState } from "react";
 import { FileCheck2, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
-import ProfessionalHeader from "./ProfessionalHeader";
+import ProfessionalHeader from "../components/ProfessionalHeader";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";

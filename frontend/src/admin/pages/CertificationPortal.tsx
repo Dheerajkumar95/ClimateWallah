@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { Loader2, Plus, UserPlus, X, Gavel, Download } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Field, TextInput } from "@/admin/components/ui";
+import { Btn, Field, TextInput } from "@/components/panel/ui";
 
 const Table = ({ head, children, testid }: {head: string[]; children: React.ReactNode; testid?: string}) => (
   <div className="bg-white border border-border rounded-xl overflow-hidden" data-testid={testid}>

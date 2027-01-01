@@ -3,7 +3,7 @@ import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Loader } from "./ui";
+import { PageHead, Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Loader } from "@/components/panel/ui";
 
 function Renderer({ field, value, onChange }: {field: AdminField; value: unknown; onChange: (value: unknown) => void}) {
   const { type, label, help, rows } = field;

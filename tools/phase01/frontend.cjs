@@ -50,6 +50,8 @@ function scan(file) {
 }
 
 scan(path.join(root, "index.tsx"));
+// The separately built applications. They add only their entries and the page for unknown addresses.
+for (const app of ["site", "portal", "admin"]) scan(path.join(root, "apps", app, "index.tsx"));
 const modules = Array.from(seen, file => path.relative(root, file)).sort();
 const report = {
   typed: modules.filter(file => /\.tsx?$/.test(file)),

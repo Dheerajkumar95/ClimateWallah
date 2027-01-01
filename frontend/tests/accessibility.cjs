@@ -1,9 +1,8 @@
 // WCAG 2.0 and 2.1, A and AA rules of axe-core on every public and sign-in address. Production bundle, synthetic API replies.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
-const path = require('node:path');
 const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const root = process.env.BUILD || path.join(__dirname, '../build');
+const served = require('./served.cjs')();
 const PAGES = ['/', '/about', '/services', '/projects', '/team', '/blog', '/contact', '/capability-profile', '/book', '/certification-finder', '/assessment',
   '/industries', '/resources', '/events', '/tools/ghg-calculator', '/legal/privacy', '/no-such-page', '/admin/login', '/portal/login',
   '/portal/forgot-password', '/portal/register', '/portal/reviewer-register', '/portal/auditor-register'];
@@ -31,8 +30,7 @@ function reply(url) {
         const url = new URL(route.request().url());
         if (url.hostname !== 'localhost') return route.abort();
         if (url.pathname.startsWith('/api/')) return route.fulfill(reply(url.pathname));
-        const file = path.join(root, url.pathname);
-        return route.fulfill({path: fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(root, 'index.html')});
+        return route.fulfill({path: served(url.pathname)});
       });
       const page = await context.newPage();
       page.on('pageerror', error => failures.push(`${page.url()} ${error.message}`));

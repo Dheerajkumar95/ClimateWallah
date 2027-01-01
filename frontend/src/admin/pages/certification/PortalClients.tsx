@@ -1,6 +1,6 @@
 import type {PortalClient} from "@/types/admin";
 import React, { useEffect, useState } from "react";
-import { PageHead } from "@/admin/components/ui";
+import { PageHead } from "@/components/panel/ui";
 import { Eye } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";

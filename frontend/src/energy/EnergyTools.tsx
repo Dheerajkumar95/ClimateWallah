@@ -5,7 +5,7 @@ import React, {useState,useEffect,useCallback} from 'react';
 import {ask, askText} from '@/theme/ask';
 import {Link} from 'react-router-dom';
 import {api,apiError} from '@/lib/api';
-import {AdminCredentials} from './AuditorOnboarding';
+import {AdminCredentials} from './Credentials';
 import {pretty as title,download} from './energyUi';
 import {dateLabel} from './energyUi';
 import {MessageSquare,Send} from 'lucide-react';
