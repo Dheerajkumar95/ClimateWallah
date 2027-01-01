@@ -1,0 +1,45 @@
+/* Shared finish of every signed-in panel: boxes, headings, facts, scores, motion. */
+body.cw-software-theme .cw-head-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+body.cw-software-theme .studio-hero>:first-child {min-width:0;flex:1 1 260px}
+body.cw-software-theme .cw-shell-main :is(div,section,article,form).border.bg-white:is(.rounded-xl,.rounded-2xl) {
+  border-radius:16px;border-color:var(--cw-line);box-shadow:var(--cw-shadow-raised);min-width:0;
+}
+body.cw-software-theme .cw-billing>.studio-hero {margin-bottom:0}
+.cw-details {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:0}
+.cw-fact,.cw-details>div {min-width:0;padding:11px 14px;border:1px solid var(--cw-line);border-radius:12px;background:var(--cw-canvas)}
+.cw-fact-label,.cw-details dt {font-size:12px;font-weight:600;color:var(--cw-muted)}
+.cw-fact-value,.cw-details dd {margin:3px 0 0;font-size:14px;font-weight:500;color:var(--cw-ink);overflow-wrap:anywhere}
+/* The score and its maximum sit on two lines, so decimals never break the ring. */
+body.cw-software-theme .studio-ring {flex:none;width:96px}
+body.cw-software-theme .studio-ring strong {
+  grid-auto-flow:row;justify-items:center;align-content:center;gap:1px;width:82px;height:82px;
+  font-size:22px;line-height:1.1;white-space:nowrap;
+}
+/* Square boxes mean "any number", round ones mean "one of these". */
+body.cw-software-theme input[type=checkbox]:not(.sr-only,[hidden],[role=switch]) {border-radius:6px}
+body.cw-software-theme [role=checkbox]:not(input) {border-radius:6px}
+body.cw-software-theme .cw-bars {display:flex;align-items:flex-end;gap:12px;height:180px;margin:0;padding:0;list-style:none}
+.cw-bars li {display:flex;flex:1 1 0;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:96px;height:100%;font-size:12px;color:var(--cw-muted)}
+.cw-bars i {display:block;width:min(100%,44px);min-height:3px;border-radius:8px 8px 3px 3px;background:linear-gradient(#1b8a72,var(--cw-primary));transform-origin:bottom}
+.cw-bars b {font-size:12px;font-weight:600;color:var(--cw-ink);white-space:nowrap}
+@media(prefers-reduced-motion:no-preference) {
+  body.cw-software-theme .cw-shell-main>* {animation:cw-page-in .2s ease-out}
+  .cw-bars i {animation:cw-bar-in .45s cubic-bezier(.2,.8,.3,1)}
+  body.cw-software-theme .cw-control:enabled:hover {transform:translateY(-1px)}
+  @keyframes cw-page-in {from{opacity:0}}
+  @keyframes cw-bar-in {from{transform:scaleY(0)}}
+}
+@media(max-width:600px) {
+  body.cw-software-theme .cw-bars {gap:6px}
+  /* A phone shows the latest six months. */
+  .cw-bars li:nth-last-child(n+7) {display:none}
+  body.cw-software-theme .cw-head-actions>.cw-control {flex:1 1 auto}
+}
+/* One progress bar. Without these rules the browser draws its own grey and green one. */
+:where(body.cw-software-theme) progress {appearance:none;border:0;border-radius:6px;overflow:hidden;background:var(--cw-line)}
+:where(body.cw-software-theme) progress::-webkit-progress-bar {background:var(--cw-line)}
+:where(body.cw-software-theme) progress::-webkit-progress-value {background:var(--cw-primary)}
+:where(body.cw-software-theme) progress::-moz-progress-bar {background:var(--cw-primary)}
+@media (max-width:640px) {
+  body.cw-software-theme .cr-line>:is(select,button) {flex:1 1 130px;min-width:0;margin-inline:0}
+}

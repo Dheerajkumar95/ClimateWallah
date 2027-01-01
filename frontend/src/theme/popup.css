@@ -1,0 +1,53 @@
+/* One popup for every panel: three widths, one header, one backdrop, one motion. */
+html:has(dialog[open]:modal) {overflow:hidden}
+body.cw-software-theme dialog.cw-popup[open] {
+  display:flex;flex-direction:column;box-sizing:border-box;margin:auto;padding:0;
+  width:min(var(--cw-popup-width,720px),calc(100vw - 24px));max-width:none;
+  height:fit-content;max-height:min(880px,calc(100dvh - 48px));overflow:hidden;
+  border:0;border-radius:20px;background:var(--cw-surface);color:var(--cw-copy);
+  box-shadow:var(--cw-shadow-dialog);overflow-wrap:anywhere;
+  font-size:14px;line-height:1.5;text-align:start;text-transform:none;letter-spacing:normal;white-space:normal;
+}
+body.cw-software-theme dialog.cw-popup-small {--cw-popup-width:460px}
+body.cw-software-theme dialog.cw-popup-medium {--cw-popup-width:720px}
+body.cw-software-theme dialog.cw-popup-large {--cw-popup-width:960px}
+body.cw-software-theme dialog.cw-popup::backdrop {background:#092b2666;backdrop-filter:blur(4px)}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head {
+  position:static;flex:none;display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:16px;
+  padding:16px var(--cw-gutter);background:var(--cw-surface);border-bottom:1px solid var(--cw-line);
+}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head>div {flex:1;min-width:0;align-self:center}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head h2 {
+  margin:0;font-size:18px;line-height:1.35;font-weight:650;letter-spacing:-.02em;color:var(--cw-ink);outline:none;
+}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head p {margin:3px 0 0;font-size:13px;color:var(--cw-muted)}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head .cw-close {
+  flex:none;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
+  border:0;border-radius:50%;background:#ffebe8;color:#ae2925;
+}
+body.cw-software-theme dialog.cw-popup>.cw-popup-head .cw-close:enabled:hover {background:#ad2925;color:white}
+body.cw-software-theme dialog.cw-popup>.cw-body {
+  flex:1 1 auto;min-width:0;min-height:0;padding:var(--cw-gutter);overflow:hidden auto;overscroll-behavior:contain;
+}
+body.cw-software-theme dialog.cw-popup>.cw-popup-foot {
+  flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;
+  padding:14px var(--cw-gutter);background:var(--cw-surface);border-top:1px solid var(--cw-line);
+}
+/* Files keep a steady height, so the popup does not jump when the file arrives. */
+.cw-popup-file {display:flex;flex-direction:column;gap:14px;height:calc(100dvh - 190px);max-height:700px}
+.cw-popup-file iframe {flex:1;width:100%;min-height:0;border:0;border-radius:12px;background:#f1f4f3}
+.cw-popup-file img {flex:0 1 auto;min-height:0;max-width:100%;object-fit:contain;margin:auto}
+@media(prefers-reduced-motion:no-preference) {
+  body.cw-software-theme dialog.cw-popup[open] {animation:cw-popup-in .22s cubic-bezier(.2,.8,.3,1)}
+  body.cw-software-theme dialog.cw-popup[open]::backdrop {animation:cw-popup-dim .22s ease-out}
+  @keyframes cw-popup-in {from{opacity:0;transform:translateY(14px) scale(.985)}}
+  @keyframes cw-popup-dim {from{opacity:0}}
+}
+@media(max-width:600px) {
+  body.cw-software-theme dialog.cw-popup[open] {max-height:calc(100dvh - 24px);border-radius:18px}
+  body.cw-software-theme dialog.cw-popup>.cw-popup-head {padding-block:12px}
+  body.cw-software-theme dialog.cw-popup>.cw-popup-head .cw-close {width:40px;height:40px;min-height:40px}
+  body.cw-software-theme dialog.cw-popup>.cw-popup-foot>* {flex:1 1 auto}
+}
+.cw-ask-field {display:grid;gap:6px;font-weight:600}
+.cw-ask p+.cw-ask-field {margin-top:16px}

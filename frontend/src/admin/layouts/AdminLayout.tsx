@@ -118,7 +118,7 @@ export function AdminLayout() {
       </nav>
       <div className="cw-sidebar-bottom">
         <div className="cw-workspace-note"><ShieldCheck size={18} /><p>Administrator workspace<span>One account. Connected operations.</span></p></div>
-        <Link to="/admin/profile" className="cw-sidebar-person"><span className="cw-initial-avatar">{(user?.name || "Admin").split(" ").filter(Boolean).slice(0, 2).map((s) => s[0]).join("")}</span><span><strong>{user?.name || "Administrator"}</strong><small>{user?.email}</small></span><ChevronRight size={16} /></Link>
+        <Link to="/admin/profile" className="cw-sidebar-person" title={user?.name || undefined}><span className="cw-initial-avatar">{(user?.name || "Admin").split(" ").filter(Boolean).slice(0, 2).map((s) => s[0]).join("")}</span><span><strong>{user?.name || "Administrator"}</strong><small>{user?.email}</small></span><ChevronRight size={16} /></Link>
         <button onClick={doLogout} data-testid="admin-logout" className="cw-nav-link cw-logout"><LogOut size={17} /><span>Log out</span></button>
       </div>
     </aside>

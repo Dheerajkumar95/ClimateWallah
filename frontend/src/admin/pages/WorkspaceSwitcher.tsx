@@ -3,6 +3,7 @@ import type {OverviewKey, OverviewRecord, OverviewReport} from "@/types/admin";
 import type {LucideIcon} from "lucide-react";
 import type {Principal} from "@/lib/principal";
 import React,{useEffect,useState} from "react";
+import {firstName} from "@/lib/names";
 import {Link,useSearchParams} from "react-router-dom";
 import {Folder,TrendingUp,Clock,CheckCircle2,Users,ClipboardList,Zap,IndianRupee,RefreshCw,SlidersHorizontal,Maximize2,Minimize2,Building2,ChevronRight} from "lucide-react";
 import {toast} from "sonner";
@@ -76,7 +77,7 @@ function Overview({user}: {user: Principal}){
   const detail=typeof modal==="string"&&info[modal]?summary(series![modal as OverviewKey]!):null;
   return <div className={"ov "+(focus?"ov-focus":"")} data-testid="admin-enterprise-dashboard">
     <div className="ov-row ov-head">
-      <div><h1>Good {hour<12?"morning":hour<17?"afternoon":"evening"}, {user.name?.trim().split(" ")[0]||"Admin"}</h1>
+      <div><h1>Good {hour<12?"morning":hour<17?"afternoon":"evening"}, {firstName(user.name)||"Admin"}</h1>
         <p>{data?"Updated "+stamp(data.updated)+" IST · Demo data excluded":"Enterprise overview"}</p></div>
       <div className="ov-tools">
         <select aria-label="Overview period" value={period} onChange={e=>{update(null);range(e.target.value);}}>

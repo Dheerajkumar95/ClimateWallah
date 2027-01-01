@@ -9,6 +9,7 @@ function Resume({user, resume, leave}:ResumeProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -37,9 +38,13 @@ function Resume({user, resume, leave}:ResumeProps) {
       <label>Password<input className="cw-input" type="password" name="password" autoComplete="current-password" required/></label>
       {error && <p role="alert" className="text-red-800">{error}</p>}
       <button className="cw-primary" disabled={busy}>Sign in and continue</button>
-      <button type="button" disabled={busy} onClick={()=>{
-        if (window.confirm('Leave this page and discard unsaved edits?')) leave().catch(e=>setError(apiError(e)));
-      }}>Discard edits and leave</button>
+      {leaving ? <div role="group" aria-label="Discard edits" className="grid gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+        <p>Leave this page and discard unsaved edits?</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" autoFocus className="cw-control cw-control-secondary" disabled={busy} onClick={()=>setLeaving(false)}>Stay here</button>
+          <button type="button" className="cw-control cw-control-danger" disabled={busy} onClick={()=>leave().catch(e=>setError(apiError(e)))}>Discard and leave</button>
+        </div>
+      </div> : <button type="button" disabled={busy} onClick={()=>setLeaving(true)}>Discard edits and leave</button>}
     </form>
   </dialog>;
 }

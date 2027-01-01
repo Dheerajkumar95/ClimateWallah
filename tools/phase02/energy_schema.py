@@ -3,6 +3,8 @@ import argparse
 import base64
 import gzip
 import json
+import re
+from datetime import date
 from pathlib import Path
 import sys
 
@@ -18,6 +20,8 @@ schema = get_schema()
 if args.write:
     raw = json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode()
     target.write_bytes(base64.encodebytes(gzip.compress(raw, mtime=0)))
-if json.loads(gzip.decompress(base64.decodebytes(target.read_bytes()))) != schema:
+# EnergySchema.java moves the latest allowed year forward in the same way when the service starts.
+stored = re.sub(r'("min":1800,"max":)\d{4}', rf"\g<1>{date.today().year + 10}", gzip.decompress(base64.decodebytes(target.read_bytes())).decode())
+if json.loads(stored) != schema:
     raise SystemExit("Schema mismatch. Review the workbook and regenerate with --write")
 print("Matched", len(schema["sections"]), "energy sections")

@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Field } from "@/admin/components/ui";
+import { PageHead, Btn, Field } from "@/admin/components/ui";
 
 function PwInput({ id, value, onChange, testid }: {id?: string; value: string; onChange: (value: string) => void; testid?: string}) {
   const [show, setShow] = useState(false);
@@ -36,8 +36,7 @@ export default function ChangePassword() {
 
   return (
     <div data-testid="admin-change-password">
-      <h1 className="text-3xl font-serif text-deep-forest-green">Change Password</h1>
-      <p className="text-charcoal/60 mt-1">New password must contain upper-case, lower-case and numeric characters.</p>
+      <PageHead title="Change Password" subtitle="New password must contain upper-case, lower-case and numeric characters." />
       <form onSubmit={submit} className="mt-6 bg-white border border-border rounded-xl p-6 md:p-8 max-w-md space-y-4">
         <Field label="Current password"><PwInput value={cur} onChange={setCur} testid="current-password" /></Field>
         <Field label="New password"><PwInput value={nw} onChange={setNw} testid="new-password" /></Field>

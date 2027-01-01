@@ -1,10 +1,11 @@
 import type {AdminColumn, AdminField, AdminRecord} from "@/types/admin";
 import type { ApiFailure } from "@/lib/api";
 import React, { useCallback, useEffect, useState, useRef } from "react";
+import { TableScroll } from "@/theme/TableScroll";
 import { Plus, Pencil, Trash2, Search, Upload, Loader2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Field, TextInput, TextArea, Select, Toggle, Modal, ConfirmDialog, ImagePicker, TagsEditor, Loader, Empty } from "./ui";
+import { PageHead, Btn, Field, TextInput, TextArea, Select, Toggle, Modal, ConfirmDialog, ImagePicker, TagsEditor, Loader, Empty } from "./ui";
 
 function DocumentField({ label, value, onChange }: {label: string; value?: string; onChange: (url: string) => void}) {
   const [up, setUp] = useState(false);
@@ -100,13 +101,9 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
 
   return (
     <div data-testid={testid}>
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-serif text-deep-forest-green">{title}</h1>
-          {subtitle && <p className="text-charcoal/60 mt-1">{subtitle}</p>}
-        </div>
+      <PageHead title={title} subtitle={subtitle}>
         <Btn onClick={openNew} data-testid={`add-${coll}`}><Plus className="h-4 w-4" /> Add</Btn>
-      </div>
+      </PageHead>
 
       <div className="mt-6 relative max-w-sm">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-charcoal/40" />
@@ -117,7 +114,7 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
         {items === null ? <Loader /> : filtered.length === 0 ? (
           <Empty message="No records yet." action={<Btn onClick={openNew}><Plus className="h-4 w-4" /> Add the first one</Btn>} />
         ) : (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+          <TableScroll label={title}>
             <table className="w-full text-sm">
               <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">
                 <tr>
@@ -129,8 +126,8 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
                 {filtered.map((it) => (
                   <tr key={it.id} className="border-t border-border hover:bg-warm-beige/30">
                     {columns.map((c) => (
-                      <td key={c.key} className="px-5 py-3 max-w-xs truncate">
-                        {c.render ? c.render(it) : String(it[c.key] ?? "—")}
+                      <td key={c.key} className="px-5 py-3 max-w-xs">
+                        <div className="line-clamp-3">{c.render ? c.render(it) : String(it[c.key] ?? "—")}</div>
                       </td>
                     ))}
                     <td className="px-5 py-3">
@@ -143,19 +140,18 @@ export function ResourceManager({ title, subtitle, coll, fields, columns, defaul
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={editing ? `Edit ${title}` : `Add ${title}`} wide>
-        <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+      <Modal open={modal} onClose={() => setModal(false)} title={editing ? `Edit ${title}` : `Add ${title}`} wide footer={<>
+        <Btn variant="outline" onClick={() => setModal(false)}>Cancel</Btn>
+        <Btn onClick={save} disabled={saving} data-testid="save-resource">{saving ? "Saving..." : "Save"}</Btn>
+      </>}>
+        <div className="space-y-4">
           {fields.map((f) => (
             <FieldRenderer key={f.name} field={f} value={form[f.name]} onChange={(v) => setForm((s) => ({ ...s, [f.name]: v }))} />
           ))}
-        </div>
-        <div className="mt-6 flex justify-end gap-3 border-t border-border pt-4">
-          <Btn variant="outline" onClick={() => setModal(false)}>Cancel</Btn>
-          <Btn onClick={save} disabled={saving} data-testid="save-resource">{saving ? "Saving..." : "Save"}</Btn>
         </div>
       </Modal>
 

@@ -1,5 +1,6 @@
 import type {PortalClient} from "@/types/admin";
 import React, { useEffect, useState } from "react";
+import { PageHead } from "@/admin/components/ui";
 import { Eye } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
@@ -19,8 +20,7 @@ export default function PortalClients() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-serif text-[#172033]">Portal Clients</h1>
-      <p className="mb-6 text-sm text-[#667085]">Clients who self-registered for the certification portal.</p>
+      <PageHead eyebrow="Admin · Building certification" title="Portal Clients" subtitle="Clients who self-registered for the certification portal." />
 
       <Table head={["Name", "Email", "Organization", "Projects", "Registered", "Actions"]} testid="clients-table">
         {rows.length === 0 ? <Empty text="No clients yet." /> : rows.map((client) => (

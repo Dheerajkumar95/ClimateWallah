@@ -346,11 +346,26 @@ class World:
         page = self.pages[actor] = context.new_page()
         return page
 
+    @staticmethod
+    def confirm(page):
+        """Answer a question of the application, as the handler of the browser's own dialogs does."""
+        question = page.locator('dialog.cw-ask[open]')
+        if not question.count():
+            return
+        field = question.locator('input, textarea')
+        if field.count():
+            field.first.fill('Checked by the desk')
+        question.get_by_test_id('ask-confirm').click()
+        question.wait_for(state='detached')
+        page.wait_for_timeout(120)
+
     def settle(self, actor):
         page, limit = self.pages[actor], time.time() + 25
         page.wait_for_timeout(120)
+        self.confirm(page)
         while time.time() < limit and (self.busy[actor] or time.time() - self.moved[actor] < .35):
             page.wait_for_timeout(80)
+            self.confirm(page)
         for request, (began, _) in list(self.busy[actor].items()) if time.time() >= limit else ():
             # Waiting for it again at every later step would only make the whole journey slow.
             print(f'  open: {self.pair.name} [{actor}, {self.side}] {request.method} {request.url[len(self.origin):][:120]} since {time.time() - began:.0f}s', flush=True)

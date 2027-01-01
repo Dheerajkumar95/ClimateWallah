@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { Upload, Download, FileText, Loader2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn } from "@/admin/components/ui";
+import { PageHead, Btn } from "@/admin/components/ui";
 
 export default function CapabilityAdmin() {
   const [doc, setDoc] = useState<CapabilityFile | null>(null);
@@ -29,8 +29,7 @@ export default function CapabilityAdmin() {
 
   return (
     <div data-testid="admin-capability">
-      <h1 className="text-3xl font-serif text-deep-forest-green">Capability PDF</h1>
-      <p className="text-charcoal/60 mt-1">Upload or replace the public capability profile. The public download link stays the same.</p>
+      <PageHead title="Capability PDF" subtitle="Upload or replace the public capability profile. The public download link stays the same." />
 
       <div className="mt-8 bg-white border border-border rounded-xl p-8 max-w-2xl">
         {doc?.url ? (

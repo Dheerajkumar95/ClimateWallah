@@ -1,10 +1,11 @@
 import type {Enquiry} from "@/types/admin";
 import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState, useCallback } from "react";
+import { TableScroll } from "@/theme/TableScroll";
 import { Search, Download, Trash2, Eye } from "lucide-react";
 import { api, apiError, API } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Modal, ConfirmDialog, Select, TextArea, Loader, Empty } from "@/admin/components/ui";
+import { PageHead, Btn, Details, Modal, ConfirmDialog, Select, TextArea, Loader, Empty } from "@/admin/components/ui";
 
 const STATUSES = ["All", "New", "Read", "Replied", "Closed"];
 const statusColor = { New: "bg-natural-green text-deep-forest-green", Read: "bg-light-mint text-deep-forest-green", Replied: "bg-warm-beige text-charcoal", Closed: "bg-charcoal/15 text-charcoal/70" };
@@ -47,13 +48,9 @@ export default function Enquiries() {
 
   return (
     <div data-testid="admin-enquiries">
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-serif text-deep-forest-green">Enquiries</h1>
-          <p className="text-charcoal/60 mt-1">Contact form submissions from the website.</p>
-        </div>
+      <PageHead title="Enquiries" subtitle="Contact form submissions from the website.">
         <Btn variant="outline" onClick={exportCsv} data-testid="export-csv"><Download className="h-4 w-4" /> Export CSV</Btn>
-      </div>
+      </PageHead>
 
       <div className="mt-6 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -65,7 +62,7 @@ export default function Enquiries() {
 
       <div className="mt-6 bg-white border border-border rounded-xl overflow-hidden">
         {data === null ? <Loader /> : data.items.length === 0 ? <Empty message="No enquiries found." /> : (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Enquiries">
+          <TableScroll label="Enquiries">
             <table className="w-full text-sm">
               <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">
                 <tr><th className="text-left px-5 py-3">Name</th><th className="text-left px-5 py-3">Email</th><th className="text-left px-5 py-3 hidden md:table-cell">Subject</th><th className="text-left px-5 py-3 hidden lg:table-cell">Date</th><th className="text-left px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr>
@@ -88,19 +85,15 @@ export default function Enquiries() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </div>
 
       <Modal open={!!selected} onClose={() => setSelected(null)} title="Enquiry details" wide>
         {selected && (
           <div className="space-y-4">
-            <div className="grid sm:grid-cols-2 gap-3 text-sm">
-              {[["Name", selected.name], ["Email", selected.email], ["Phone", selected.phone], ["Company", selected.company], ["Subject", selected.subject], ["Service", selected.service_of_interest], ["Source", selected.source_page], ["Date", (selected.created_at || "").slice(0, 16).replace("T", " ")]].map(([k, v]) => (
-                <div key={k}><div className="text-xs uppercase tracking-wider text-charcoal/60">{k}</div><div className="text-charcoal">{v || "—"}</div></div>
-              ))}
-            </div>
-            <div><div className="text-xs uppercase tracking-wider text-charcoal/60 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line">{selected.message}</div></div>
+            <Details items={[["Name", selected.name], ["Email", selected.email], ["Phone", selected.phone], ["Company", selected.company], ["Subject", selected.subject], ["Service", selected.service_of_interest], ["Source", selected.source_page], ["Date", (selected.created_at || "").slice(0, 16).replace("T", " ")]]} />
+            <div><div className="text-xs uppercase tracking-wider text-charcoal/60 mb-1">Message</div><div className="bg-warm-beige/50 rounded-lg p-4 text-charcoal/80 whitespace-pre-line break-words">{selected.message}</div></div>
             <div className="grid sm:grid-cols-2 gap-4 items-end">
               <div>
                 <div className="text-sm font-medium text-charcoal/80 mb-1.5">Status</div>

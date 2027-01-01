@@ -696,27 +696,6 @@ body.cw-software-theme .cw-evidence > summary {
   grid-template-columns: 1fr 1fr;
   align-items: stretch;
 }
-.studio-preview {
-  margin: auto;
-  border-radius: 22px;
-  width: min(800px, 94vw);
-  padding: 20px;
-  border: 0;
-  color: var(--cw-ink);
-  overflow-wrap: anywhere;
-}
-.studio-preview::backdrop {
-  background: #071c21a3;
-  backdrop-filter: blur(5px);
-}
-.studio-preview :is(img, iframe) {
-  object-fit: contain;
-  width: 100%;
-  height: 65dvh;
-  background: #f2f6f6;
-  border-radius: 14px;
-  margin: 16px 0;
-}
 .studio-filter {
   margin-bottom: 16px;
   flex-wrap: wrap;

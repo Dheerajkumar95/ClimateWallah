@@ -7,7 +7,7 @@ import PortfolioInsights from "@/workspace/PortfolioInsights";
 import AwardPanel from "@/portal/pages/AwardPanel";
 import Room from "@/portal/pages/Room";
 import React, { useEffect, useState } from "react";
-import { Download, Eye, Gavel, Loader2, X } from "lucide-react";
+import { Download, Eye, Gavel, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import { Btn, Field, TextInput } from "@/admin/components/ui";
@@ -276,84 +276,77 @@ function AssignModal({ projectId, reviewers, onClose, onDone }: {projectId: stri
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white" onClick={(event) => event.stopPropagation()} data-testid="assign-modal">
-        <div className="flex items-center justify-between border-b border-[#E4E7EC] px-6 py-4">
-          <h2 className="text-lg font-medium text-[#172033]">{(detail as AdminProjectDetail | null)?.reviewer_id ? "Reassign reviewer" : "Assign reviewer"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
-        </div>
-
-        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
-          <div className="p-10 text-center text-[#667085]">Project not found.</div>
-        ) : (
-          <div className="space-y-5 overflow-y-auto p-6">
-            {detail.expert_request && <p className="rounded-xl bg-emerald-50 p-3 break-words">Expert assistance · {detail.expert_request.note || "Full draft preparation"}</p>}
-            {detail.status==="draft" && <p>Client authorized draft editing. Submission requires separate permission.</p>}
-            <input type="search" className="w-full rounded-xl border p-3" placeholder="Search by name or specialisation" aria-label="Find reviewer" value={search} onChange={e=>setSearch(e.target.value)}/>
-            <div className="max-h-[38vh] space-y-2 overflow-y-auto pr-1">
-              {reviewers.length === 0 && <p className="text-sm text-[#667085]">No reviewers yet — create one first.</p>}
-              {reviewers.filter(r=>!!r.is_demo===!!detail.is_demo && (!detail.is_demo || detail.demo_batch_id===r.demo_batch_id) && [r.name,r.specialisation].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((reviewer) => {
-                const typeMatches = !reviewer.project_types?.length || reviewer.project_types.includes(detail.project_type);
-                return (
-                  <button
-                    key={reviewer.id}
-                    aria-pressed={selectedReviewer===reviewer.id}
-                    disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
-                    type="button"
-                    onClick={() => {setSelectedReviewer(reviewer.id);setTransfer({...transfer,confirmed:false});}}
-                    data-testid={`assign-reviewer-${reviewer.id}`}
-                    className={`w-full rounded-xl border p-3 text-left transition-colors ${selectedReviewer === reviewer.id ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC] hover:border-[#27F580]"}`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-sm font-medium text-[#172033]">
-                          <span className="studio-select" aria-hidden="true">{selectedReviewer===reviewer.id?"✓":""}</span> {reviewer.name} {detail.reviewer_id === reviewer.id && <span className="text-xs text-[#667085]">· current</span>}
-                        </div>
-                        <div className="text-xs text-[#667085]">{reviewer.specialisation || "General"} · {(reviewer.project_types || []).join(", ") || "all types"}</div>
+    <ModalShell title={(detail as AdminProjectDetail | null)?.reviewer_id ? "Reassign reviewer" : "Assign reviewer"} size="medium" busy={busy} onClose={onClose} testid="assign-modal">
+      {detail === null ? <Spin /> : detail === false ? (
+        <div className="py-6 text-center text-[#667085]">Project not found.</div>
+      ) : (
+        <div className="space-y-5">
+          {detail.expert_request && <p className="rounded-xl bg-emerald-50 p-3 break-words">Expert assistance · {detail.expert_request.note || "Full draft preparation"}</p>}
+          {detail.status==="draft" && <p>Client authorized draft editing. Submission requires separate permission.</p>}
+          <input type="search" className="w-full rounded-xl border p-3" placeholder="Search by name or specialisation" aria-label="Find reviewer" value={search} onChange={e=>setSearch(e.target.value)}/>
+          <div className="max-h-[38vh] space-y-2 overflow-y-auto pr-1">
+            {reviewers.length === 0 && <p className="text-sm text-[#667085]">No reviewers yet — create one first.</p>}
+            {reviewers.filter(r=>!!r.is_demo===!!detail.is_demo && (!detail.is_demo || detail.demo_batch_id===r.demo_batch_id) && [r.name,r.specialisation].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((reviewer) => {
+              const typeMatches = !reviewer.project_types?.length || reviewer.project_types.includes(detail.project_type);
+              return (
+                <button
+                  key={reviewer.id}
+                  aria-pressed={selectedReviewer===reviewer.id}
+                  disabled={!reviewer.available||detail.reviewer_id===reviewer.id}
+                  type="button"
+                  onClick={() => {setSelectedReviewer(reviewer.id);setTransfer({...transfer,confirmed:false});}}
+                  data-testid={`assign-reviewer-${reviewer.id}`}
+                  className={`w-full rounded-xl border p-3 text-left transition-colors ${selectedReviewer === reviewer.id ? "border-[#27F580] bg-[#E9FFF2]" : "border-[#E4E7EC] hover:border-[#27F580]"}`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-medium text-[#172033]">
+                        <span className="studio-select" aria-hidden="true">{selectedReviewer===reviewer.id?"✓":""}</span> {reviewer.name} {detail.reviewer_id === reviewer.id && <span className="text-xs text-[#667085]">· current</span>}
                       </div>
-                      <div className="text-right text-xs">
-                        <div className={reviewer.available ? "text-[#172033]" : "text-amber-700"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
-                        {!reviewer.available&&<div>{reviewer.eligibility_reason||"Workload full"}</div>}
-                        {!typeMatches && <div className="text-amber-700">type mismatch</div>}
-                      </div>
+                      <div className="text-xs text-[#667085]">{reviewer.specialisation || "General"} · {(reviewer.project_types || []).join(", ") || "all types"}</div>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Due date"><TextInput type="date" value={meta.due_date} onChange={(value) => setMeta({ ...meta, due_date: value })} data-testid="assign-due" /></Field>
-              <Field label="Priority">
-                <select className="w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm" value={meta.priority} onChange={(event) => setMeta({ ...meta, priority: event.target.value })} data-testid="assign-priority">
-                  {["low", "normal", "high", "urgent"].map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-                </select>
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Handover instructions (optional)"><TextInput value={meta.instructions} onChange={(value) => setMeta({ ...meta, instructions: value })} data-testid="assign-instructions" /></Field>
-              </div>
-            </div>
-
-            {detail.reviewer_id && <Handover from={detail.reviewer?.name || detail.reviewer_id}
-              to={reviewers.find(r=>r.id===selectedReviewer)?.name} value={transfer} change={setTransfer}
-              expert={detail.status==="draft" && !!detail.expert_request}/>}
-            <div className="flex flex-wrap gap-2">
-              {selectedReviewer && <p>Selected · {reviewers.find(r=>r.id===selectedReviewer)?.name}</p>}
-              <Btn onClick={assign} disabled={busy || !selectedReviewer || (!!detail.reviewer_id && !transfer.confirmed)} data-testid="assign-confirm-btn">
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />} {detail.reviewer_id ? "Reassign" : "Assign"}
-              </Btn>
-              {detail.reviewer_id && detail.status!=="draft" && (
-                <button type="button" onClick={remove} disabled={busy} data-testid="assign-remove-btn" className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">
-                  Remove assignment
+                    <div className="shrink-0 max-w-[45%] text-right text-xs [overflow-wrap:normal]">
+                      <div className={reviewer.available ? "text-[#172033]" : "text-amber-700"}>{reviewer.active_assignments}/{reviewer.max_workload} active</div>
+                      {!reviewer.available&&<div>{reviewer.eligibility_reason||"Workload full"}</div>}
+                      {!typeMatches && <div className="text-amber-700">type mismatch</div>}
+                    </div>
+                  </div>
                 </button>
-              )}
-            </div>
-
-            <AssignmentHistory entries={detail.assignment_history}/>
+              );
+            })}
           </div>
-        )}
-      </div>
-    </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Due date"><TextInput type="date" value={meta.due_date} onChange={(value) => setMeta({ ...meta, due_date: value })} data-testid="assign-due" /></Field>
+            <Field label="Priority">
+              <select className="w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm" value={meta.priority} onChange={(event) => setMeta({ ...meta, priority: event.target.value })} data-testid="assign-priority">
+                {["low", "normal", "high", "urgent"].map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+              </select>
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Handover instructions (optional)"><TextInput value={meta.instructions} onChange={(value) => setMeta({ ...meta, instructions: value })} data-testid="assign-instructions" /></Field>
+            </div>
+          </div>
+
+          {detail.reviewer_id && <Handover from={detail.reviewer?.name || detail.reviewer_id}
+            to={reviewers.find(r=>r.id===selectedReviewer)?.name} value={transfer} change={setTransfer}
+            expert={detail.status==="draft" && !!detail.expert_request}/>}
+          <div className="flex flex-wrap gap-2">
+            {selectedReviewer && <p>Selected · {reviewers.find(r=>r.id===selectedReviewer)?.name}</p>}
+            <Btn onClick={assign} disabled={busy || !selectedReviewer || (!!detail.reviewer_id && !transfer.confirmed)} data-testid="assign-confirm-btn">
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />} {detail.reviewer_id ? "Reassign" : "Assign"}
+            </Btn>
+            {detail.reviewer_id && detail.status!=="draft" && (
+              <button type="button" onClick={remove} disabled={busy} data-testid="assign-remove-btn" className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">
+                Remove assignment
+              </button>
+            )}
+          </div>
+
+          <AssignmentHistory entries={detail.assignment_history}/>
+        </div>
+      )}
+    </ModalShell>
   );
 }
 
@@ -436,101 +429,94 @@ function FinalizeModal({ projectId, onClose, onDone }: {projectId: string; onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white" onClick={(event) => event.stopPropagation()} data-testid="finalize-modal">
-        <div className="flex items-center justify-between border-b border-[#E4E7EC] px-6 py-4">
-          <h2 className="text-lg font-medium text-[#172033]">{completed ? "Certification decision" : "Final review & certification"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-[#667085]" /></button>
-        </div>
-
-        {detail === null ? <div className="p-10"><Spin /></div> : detail === false ? (
-          <div className="p-10 text-center text-[#667085]">Not found.</div>
-        ) : (
-          <div className="space-y-5 overflow-y-auto p-6">
-            <div className="grid grid-cols-1 gap-3 text-center sm:grid-cols-3">
-              <ScoreCard label="Client claimed" value={detail.claimed_score?.claimed_total || 0} />
-              <ScoreCard label="Reviewer rec." value={detail.recommended_score?.claimed_total || 0} />
-              <ScoreCard label="Final" value={`${finalTotal}/${template?.total_max}`} accent testid="final-total" />
-            </div>
-
-            <div className="max-h-[44vh] space-y-3 overflow-y-auto pr-1">
-              {template?.categories?.map((category) => (
-                <div key={category.id} className="rounded-xl border border-[#E4E7EC] p-3">
-                  <div className="mb-2 text-sm font-medium text-[#172033]">{category.name} <span className="text-xs text-[#667085]">(max {category.max_points})</span></div>
-                  {category.criteria.map((criterion) => (
-                    <div key={criterion.id} className="studio-final">
-                      <div><b>{criterion.name}</b>
-                        <small>Claimed · {criterion.mandatory?(detail.responses?.[criterion.id]?.met?"Met":"Pending"):(detail.responses?.[criterion.id]?.claimed_points||0)+" / "+criterion.max_points}</small>
-                        {detail.score_history?.some(h=>h.criterion===criterion.id&&h.kind==="Reviewer update")&&
-                          <details><summary>Updated by reviewer</summary>
-                          {detail.score_history.filter(h=>h.criterion===criterion.id&&h.kind==="Reviewer update").map((h,i)=>
-                            <p key={i}>{h.actor} · {new Date(h.at).toLocaleString()} · {h.reason}</p>)}</details>}
-                      </div>
-                      <span className="w-24 text-right text-xs text-[#667085]">
-                        Review · {criterion.mandatory
-                          ? ((detail.reviewer_recommendations || {})[criterion.id]?.met ? "Met" : "—")
-                          : ((detail.reviewer_recommendations || {})[criterion.id]?.recommended_points || 0)}
-                      </span>
-                      <span className="flex w-20 justify-end">
-                        {criterion.mandatory ? (
-                          <input type="checkbox" aria-label={`${criterion.name}: requirement met`} disabled={completed} checked={finalResponses[criterion.id]?.met === true} onChange={(event) => setFinal(criterion.id, { met: event.target.checked })} className="h-4 w-4 accent-[#27F580]" data-testid={`final-met-${criterion.id}`} />
-                        ) : (
-                          <input
-                            type="number"
-                            aria-label={`${criterion.name}: final points`}
-                            min={0}
-                            max={criterion.max_points}
-                            disabled={completed}
-                            value={finalResponses[criterion.id]?.final_points ?? ""}
-                            onChange={(event) => setFinal(criterion.id, {
-                              final_points: event.target.value === ""
-                                ? ""
-                                : Math.max(0, Math.min(criterion.max_points, Number(event.target.value))),
-                            })}
-                            className="w-16 rounded border border-[#E4E7EC] px-2 py-1 text-center outline-none focus:ring-2 focus:ring-[#27F580]"
-                            data-testid={`final-points-${criterion.id}`}
-                          />
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Decision">
-                <select className="w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm" value={decision} disabled={completed} onChange={(event) => setDecision(event.target.value)} data-testid="final-decision">
-                  <option value="certified">Certify</option>
-                  <option value="rejected">Reject</option>
-                </select>
-              </Field>
-              <Field label="Certificate number"><TextInput value={certificate.number} onChange={(value) => setCertificate({ ...certificate, number: value })} disabled={completed} data-testid="cert-number" /></Field>
-              <Field label="Issued date"><TextInput type="date" value={certificate.issued_date} onChange={(value) => setCertificate({ ...certificate, issued_date: value })} disabled={completed} /></Field>
-              <Field label="Valid until"><TextInput type="date" value={certificate.valid_until} onChange={(value) => setCertificate({ ...certificate, valid_until: value })} disabled={completed} /></Field>
-              <div className="sm:col-span-2"><Field label="Notes"><TextInput value={certificate.notes} onChange={(value) => setCertificate({ ...certificate, notes: value })} disabled={completed} /></Field></div>
-            </div>
-
-            {completed ? (
-              <div className="rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] px-4 py-3 text-sm text-[#667085]">
-                <div>Recorded: <strong className="capitalize text-[#172033]">{detail.official_record?.decision}</strong> · Band {detail.official_record?.band} · {detail.official_record?.certificate_number || "no cert #"}</div>
-                {(detail.official_record?.certificate_pdf_url || detail.official_record?.docket_pdf_url || detail.official_record?.review_report_pdf_url) && (
-                  <div className="mt-3 flex flex-wrap gap-2.5">
-                    {detail.official_record?.certificate_pdf_url && <DownloadLink href={detail.official_record.certificate_pdf_url} label="Certificate" testid="admin-download-certificate" />}
-                    {detail.official_record?.docket_pdf_url && <DownloadLink href={detail.official_record.docket_pdf_url} label="Docket" testid="admin-download-docket" outline />}
-                    {detail.official_record?.review_report_pdf_url && <DownloadLink href={detail.official_record.review_report_pdf_url} label="Review report" testid="admin-download-review-report" outline />}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <Btn onClick={submit} disabled={busy} className="w-full" data-testid="finalize-submit-btn">
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Record certification decision
-              </Btn>
-            )}
+    <ModalShell title={completed ? "Certification decision" : "Final review & certification"} size="large" busy={busy} onClose={onClose} testid="finalize-modal">
+      {detail === null ? <Spin /> : detail === false ? (
+        <div className="py-6 text-center text-[#667085]">Not found.</div>
+      ) : (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-3 text-center sm:grid-cols-3">
+            <ScoreCard label="Client claimed" value={detail.claimed_score?.claimed_total || 0} />
+            <ScoreCard label="Reviewer rec." value={detail.recommended_score?.claimed_total || 0} />
+            <ScoreCard label="Final" value={`${finalTotal}/${template?.total_max}`} accent testid="final-total" />
           </div>
-        )}
-      </div>
-    </div>
+
+          <div className="space-y-3">
+            {template?.categories?.map((category) => (
+              <div key={category.id} className="rounded-xl border border-[#E4E7EC] p-3">
+                <div className="mb-2 text-sm font-medium text-[#172033]">{category.name} <span className="text-xs text-[#667085]">(max {category.max_points})</span></div>
+                {category.criteria.map((criterion) => (
+                  <div key={criterion.id} className="studio-final">
+                    <div><b>{criterion.name}</b>
+                      <small>Claimed · {criterion.mandatory?(detail.responses?.[criterion.id]?.met?"Met":"Pending"):(detail.responses?.[criterion.id]?.claimed_points||0)+" / "+criterion.max_points}</small>
+                      {detail.score_history?.some(h=>h.criterion===criterion.id&&h.kind==="Reviewer update")&&
+                        <details><summary>Updated by reviewer</summary>
+                        {detail.score_history.filter(h=>h.criterion===criterion.id&&h.kind==="Reviewer update").map((h,i)=>
+                          <p key={i}>{h.actor} · {new Date(h.at).toLocaleString()} · {h.reason}</p>)}</details>}
+                    </div>
+                    <span className="w-24 text-right text-xs text-[#667085]">
+                      Review · {criterion.mandatory
+                        ? ((detail.reviewer_recommendations || {})[criterion.id]?.met ? "Met" : "—")
+                        : ((detail.reviewer_recommendations || {})[criterion.id]?.recommended_points || 0)}
+                    </span>
+                    <span className="flex w-20 justify-end">
+                      {criterion.mandatory ? (
+                        <input type="checkbox" aria-label={`${criterion.name}: requirement met`} disabled={completed} checked={finalResponses[criterion.id]?.met === true} onChange={(event) => setFinal(criterion.id, { met: event.target.checked })} className="h-4 w-4 accent-[#27F580]" data-testid={`final-met-${criterion.id}`} />
+                      ) : (
+                        <input
+                          type="number"
+                          aria-label={`${criterion.name}: final points`}
+                          min={0}
+                          max={criterion.max_points}
+                          disabled={completed}
+                          value={finalResponses[criterion.id]?.final_points ?? ""}
+                          onChange={(event) => setFinal(criterion.id, {
+                            final_points: event.target.value === ""
+                              ? ""
+                              : Math.max(0, Math.min(criterion.max_points, Number(event.target.value))),
+                          })}
+                          className="w-16 rounded border border-[#E4E7EC] px-2 py-1 text-center outline-none focus:ring-2 focus:ring-[#27F580]"
+                          data-testid={`final-points-${criterion.id}`}
+                        />
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Decision">
+              <select className="w-full rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm" value={decision} disabled={completed} onChange={(event) => setDecision(event.target.value)} data-testid="final-decision">
+                <option value="certified">Certify</option>
+                <option value="rejected">Reject</option>
+              </select>
+            </Field>
+            <Field label="Certificate number"><TextInput value={certificate.number} onChange={(value) => setCertificate({ ...certificate, number: value })} disabled={completed} data-testid="cert-number" /></Field>
+            <Field label="Issued date"><TextInput type="date" value={certificate.issued_date} onChange={(value) => setCertificate({ ...certificate, issued_date: value })} disabled={completed} /></Field>
+            <Field label="Valid until"><TextInput type="date" value={certificate.valid_until} onChange={(value) => setCertificate({ ...certificate, valid_until: value })} disabled={completed} /></Field>
+            <div className="sm:col-span-2"><Field label="Notes"><TextInput value={certificate.notes} onChange={(value) => setCertificate({ ...certificate, notes: value })} disabled={completed} /></Field></div>
+          </div>
+
+          {completed ? (
+            <div className="rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] px-4 py-3 text-sm text-[#667085]">
+              <div>Recorded: <strong className="capitalize text-[#172033]">{detail.official_record?.decision}</strong> · Band {detail.official_record?.band} · {detail.official_record?.certificate_number || "no cert #"}</div>
+              {(detail.official_record?.certificate_pdf_url || detail.official_record?.docket_pdf_url || detail.official_record?.review_report_pdf_url) && (
+                <div className="mt-3 flex flex-wrap gap-2.5">
+                  {detail.official_record?.certificate_pdf_url && <DownloadLink href={detail.official_record.certificate_pdf_url} label="Certificate" testid="admin-download-certificate" />}
+                  {detail.official_record?.docket_pdf_url && <DownloadLink href={detail.official_record.docket_pdf_url} label="Docket" testid="admin-download-docket" outline />}
+                  {detail.official_record?.review_report_pdf_url && <DownloadLink href={detail.official_record.review_report_pdf_url} label="Review report" testid="admin-download-review-report" outline />}
+                </div>
+              )}
+            </div>
+          ) : (
+            <Btn onClick={submit} disabled={busy} className="w-full" data-testid="finalize-submit-btn">
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Record certification decision
+            </Btn>
+          )}
+        </div>
+      )}
+    </ModalShell>
   );
 }
 

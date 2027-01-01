@@ -19,6 +19,11 @@ const StatCard = ({ Icon, label, value, tone = "green", onClick, testid }: {Icon
   </button>
 );
 
+function monthName(month?: string) {
+  const date = new Date(`${month}-01T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? month || "—" : date.toLocaleDateString("en-IN", {month: "short", year: "2-digit", timeZone: "UTC"});
+}
+
 export default function CertDashboard() {
   const [d, setD] = useState<CertificationCounts | null>(null);
   const [analytics, setAnalytics] = useState<CertificationAnalytics | null>(null);
@@ -31,6 +36,8 @@ export default function CertDashboard() {
 
   if (d === null) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-natural-green" /></div>;
 
+  const revenue = analytics?.monthly_revenue || [];
+  const peak = Math.max(1, ...revenue.map(row => row.revenue_paise || 0));
   const goProjects = () => navigate("/admin/certification/projects");
 
   return (
@@ -64,12 +71,16 @@ export default function CertDashboard() {
             <div className="rounded-lg bg-[#F6F8FA] p-3"><div className="text-xs text-charcoal/60">Completion rate</div><div className="mt-1 text-xl font-semibold text-deep-forest-green">{analytics.completion_rate || 0}%</div></div>
             <div className="rounded-lg bg-[#F6F8FA] p-3"><div className="text-xs text-charcoal/60">Avg. turnaround</div><div className="mt-1 text-xl font-semibold text-deep-forest-green">{analytics.average_turnaround_days || 0}d</div></div>
           </div>
-          {(analytics.monthly_revenue || []).length > 0 && <div className="mt-5 overflow-x-auto" tabIndex={0} role="region" aria-label="Monthly revenue"><div className="flex min-w-[520px] items-end gap-2 h-36">{(() => { const rows=analytics.monthly_revenue||[]; const max=Math.max(...rows.map(x=>x.revenue_paise||0),1); return rows.map(row => <div key={row.month} className="flex flex-1 flex-col items-center justify-end gap-1 h-full"><div title={`${row.month}: ${money(row.revenue_paise)}`} className="w-full rounded-t bg-deep-forest-green/80" style={{height:`${Math.max(6,Math.round((row.revenue_paise||0)*100/max))}%`}} /><span className="text-[10px] text-charcoal/60">{row.month?.slice(5)}</span></div>); })()}</div></div>}
+          {revenue.length > 0 && <div className="mt-6"><h3 className="mb-3 text-sm font-semibold">Revenue by month</h3>
+            <ol className="cw-bars">{revenue.map(row => <li key={row.month}>
+              <b>{money(row.revenue_paise)}</b><i style={{height: `${Math.round((row.revenue_paise || 0) * 72 / peak)}%`}} />
+              {monthName(row.month)}
+            </li>)}</ol></div>}
         </div>
       )}
 
       <div className="mt-8">
-        <button onClick={goProjects} className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors" data-testid="dash-view-projects">
+        <button onClick={goProjects} className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-5 py-2.5 text-sm font-medium transition-colors" data-testid="dash-view-projects">
           View all projects <ArrowRight className="h-4 w-4" />
         </button>
       </div>

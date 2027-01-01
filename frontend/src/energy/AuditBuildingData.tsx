@@ -21,7 +21,10 @@ export default function AuditBuildingData({audit, schema, role, onEdit, run, bus
   const saved = form?.sections?.[section?.id];
   if (error) return <div className="cw-card"><p role="alert" className="cw-error">{error}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry building data</button></div>;
   if (!form || !section) return <p role="status">Loading building data…</p>;
-  return <div className="ea-building-layout"><nav aria-label="Building data sections" className="ea-building-nav">{schema.sections.map(item => <button key={item.id} className={section.id === item.id ? 'is-current' : ''} aria-pressed={section.id === item.id} onClick={() => setActive(item.id)}>
+  return <div className="ea-building-layout"><label className="ea-step-jump">Go to section
+      <select value={section.id} onChange={event => setActive(event.target.value)}>{schema.sections.map((item, index) =>
+        <option key={item.id} value={item.id}>{index + 1}. {item.title}{form.sections?.[item.id]?.complete ? ' ✓' : ''}</option>)}</select></label>
+    <nav aria-label="Building data sections" className="ea-building-nav">{schema.sections.map(item => <button key={item.id} className={section.id === item.id ? 'is-current' : ''} aria-pressed={section.id === item.id} onClick={() => setActive(item.id)}>
     {form.sections?.[item.id]?.complete ? <CheckCircle2 size={16}/> : <Circle size={16}/>}<span>{item.title}</span></button>)}</nav>
     <section className="cw-card ea-building-section"><div className="ea-panel-heading"><div><span className="ea-status">{saved?.complete ? 'Complete' : 'In progress'} · Section {schema.sections.indexOf(section) + 1} of {schema.sections.length}</span><h2>{section.title}</h2><p>{section.description}</p></div>{canEdit(audit,role,section.id) && <button onClick={() => onEdit(section.id)}><Pencil size={15}/> Edit section</button>}</div>
       {saved?.not_applicable ? <div className="ea-inline-info"><span><strong>Not applicable to this building</strong><p>{saved.notes}</p></span></div>

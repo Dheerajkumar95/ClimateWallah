@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { Upload, Copy, Trash2, Loader2, Image as ImageIcon } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, ConfirmDialog, Loader, Empty } from "@/admin/components/ui";
+import { PageHead, Btn, ConfirmDialog, Loader, Empty } from "@/admin/components/ui";
 
 export default function Media() {
   const [items, setItems] = useState<StoredFile[] | null>(null);
@@ -38,16 +38,12 @@ export default function Media() {
 
   return (
     <div data-testid="admin-media">
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-serif text-deep-forest-green">Media Library</h1>
-          <p className="text-charcoal/60 mt-1">Upload and manage images (JPEG, PNG, WebP).</p>
-        </div>
+      <PageHead title="Media Library" subtitle="Upload and manage images (JPEG, PNG, WebP).">
         <Btn onClick={() => ref.current?.click()} disabled={uploading} data-testid="upload-media">
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload images
         </Btn>
         <input ref={ref} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(Array.from(e.target.files!))} />
-      </div>
+      </PageHead>
 
       <div className="mt-6">
         {items === null ? <Loader /> : items.length === 0 ? (

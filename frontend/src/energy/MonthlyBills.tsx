@@ -3,8 +3,10 @@ import type {BillData, BillPreview, EnergyAudit, EnergyBill, Run, TariffSlot} fr
 type BillValues = BillData & Record<string, string | number | TariffSlot[] | null | undefined>;
 import {canEdit, billsSection} from './auditRights';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {CheckCircle2, FileText, Upload, X, Plus} from 'lucide-react';
+import {CheckCircle2, FileText, Upload, Plus} from 'lucide-react';
 import {api} from '@/lib/api';
+import {ask, askDiscard} from '@/theme/ask';
+import {Popup} from '@/theme/Popup';
 import {monthLabel, money, number, pretty, download} from './energyUi';
 
 const groups: [title: string, fields: string[]][] = [
@@ -33,7 +35,7 @@ function BillEditor({bill, role, busy, run, base, onDirtyChange}: {bill: EnergyB
   }}>
     <div className="ea-panel-heading"><div><h3>{monthLabel(bill.month)} · Bill details</h3><p>{bill.extraction_status || 'Review the values against your original bill.'}</p></div>
       <span className={`ea-status ${bill.confirmed && !dirty ? 'is-complete' : 'is-pending'}`}>{dirty ? 'Unsaved changes' : bill.confirmed ? 'Confirmed' : 'Needs confirmation'}</span></div>
-    {changedElsewhere && <div className="ea-warning" role="alert">This bill changed in another session. Your edits are still here. Copy any information you need, then reload the latest bill values.<button type="button" onClick={() => {if (window.confirm('Discard these unsaved edits and load the latest bill values?')) {setDirty(false); onDirtyChange?.(false);}}}>Reload bill values</button></div>}
+    {changedElsewhere && <div className="ea-warning" role="alert">This bill changed in another session. Your edits are still here. Copy any information you need, then reload the latest bill values.<button type="button" onClick={async () => {if (await askDiscard('Discard these unsaved edits and load the latest bill values?', 'Reload bill values')) {setDirty(false); onDirtyChange?.(false);}}}>Reload bill values</button></div>}
     {groups.map(([groupTitle, fields], groupIndex) => <details className="ea-bill-field-group" key={groupTitle} open={groupIndex === 1}>
       <summary>{groupTitle}</summary><div className="ea-field-grid">{fields.map(field => <label key={field}>{labels[field] || pretty(field)}
         {field === 'demand_unit' ? <select disabled={!editable || busy} value={(data[field] || '') as string} onChange={e => change({[field]: e.target.value})}>
@@ -69,41 +71,23 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
   const [editorDirty, setEditorDirty] = useState(false);
   const [workingMonth, setWorkingMonth] = useState('');
   const [editorEpoch, setEditorEpoch] = useState(0);
-  const dialog = useRef<HTMLDivElement>(null);
   const updateDirty = useCallback((value: boolean) => {setEditorDirty(value); onDirtyChange?.(value);}, [onDirtyChange]);
   const selectedBill = (audit.bills || []).find(bill => bill.month === selected);
   const demo = user?.is_demo || audit.is_demo;
   const uploaded = (audit.bills || []).filter(bill => (audit.expected || []).includes(bill.month)).length;
   const confirmed = (audit.bills || []).filter(bill => bill.confirmed && (audit.expected || []).includes(bill.month)).length;
   useEffect(() => () => {if (preview?.url) URL.revokeObjectURL(preview.url);}, [preview]);
-  useEffect(() => {
-    if (!preview) return undefined;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const first = dialog.current?.querySelector('button'); first?.focus();
-    function keyboard(event: KeyboardEvent) {
-      if (event.key === 'Escape') {event.preventDefault(); setPreview(null);}
-      if (event.key !== 'Tab') return;
-      const elements = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),iframe,[tabindex="0"]');
-      if (!elements?.length) return;
-      const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === elements[0]) {event.preventDefault(); last.focus();}
-      else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); elements[0].focus();}
-    }
-    document.addEventListener('keydown', keyboard);
-    return () => {document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', keyboard); previousFocus?.focus?.();};
-  }, [preview]);
-  function selectMonth(month: string) {
+  async function selectMonth(month: string) {
     if (selected === month) return;
-    if (editorDirty && !window.confirm('You have unsaved bill edits. Leave this bill without saving?')) return;
+    if (editorDirty && !await askDiscard('You have unsaved bill edits. Leave this bill without saving?')) return;
     setEditorDirty(false); onDirtyChange?.(false); setSelected(month); setLocalError('');
   }
   async function upload(file: File, month: string, existing?: EnergyBill) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 10000000) {setLocalError('Choose a PDF bill of 10 MB or less.'); return;}
-    if (existing && !window.confirm(`Replace the ${monthLabel(month)} bill? Its extracted values will need confirmation again.`)) return;
-    if (editorDirty && !window.confirm('Replacing this bill will discard your unsaved bill edits. Continue?')) return;
+    if (existing && !await ask({title: `Replace the ${monthLabel(month)} bill?`, action: 'Replace bill', danger: editorDirty,
+      message: `Its extracted values will need confirmation again.${editorDirty ? ' Your unsaved bill edits will be discarded.' : ''}`})) return;
+    if (!existing && editorDirty && !await askDiscard('Uploading this bill will discard your unsaved bill edits. Continue?')) return;
     setLocalError(''); setWorkingMonth(month);
     const body = new FormData(); body.append('file', file); body.append('consent', String(consent && !demo));
     if (!existing) body.append('month', month);
@@ -143,9 +127,9 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
     {selectedBill && <BillEditor key={`${selectedBill.id}-${editorEpoch}`} bill={selectedBill} role={mayEdit ? role : 'viewer'} busy={busy} run={run} base={base}
       onDirtyChange={updateDirty}/>}
     {selected && !selectedBill && <div className="ea-inline-info"><Upload size={19}/><span>{monthLabel(selected)} is waiting for a bill. Upload its PDF using the month card.</span></div>}
-    {preview && <div className="ea-modal-backdrop" role="presentation"><section ref={dialog} className="ea-pdf-dialog" role="dialog" aria-modal="true" aria-label={`Original bill for ${monthLabel(preview.month)}`}>
-      <header><h2>{monthLabel(preview.month)} · Original bill</h2><button type="button" aria-label="Close original bill" onClick={() => setPreview(null)}><X size={20}/></button></header>
-      <iframe title={`Bill ${preview.month}`} src={preview.url}/><footer><p>If your browser cannot display the PDF, download the original.</p><button type="button" onClick={() => download(preview.blob, `electricity-bill-${preview.month}.pdf`)}>Download original</button></footer>
-    </section></div>}
+    {preview && <Popup title={`Original bill for ${monthLabel(preview.month)}`} size="large" close={() => setPreview(null)} closeLabel="Close original bill"
+      footer={<button type="button" onClick={() => download(preview.blob, `electricity-bill-${preview.month}.pdf`)}>Download original</button>}>
+      <div className="cw-popup-file"><p>If your browser cannot display the PDF, download the original.</p><iframe title={`Bill ${preview.month}`} src={preview.url}/></div>
+    </Popup>}
   </section>;
 }

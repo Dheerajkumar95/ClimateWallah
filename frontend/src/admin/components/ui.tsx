@@ -4,6 +4,7 @@ import { X, Upload, Loader2, Plus } from "lucide-react";
 import { FIELD_LABEL, Labelled } from "@/components/ui/labelled";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
+import { Popup } from "@/theme/Popup";
 import type {SelectOption} from "@/types/admin";
 
 /** Native control whose change handler receives the value instead of the event. */
@@ -69,31 +70,31 @@ export function Toggle({ checked, onChange, label, disabled, className = "", ...
   );
 }
 
-export function Modal({ open, onClose, title, children, wide }: {open: boolean; onClose: () => void; title?: string; children?: React.ReactNode; wide?: boolean}) {
+export function Modal({ open, onClose, title, children, wide, footer }: {open: boolean; onClose: () => void; title?: string; children?: React.ReactNode; wide?: boolean; footer?: React.ReactNode}) {
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 py-10" onClick={onClose}>
-      <div className={`cw-dialog w-full ${wide ? "max-w-3xl" : "max-w-xl"} my-auto`} role="dialog" aria-modal="true" aria-label={title || "Dialog"} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h3 className="text-lg font-semibold text-[var(--cw-ink)]">{title}</h3>
-          <button type="button" onClick={onClose} aria-label="Close dialog" className="cw-control cw-control-ghost cw-control-icon"><X className="h-5 w-5" /></button>
-        </div>
-        <div className="p-6">{children}</div>
-      </div>
-    </div>
-  );
+  return <Popup title={title || "Dialog"} close={onClose} size={wide ? "medium" : "small"} footer={footer} closeLabel="Close dialog">{children}</Popup>;
 }
 
 export function ConfirmDialog({ open, onClose, onConfirm, title, message }: {open: boolean; onClose: () => void; onConfirm: () => void; title?: string; message: React.ReactNode}) {
   return (
-    <Modal open={open} onClose={onClose} title={title || "Confirm"}>
+    <Modal open={open} onClose={onClose} title={title || "Confirm"} footer={<>
+      <Btn variant="outline" onClick={onClose}>Cancel</Btn>
+      <Btn variant="danger" onClick={onConfirm} data-testid="confirm-delete">Delete</Btn>
+    </>}>
       <p className="text-charcoal/70">{message}</p>
-      <div className="mt-6 flex justify-end gap-3">
-        <Btn variant="outline" onClick={onClose}>Cancel</Btn>
-        <Btn variant="danger" onClick={onConfirm} data-testid="confirm-delete">Delete</Btn>
-      </div>
     </Modal>
   );
+}
+
+/** Read-only facts of one record. Long values wrap inside their own box. */
+export function Details({ items }: {items: [label: string, value: React.ReactNode][]}) {
+  return <dl className="cw-details">{items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}</dl>;
+}
+
+/** The heading every management page opens with. */
+export function PageHead({ title, subtitle, eyebrow = "ClimateWallah · Admin", children }: {title: string; subtitle?: React.ReactNode; eyebrow?: string; children?: React.ReactNode}) {
+  return <header className="studio-hero"><div><small>{eyebrow}</small><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
+    {children && <div className="cw-head-actions">{children}</div>}</header>;
 }
 
 export function ImagePicker({ value, onChange, label = "Image" }: {value?: string; onChange: (url: string) => void; label?: string}) {

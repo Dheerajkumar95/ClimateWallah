@@ -8,7 +8,8 @@ import {Updates,Attachment} from "./Updates";
 import Access from "./Access";
 import Worksheet from "./Worksheet";
 import {History,Users} from "lucide-react";
-import React,{useCallback,useEffect,useRef,useState} from "react";
+import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
+import {ask,askDiscard} from "@/theme/ask";
 import {Link,useParams,useLocation} from "react-router-dom";
 import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
@@ -58,10 +59,11 @@ function Contribution({data,base,refresh,credit,onUpdate}: ContributionProps & {
   if(!row)return <p>No available sections.</p>;
   return <section className="cert-assessment">
     <label className="cw-field-title" htmlFor="cw-current-requirement">Requirement</label>
-    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} disabled={pending} onChange={e=>{
-      if(modified.current&&!window.confirm("Discard unsaved changes and switch requirements?"))return;
+    <select id="cw-current-requirement" aria-label="Requirement" className="w-full" value={row.id} disabled={pending} onChange={async e=>{
+      const next=e.target.value;
+      if(modified.current&&!await askDiscard("Discard unsaved changes and switch requirements?"))return;
       modified.current=false;
-      pick(e.target.value);
+      pick(next);
     }}>
       {data.sections.map(s=><optgroup key={s.id} label={s.name}>{s.criteria.map(c=>
         <option key={c.id} value={c.id}>{c.code} · {c.name}{data.decisions[c.id]?.status && " — "+data.decisions[c.id]!.status}</option>)}</optgroup>)}
@@ -203,6 +205,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
   const [unread,dots]=useState<string[]>([]);
   const [file,name]=useState("");
   const list=useRef<HTMLDivElement>(null);
+  const follow=useRef(true); // Show the newest message after the next render.
   const view=open&&tab==="Assessment"?"checklist":"summary";
   const sequence=useRef(0);
   const refresh=useCallback(async()=>{
@@ -227,6 +230,11 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
     rowsRef.current=next;
     update(next);
   },[]);
+  useLayoutEffect(()=>{
+    if(!follow.current||!list.current||!messages.length)return;
+    follow.current=false;
+    list.current.scrollTop=list.current.scrollHeight;
+  },[messages]);
   async function loadEarlier(){
     const first=rowsRef.current[0];
     if(!first||older)return;
@@ -240,7 +248,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
     }catch(e){failed(e);}finally{loadingOlder(false);}
   }
   useEffect(()=>{
-    rowsRef.current=[];update([]);setMore(false);name("");setOffline(false);
+    rowsRef.current=[];follow.current=true;update([]);setMore(false);name("");setOffline(false);
   },[kind,open,base]);
   useEffect(()=>{
     if(!open||!me||tab!=="Discussion")return;
@@ -258,9 +266,9 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
         const bottom=el && el.scrollHeight-el.scrollTop-el.clientHeight<50;
         if(!page.unchanged){
           if(rowsRef.current.length<=40)setMore(page.more);
+          if(bottom)follow.current=true;
           merge(page.rows);
           revision=page.revision;
-          if(bottom)requestAnimationFrame(()=>{if(el)el.scrollTop=el.scrollHeight;});
         }
         delay=page.unchanged?Math.min(15000,delay+2000):4000;
         const visible=new Set<string | undefined>();
@@ -309,12 +317,12 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
       {(!expanded||can(data,"read_chat"))&&<button onClick={()=>{choose("Message");enter("Discussion");}}><MessagesSquare size={16}/>Project chat</button>}
       {(overview||(can(data,"manage_team")&&expanded))&&<button onClick={()=>enter("Team & access")}><Users size={16}/>Team & access</button>}
       {expanded&&data?.status==="draft"&&can(data,"info")&&<button onClick={()=>enter("Project information")}>Edit project</button>}
-      {expanded&&can(data,"submit")&&["draft","changes_requested"].includes(data?.status!)&&<button disabled={busy} onClick={()=>window.confirm("Submit this project for review?")&&run(async()=>{await api.post("/client/projects/"+pid+"/submit");toast.success("Submitted for review");})}>Submit for review</button>}
+      {expanded&&can(data,"submit")&&["draft","changes_requested"].includes(data?.status!)&&<button disabled={busy} onClick={async()=>await ask({title:"Submit for review?",message:"The assessment is locked while it is being reviewed.",action:"Submit project"})&&run(async()=>{await api.post("/client/projects/"+pid+"/submit");toast.success("Submitted for review");})}>Submit for review</button>}
       {!expanded&&["forwarded","certified","rejected"].includes((status||overview?.project.status)!)&&<button onClick={()=>enter("Certification record")}>Certification record</button>}
       <button aria-label="Activity history" title="Activity history" onClick={()=>enter("Activity")}><History size={17}/></button>
     </div>
     {!open&&expanded&&error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
-    {open&&<Panel side={tab==="Activity"} close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
+    {open&&<Panel close={()=>show(false)} title={tab==="Discussion"?"Project chat":tab}>
     {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
     {!error&&(!data||view!==data.view)&&<p role="status">Loading…</p>}
     {data&&view===data.view&&<div className="cw-room" data-pane={tab}>
@@ -341,7 +349,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
             {m.kind!=="Message"&&<div className="cr-line">
               {m.done?"Completed":"Open"} {m.last_update&&<small>{m.last_update.actor} · {new Date(m.last_update.at).toLocaleString()}</small>}
               {!(energy&&kind==="Meeting"&&m.done)&&!data.locked&&can(data,capability[kind])&&<button disabled={busy||(!m.done&&kind==="Meeting"&&(!m.due||Date.parse(m.due)>Math.max(clock,Date.now())))}
-                className={m.done?"cw-quiet":""} onClick={()=>{if(m.done&&!window.confirm("Reopen this "+kind.toLowerCase()+"?"))return;
+                className={m.done?"cw-quiet":""} onClick={async()=>{if(m.done&&!await ask({title:"Reopen this "+kind.toLowerCase()+"?",message:m.body,action:"Reopen"}))return;
                 run(async()=>{await api.put(base+"/tasks/"+m.id+"?done="+!m.done);
                   merge(rowsRef.current.map(item=>item.id===m.id?{...item,done:!m.done}:item));reload(n=>n+1);
                 },null,false);}}>{m.done?"Reopen":"Mark complete"}</button>}
@@ -354,8 +362,7 @@ export default function Room({pid,energy=false,expanded=false,chatRequest=0,over
           e.preventDefault();const form=e.currentTarget;const payload=new FormData(form);
           if(!(payload.get("file") as File | null)?.name)payload.delete("file");
           if(payload.get("due"))payload.set("due",new Date(payload.get("due") as string).toISOString());
-          run(async()=>{await api.post(base+"/messages",payload);reload(n=>n+1);
-            requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;});},form,false);
+          run(async()=>{await api.post(base+"/messages",payload);follow.current=true;reload(n=>n+1);},form,false);
         }}>
           <input type="hidden" name="kind" value={kind}/>
           {kind!=="Message"&&<label className="cr-line">{kind==="Meeting"?"Starts":"Due"} · local time<input type="datetime-local" aria-label="Date and time" name="due" required/></label>}

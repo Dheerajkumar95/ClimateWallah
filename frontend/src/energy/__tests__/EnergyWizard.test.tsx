@@ -45,7 +45,6 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container);
   root = createRoot(container);
   api.get.mockResolvedValue({data: initialForm()});
-  window.confirm = jest.fn(() => false);
 });
 afterEach(async () => {await act(async () => root.unmount()); container.remove();});
 
@@ -99,9 +98,15 @@ test('declining to discard edits keeps the section instead of navigating', async
   await enter(container.querySelector('[aria-label="Building name"]'), 'Keep draft');
   const target = [...container.querySelectorAll('nav button')].find(node => node.textContent!.includes('Building operations'));
   await click(target);
-  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('.cw-ask')!.textContent).toContain('unsaved changes');
+  await click(document.querySelector('.cw-ask [aria-label="Close"]'));
+  expect(document.querySelector('.cw-ask')).toBeNull();
   expect(container.querySelector('h2')!.textContent).toBe('Project and building');
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Building name"]')!.value).toBe('Keep draft');
   expect(api.put).not.toHaveBeenCalled();
+  await click(target);
+  await click(document.querySelector('[data-testid="ask-confirm"]'));
+  expect(container.querySelector('h2')!.textContent).toBe('Building operations');
 });
 
 test('read-only building details display a real zero separately from missing data and never offer inputs', async () => {

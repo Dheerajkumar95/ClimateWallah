@@ -3,7 +3,7 @@ import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Field, TextInput, TextArea, Loader } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput, TextArea, Loader } from "@/admin/components/ui";
 
 export default function LegalAdmin() {
   const [pages, setPages] = useState<AdminLegalPage[] | null>(null);
@@ -30,8 +30,7 @@ export default function LegalAdmin() {
 
   return (
     <div data-testid="admin-legal">
-      <h1 className="text-3xl font-serif text-deep-forest-green">Legal Pages</h1>
-      <p className="text-charcoal/60 mt-1">Edit Privacy Policy, Terms and Cookie Policy.</p>
+      <PageHead title="Legal Pages" subtitle="Edit Privacy Policy, Terms and Cookie Policy." />
 
       <div className="mt-6 flex flex-wrap gap-2">
         {pages.map((p) => (

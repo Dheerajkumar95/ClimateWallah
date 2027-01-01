@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Toggle, Loader } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Toggle, Loader } from "@/admin/components/ui";
 
 type HomeList = "stats" | "why_choose";
 
@@ -45,12 +45,11 @@ export default function Homepage() {
 
   return (
     <div data-testid="admin-homepage">
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div><h1 className="text-3xl font-serif text-deep-forest-green">Homepage</h1><p className="text-charcoal/60 mt-1">Control the public homepage content and sections.</p></div>
+      <PageHead title="Homepage" subtitle="Control the public homepage content and sections.">
         <Btn onClick={save} disabled={saving} data-testid="save-homepage">{saving ? "Saving..." : "Save changes"}</Btn>
-      </div>
+      </PageHead>
 
-      <div className="mt-6 grid gap-6 max-w-4xl">
+      <div className="mt-6 grid gap-6">
         <Card title="Hero">
           <Field label="Hero title"><TextInput value={form.hero_title} onChange={(v) => set("hero_title", v)} /></Field>
           <Field label="Hero subtitle"><TextArea value={form.hero_subtitle} onChange={(v) => set("hero_subtitle", v)} /></Field>

@@ -5,6 +5,8 @@ import type { ApiFailure } from "@/lib/api";
 import EarningTerms from "@/workspace/EarningTerms";
 import {AuditorCredentials} from "@/energy/AuditorOnboarding";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Btn, PageHead } from "@/admin/components/ui";
+import { TableScroll } from "@/theme/TableScroll";
 import {
   AlertCircle, Banknote, Bell, CalendarClock, CheckCircle2, CreditCard, IndianRupee,
   Loader2, RefreshCw, ShieldCheck, WalletCards,
@@ -133,10 +135,9 @@ export default function ReviewerAccount() {
 
   return (
     <div className="space-y-6" data-testid="reviewer-account">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#667085]">{auditor?"Auditor":"Reviewer"} account</p><h1 className="mt-1 text-3xl font-semibold text-[#111827]">Profile, plan & earnings</h1><p className="mt-1 text-sm text-[#667085]">{profile?.public_id ? `${profile.public_id} · ` : ""}Manage verification, recharge and payout details.</p></div>
-        <button onClick={load} className="inline-flex items-center gap-2 self-start rounded-lg border border-[#E4E7EC] bg-white px-3 py-2 text-sm text-[#172033] hover:bg-[#F6F8FA]"><RefreshCw className="h-4 w-4" /> Refresh</button>
-      </div>
+      <PageHead eyebrow={auditor?"Auditor account":"Reviewer account"} title="Profile, plan & earnings" subtitle={`${profile?.public_id ? `${profile.public_id} · ` : ""}Manage verification, recharge and payout details.`}>
+        <Btn variant="outline" onClick={load}><RefreshCw className="h-4 w-4" /> Refresh</Btn>
+      </PageHead>
 
       {account.portfolio&&<section className="rounded-2xl border bg-white p-5 text-emerald-950">
         <h2 className="font-semibold">My portfolio</h2>
@@ -216,7 +217,7 @@ export default function ReviewerAccount() {
       <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
         <h2 className="font-semibold text-[#111827]">Earnings ledger</h2>
         <EarningTerms/>
-        <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Earnings"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr className="border-b border-[#E4E7EC] text-xs uppercase tracking-wide text-[#667085]"><th className="py-3">Project</th><th>Completed</th><th>Base</th><th>GST</th><th>Total</th><th>Status</th></tr></thead><tbody>{earnings.map((item) => <tr key={item.id} className="border-b border-[#E4E7EC] last:border-0"><td className="py-3 font-medium text-[#172033]">{item.project_name || item.project_id}</td><td className="text-[#667085]">{formatDate(item.created_at)}</td><td>{money(item.base_paise)}</td><td>{money(item.gst_paise)}</td><td className="font-semibold">{money(item.gross_paise || item.base_paise)}</td><td><span className="capitalize text-[#667085]">{item.status}</span></td></tr>)}{!earnings.length && <tr><td colSpan={6} className="py-10 text-center text-[#667085]">Earnings appear after Admin finalizes your completed projects.</td></tr>}</tbody></table></div>
+        <TableScroll className="mt-4" label="Earnings"><table className="w-full text-left text-sm"><thead><tr className="border-b border-[#E4E7EC] text-xs uppercase tracking-wide text-[#667085]"><th className="py-3">Project</th><th>Completed</th><th>Base</th><th>GST</th><th>Total</th><th>Status</th></tr></thead><tbody>{earnings.map((item) => <tr key={item.id} className="border-b border-[#E4E7EC] last:border-0"><td className="py-3 font-medium text-[#172033]">{item.project_name || item.project_id}</td><td className="text-[#667085]">{formatDate(item.created_at)}</td><td>{money(item.base_paise)}</td><td>{money(item.gst_paise)}</td><td className="font-semibold">{money(item.gross_paise || item.base_paise)}</td><td><span className="capitalize text-[#667085]">{item.status}</span></td></tr>)}{!earnings.length && <tr><td colSpan={6} className="py-10 text-center text-[#667085]">Earnings appear after Admin finalizes your completed projects.</td></tr>}</tbody></table></TableScroll>
       </section>
 
       <section className="rounded-2xl border bg-white p-5 shadow-sm">

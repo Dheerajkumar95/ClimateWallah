@@ -32,7 +32,6 @@
 .cert-actions {margin-top:20px}
 .cert-actions button,.cert-overview .cw-tools>button {border-radius:13px;min-height:44px;justify-content:center}
 .cert-actions button:disabled {opacity:.52;cursor:not-allowed}
-.cw-project-panel:has(>.cw-body>.cw-room:is([data-pane="Assessment"],[data-pane="Team & access"])) {width:min(810px,calc(100vw - 24px));scroll-padding-top:84px}
 .cw-project-panel .cw-body>.cw-room:is([data-pane="Assessment"],[data-pane="Team & access"]),
 .cw-project-panel .cw-body .cw-room :is(.cw-access,.cert-claim,.cert-assessment,.cert-upload) {
   border:0!important;padding:0;margin:0;box-shadow:none!important;background:transparent;min-width:0;max-width:100%;overflow-wrap:anywhere
@@ -95,7 +94,6 @@
 .cert-claim [role=alert] {color:#9a2323;background:#fff0f0;padding:12px;border-radius:12px}
 .cert-resubmit {justify-items:end}
 .cert-claim button:disabled {cursor:not-allowed}
-.cw-project-panel header h2 {min-width:0;flex:1;overflow-wrap:anywhere}
 @media(max-width:620px){
   .cert-actions button,.cert-upload>button,.cert-resubmit button {width:100%}
   .cert-overview .studio-tiles button {padding:15px;min-height:150px}
