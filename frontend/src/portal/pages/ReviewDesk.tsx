@@ -14,16 +14,15 @@ import {
   FileText,
 } from "lucide-react";
 import { resolveUploadUrl, BACKEND } from "@/lib/api";
+import { Popup } from "@/theme/Popup";
 import ReviewerClaim from "./ReviewerClaim";
 import Worksheet from "./Worksheet";
 
 function Preview({ file, close }: {file: EvidenceFile; close: () => void}) {
-  const ref = useRef<HTMLDialogElement>(null);
   const url = resolveUploadUrl(file.url);
   const [source, setSource] = useState<{url: string; pdf: boolean} | "" | null>("");
   const [message, setMessage] = useState("Loading preview…");
   useEffect(() => {
-    ref.current!.showModal();
     const controller = new AbortController();
     let objectUrl: string | undefined;
     async function open() {
@@ -66,26 +65,8 @@ function Preview({ file, close }: {file: EvidenceFile; close: () => void}) {
     };
   }, [file, url]);
   return (
-    <dialog
-      className="studio-preview"
-      ref={ref}
-      onCancel={close}
-      aria-label="Attachment preview"
-    >
-      <div className="studio-flex">
-        <b>{file.original_name}</b>
-        <button aria-label="Close preview" onClick={close}>
-          <X size={18} />
-        </button>
-      </div>
-      {!source ? (
-        <p role="status">{message}</p>
-      ) : source.pdf ? (
-        <iframe title={file.original_name} src={source.url} />
-      ) : (
-        <img alt={file.original_name} src={source.url} />
-      )}
-      <div className="studio-flex">
+    <Popup title={file.original_name || "Attachment preview"} size="large" close={close} closeLabel="Close preview" className="studio-preview"
+      footer={<>
         <a href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} />
           Open original
@@ -96,8 +77,17 @@ function Preview({ file, close }: {file: EvidenceFile; close: () => void}) {
             Download
           </a>
         )}
-      </div>
-    </dialog>
+      </>}>
+      {!source ? (
+        <p role="status">{message}</p>
+      ) : (
+        <div className="cw-popup-file">
+          {source.pdf
+            ? <iframe title={file.original_name} src={source.url} />
+            : <img alt={file.original_name} src={source.url} />}
+        </div>
+      )}
+    </Popup>
   );
 }
 

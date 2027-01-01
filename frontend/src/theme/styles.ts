@@ -16,3 +16,4 @@ import "@/workspace/overview.css";
 import "@/theme/software-theme.css";
 import "@/theme/foundation.css";
 import "@/theme/panels.css";
+import "@/theme/look.css";

@@ -1,6 +1,7 @@
 import type {ChecklistCategory, ChecklistItem, ChecklistTemplate} from "@/types/admin";
 import type { ApiFailure } from "@/lib/api";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ask } from "@/theme/ask";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { API, api, apiError } from "@/lib/api";
-import { Btn, Field, TextInput } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput } from "@/admin/components/ui";
 
 const PROJECT_TYPES = ["Residential", "Commercial", "Hotel", "Hospital"];
 
@@ -118,8 +119,8 @@ export default function ChecklistBuilder() {
     setSelectedId(id);
   };
 
-  const deleteCategory = () => {
-    if (!selected || !window.confirm(`Delete “${selected.name}” and all its items?`)) return;
+  const deleteCategory = async () => {
+    if (!selected || !await ask({ title: "Delete this category?", message: `“${selected.name}” and all its items will be removed from the draft.`, action: "Delete category", danger: true })) return;
     const next = categories
       .filter((category) => category.id !== selected.id)
       .map((category, index) => ({ ...category, order: index }));
@@ -162,8 +163,8 @@ export default function ChecklistBuilder() {
     });
   };
 
-  const deleteCriterion = (criterion: ChecklistItem) => {
-    if (!window.confirm(`Delete “${criterion.name}”?`)) return;
+  const deleteCriterion = async (criterion: ChecklistItem) => {
+    if (!await ask({ title: "Delete this item?", message: `“${criterion.name}” will be removed from the draft.`, action: "Delete item", danger: true })) return;
     updateCategory({
       criteria: (selected!.criteria || [])
         .filter((item) => item.id !== criterion.id)
@@ -229,31 +230,17 @@ export default function ChecklistBuilder() {
 
   return (
     <div className="space-y-6" data-testid="checklist-builder">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-[#667085]">
-            <ClipboardList className="h-4 w-4 text-[#27F580]" /> Certification configuration
-          </div>
-          <h1 className="text-3xl font-semibold text-[#111827]">Checklist Builder</h1>
-          <p className="mt-1 text-sm text-[#667085]">Configure client mandatory requirements and optional credits.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHead eyebrow="Certification configuration" title="Checklist Builder" subtitle="Configure client mandatory requirements and optional credits.">
           <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${status === "published" ? "bg-[#E9FFF2] text-[#172033]" : "bg-amber-50 text-amber-700"}`}>
             {status.replace(/_/g, " ")}
           </span>
           <Btn variant="outline" onClick={() => saveDraft()} disabled={saving}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save draft
           </Btn>
-          <button
-            type="button"
-            onClick={publish}
-            disabled={saving}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#27F580] px-4 py-2.5 text-sm font-semibold text-[#172033] transition-colors hover:bg-[#20DB72] disabled:opacity-60"
-          >
+          <Btn onClick={publish} disabled={saving}>
             <Send className="h-4 w-4" /> Publish
-          </button>
-        </div>
-      </div>
+          </Btn>
+      </PageHead>
 
       <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5 shadow-sm">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">

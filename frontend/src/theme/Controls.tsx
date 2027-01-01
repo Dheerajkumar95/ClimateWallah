@@ -1,10 +1,8 @@
-import React, {useEffect, useRef, useState} from "react";
-import {Search, X} from "lucide-react";
-import {Toaster} from "sonner";
+import React, {useRef, useState} from "react";
+import {Search} from "lucide-react";
+import {Popup, type PopupProps} from "./Popup";
 
-export function Notices() {
-  return <Toaster position="top-center" richColors closeButton duration={5200}/>;
-}
+export {Notices} from "./Popup";
 
 export function SearchField(props: React.ComponentProps<"input">) {
   return <span className="cw-search-control">
@@ -31,41 +29,9 @@ export function EmptyState({children}: React.PropsWithChildren) {
   return <div className="cw-empty-state" role="status">{children}</div>;
 }
 
-type PanelProps = React.PropsWithChildren<{title: string; close: () => void; side?: boolean; compact?: boolean}>;
-export function Panel({title, close, children, side=false, compact=false}: PanelProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const leaving = useRef(false);
-  useEffect(() => {
-    const node = ref.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  function dismiss() {
-    const node = ref.current!;
-    if (leaving.current) return;
-    leaving.current = true;
-    if (!node.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      close();
-      return;
-    }
-    const fade = node.animate([{opacity:1}, {opacity:0}], {duration:125, easing:"ease-in"});
-    fade.onfinish = () => { if (node.open) close(); };
-  }
-  return <dialog ref={ref} aria-label={title}
-    className={"cw-project-panel" + (side ? "" : " cw-center") + (compact ? " cw-compact" : "")}
-    onCancel={event => {event.preventDefault(); dismiss();}}
-    onClick={event => {
-      if (event.target !== event.currentTarget) return;
-      const r = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right ||
-          event.clientY < r.top || event.clientY > r.bottom) dismiss();
-    }}>
-    <Notices/>
-    <header><h2>{title}</h2>
-      <button type="button" className="cw-close" aria-label="Close" onClick={dismiss}><X size={18}/></button>
-    </header>
-    <div className="cw-body">{children}</div>
-  </dialog>;
+/** Popup whose content uses the shared project controls. */
+export function Panel({compact=false, ...props}: Omit<PopupProps, "size" | "className"> & {compact?: boolean}) {
+  return <Popup {...props} size={compact ? "small" : "medium"} className="cw-project-panel"/>;
 }
 
 type ConfirmActionProps = Omit<React.ComponentProps<"button">, "children" | "onClick"> & {children: string; message: React.ReactNode; onConfirm: () => void};

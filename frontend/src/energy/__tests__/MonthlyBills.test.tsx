@@ -84,13 +84,20 @@ test('refreshing an unchanged bill object does not erase pending edits', async (
   expect(button('Confirm bill values')!.disabled).toBe(false);
 });
 
-test('Escape closes the original PDF, revokes the blob URL and restores the opening control focus', async () => {
+test('the original PDF closes only with its button, revokes the blob URL and restores the opening control focus', async () => {
   await render(<MonthlyBills {...propsFor()}/>);
   const opener = button('View original'); opener!.focus(); await click(opener);
-  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-  expect(document.activeElement!.getAttribute('aria-label')).toBe('Close original bill');
-  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})));
-  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  const dialog = container.querySelector('dialog')!;
+  expect(dialog.getAttribute('aria-label')).toBe('Original bill for Jan 2025');
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  const escape = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+  await act(async () => document.dispatchEvent(escape));
+  expect(escape.defaultPrevented).toBe(true);
+  await act(async () => dialog.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})));
+  await click(dialog);
+  expect(container.querySelector('dialog')).toBe(dialog);
+  await click(dialog.querySelector('[aria-label="Close original bill"]'));
+  expect(container.querySelector('dialog')).toBeNull();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-pdf');
   expect(document.activeElement).toBe(opener);
 });

@@ -9,7 +9,7 @@
 .ov-row{justify-content:space-between;flex-wrap:wrap}
 .ov-tools{flex-wrap:wrap;gap:8px}
 .ov-head{margin-bottom:21px}
-.ov-tools button,.ov-tools select,.ov-panel .ov-row button{background:white;border:1px solid var(--stroke);border-radius:10px;padding:10px 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:550;min-height:41px;cursor:pointer}
+.ov-tools button,.ov-tools select,.ov-panel .ov-row button{background:white;border:1px solid var(--stroke);border-radius:12px;padding:10px 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:550;min-height:41px;cursor:pointer}
 .ov button,.ov-panel button{transition:transform .18s,background .18s,box-shadow .18s}
 .ov button:disabled{opacity:.6}
 .ov-tools .ov-primary,.ov-panel .ov-row .ov-primary{background:#126849;color:white;border-color:transparent}

@@ -1,6 +1,8 @@
 import type {CellDefinition, Cells, CellValue, EnergyBill, FieldGroup, FormSection, Period} from '@/types/energy';
 import React, {useState} from 'react';
 import {Plus, Trash2} from 'lucide-react';
+import {ask} from '@/theme/ask';
+import {TableScroll} from '@/theme/TableScroll';
 import {hasValue, calculatedLabel, monthLabel} from './energyUi';
 
 function CellInput({definition, value, onChange, readOnly, ariaLabel}: {definition?: CellDefinition; value: CellValue; onChange: (value: string) => void; readOnly?: boolean; ariaLabel?: string}) {
@@ -31,15 +33,17 @@ function TableGroup({group, section, cells, calculated, onChange, readOnly}: {gr
   const [shownEnd, setShownEnd] = useState(Math.min(end, populated));
   const last = group.fixed_rows || readOnly ? (group.fixed_rows ? end : Math.min(end, populated)) : Math.max(shownEnd, Math.min(end, populated));
   const rows = Array.from({length: Math.max(0, last - start + 1)}, (_, i) => i + start);
+  // More columns than the page can show side by side: every row gets its own card.
+  const wide = (group.columns || []).length > 5;
   const editable = (row: number) => (group.columns || []).some(column => section.cells?.[`${column.key}${row}`]);
-  const clearRow = (row: number) => {
-    if (!window.confirm('Clear this equipment or space row?')) return;
+  const clearRow = async (row: number) => {
+    if (!await ask({title: 'Clear this row?', message: `The values in row ${row - start + 1} will be removed from this section.`, action: 'Clear row', danger: true})) return;
     const updates: Cells = {};
     (group.columns || []).forEach(column => {const coord = `${column.key}${row}`; if (section.cells?.[coord]) updates[coord] = '';});
     onChange(updates);
   };
   return <div className="ea-table-group">
-    <div className="ea-table-scroll" tabIndex={0} role="region" aria-label={`${group.title || section.title} data table`}>
+    <TableScroll cards={wide} className="ea-table-scroll" label={`${group.title || section.title} data table`}>
       <table><thead><tr>{(group.columns || []).map(column => <th key={column.key} scope="col">{column.label}</th>)}{!readOnly && !group.fixed_rows && <th scope="col">Actions</th>}</tr></thead>
         <tbody>{rows.map(row => <tr key={row}>{(group.columns || []).map(column => {
           const coordinate = `${column.key}${row}`;
@@ -53,8 +57,8 @@ function TableGroup({group, section, cells, calculated, onChange, readOnly}: {gr
             : <span>{fixed ?? ''}</span>}</td>;
         })}{!readOnly && !group.fixed_rows && <td><button type="button" className="ea-icon-button" aria-label={`Clear row ${row - start + 1}`} disabled={!editable(row)} onClick={() => clearRow(row)}><Trash2 size={16}/></button></td>}</tr>)}</tbody>
       </table>
-    </div>
-    <div className="ea-table-footer"><span>Scroll horizontally to see all columns. Calculations update when you save.</span>
+    </TableScroll>
+    <div className="ea-table-footer"><span>Calculations update when you save.</span>
       {!readOnly && !group.fixed_rows && last < end && <button type="button" onClick={() => setShownEnd(last + 1)}><Plus size={15}/> Add row</button>}
     </div>
   </div>;

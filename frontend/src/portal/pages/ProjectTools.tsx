@@ -1,17 +1,19 @@
 import type {EvidenceFile, Person, ProjectRecord} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { api, apiError } from "@/lib/api";
+import { Popup } from "@/theme/Popup";
+import { Btn } from "@/admin/components/ui";
 import { EvidenceUploader } from "./EvidenceUploader";
 import { inpCls } from "./ui";
 
 type Contact = Omit<Person, "id"> & {role?: string};
 
 export function DeleteDraft({ project }: {project: Pick<ProjectRecord, "id" | "name">}) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,17 +31,15 @@ export function DeleteDraft({ project }: {project: Pick<ProjectRecord, "id" | "n
   }
   return <>
     <button type="button" aria-label="Delete draft" title="Delete draft" className="rounded-lg p-2 text-red-700 hover:bg-red-50"
-      onClick={() => {setConfirmation("");dialog.current!.showModal();}}><Trash2 size={19} /></button>
-    <dialog ref={dialog} aria-labelledby="delete-heading" className="m-auto w-96 max-w-[92vw] rounded-xl p-6 backdrop:bg-black/40">
-      <h2 id="delete-heading" className="font-semibold">Delete {project.name}?</h2>
-      <label className="my-4 block text-sm">Type DELETE to remove this draft from your portfolio.
+      onClick={() => {setConfirmation("");setOpen(true);}}><Trash2 size={19} /></button>
+    {open && <Popup title={`Delete ${project.name}?`} size="small" busy={busy} close={() => setOpen(false)} footer={<>
+      <Btn variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Btn>
+      <Btn variant="danger" disabled={busy || confirmation !== "DELETE"} onClick={remove}>Delete</Btn>
+    </>}>
+      <label className="block text-sm">Type DELETE to remove this draft from your portfolio.
         <input className={inpCls} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
       </label>
-      <div className="flex justify-end gap-4">
-        <button disabled={busy} onClick={() => dialog.current!.close()}>Cancel</button>
-        <button disabled={busy || confirmation !== "DELETE"} onClick={remove} className="rounded-lg bg-red-700 p-2 text-white disabled:opacity-40">Delete</button>
-      </div>
-    </dialog>
+    </Popup>}
   </>;
 }
 

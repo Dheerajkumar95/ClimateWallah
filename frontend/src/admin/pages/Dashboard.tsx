@@ -1,6 +1,7 @@
 import type {WebsiteTotals} from "@/types/admin";
 import DashboardPreferences, {visibleCards} from "@/workspace/DashboardPreferences";
 import React, { useEffect, useState } from "react";
+import { TableScroll } from "@/theme/TableScroll";
 import { Link } from "react-router-dom";
 import { FolderKanban, Wrench, Users, FileText, Mail, Plus, Eye, PenSquare, FileDown, UserSquare, CalendarCheck, Gauge, Compass, BookOpen, Building2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -68,7 +69,7 @@ export default function Dashboard() {
         {(!d.recent_enquiries || d.recent_enquiries.length === 0) ? (
           <div className="p-8 text-center text-charcoal/60 text-sm">No enquiries yet.</div>
         ) : (
-          <table className="w-full text-sm">
+          <TableScroll label="Recent enquiries"><table className="w-full text-sm">
             <thead className="bg-warm-beige/60 text-charcoal/60 text-xs uppercase tracking-wider">
               <tr><th className="text-left px-5 py-3">Name</th><th className="text-left px-5 py-3">Email</th><th className="text-left px-5 py-3 hidden md:table-cell">Subject</th><th className="text-left px-5 py-3">Status</th></tr>
             </thead>
@@ -82,7 +83,7 @@ export default function Dashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></TableScroll>
         )}
       </div>
     </div>

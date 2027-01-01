@@ -2,6 +2,7 @@ import type {SignedInSession} from "@/lib/principal";
 import type {Project} from "@/lib/workspace";
 import type {LucideIcon} from "lucide-react";
 import React, { useEffect, useState } from "react";
+import {firstName} from "@/lib/names";
 import { Link } from "react-router-dom";
 import { FolderKanban, PlusCircle, Send, ClipboardCheck, Loader2, ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
@@ -34,7 +35,7 @@ export default function ClientDashboard() {
   return (
     <div data-testid="client-dashboard">
       <PageHeader
-        title={`Welcome, ${user?.name?.split(" ")[0] || "there"}`}
+        title={`Welcome, ${firstName(user?.name) || "there"}`}
         subtitle="Manage your green building projects and energy assessments."
         action={<Link to="/portal/projects/new" data-testid="dash-create-btn" className="inline-flex items-center gap-2 rounded-lg bg-deep-forest-green text-off-white px-4 py-2.5 text-sm font-medium hover:bg-[#20DB72] transition-colors"><PlusCircle className="h-4 w-4" /> New Project</Link>}
       />

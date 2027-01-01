@@ -71,6 +71,9 @@ export default function EnergyWizard({audit, schema, user, role, run, busy, onCl
   const finalStep = section.id === '11_Energy_Bills';
   return <div className="ea-wizard">
     <aside className="ea-step-sidebar"><div className="ea-step-summary"><span>Audit details</span><strong>{count} of {sections.length} complete</strong><progress max={sections.length} value={count}/></div>
+      <label className="ea-step-jump">Go to step
+        <select disabled={locked} value={sectionId} onChange={event => navigate(event.target.value)}>{sections.map((item, itemIndex) =>
+          <option key={item.id} value={item.id}>{itemIndex + 1}. {item.title}{form.sections?.[item.id]?.complete ? ' ✓' : ''}</option>)}</select></label>
       <nav aria-label="Audit form steps"><ol>{sections.map((item, itemIndex) => {
         const complete = form.sections?.[item.id]?.complete;
         return <li key={item.id}><button type="button" disabled={locked} className={sectionId === item.id ? 'is-current' : ''} aria-current={sectionId === item.id ? 'step' : undefined} onClick={() => navigate(item.id)}>

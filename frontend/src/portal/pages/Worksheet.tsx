@@ -1,5 +1,6 @@
 import type {Answer, Criterion} from "@/types/portal";
 import React from "react";
+import {ask} from "@/theme/ask";
 import {Checkbox} from "@/theme/Controls";
 import {method,pathways} from "./calculations";
 export default function Worksheet({item,tenant,response,patch,disabled,expanded=false}: {item: Criterion; tenant?: boolean; response: Answer; patch?: (value: Answer) => void; disabled?: boolean; expanded?: boolean}){
@@ -12,8 +13,8 @@ export default function Worksheet({item,tenant,response,patch,disabled,expanded=
     <summary>Compliance worksheet</summary>
     {!!choices.length&&<label className="mt-3 block text-sm">Calculation method
       <select disabled={disabled} className="mt-1 w-full rounded-lg border p-2" value={response.pathway||choices[0][0]}
-        onChange={e=>{if((values.length||response.claimed_points)&&!window.confirm("Switch methods and clear this worksheet and its claimed points?"))return;
-          patch!({pathway:e.target.value,inputs:[],claimed_points:0})!;}}>
+        onChange={async e=>{const pathway=e.target.value;if((values.length||response.claimed_points)&&!await ask({title:"Switch calculation method?",message:"This clears the worksheet and its claimed points.",action:"Switch and clear",danger:true}))return;
+          patch!({pathway,inputs:[],claimed_points:0})!;}}>
         {choices.map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select>
     </label>}

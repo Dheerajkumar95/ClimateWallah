@@ -1,10 +1,12 @@
 import type {AreaTier, BillingSettings, Earning, EarningGroup, Payout, PaymentSettingsView, PlanField, PlanKey, ProfessionalRole} from "@/types/admin";
 import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useMemo, useState } from "react";
-import { Save, Info, IndianRupee, Loader2, Send, X } from "lucide-react";
+import { TableScroll } from "@/theme/TableScroll";
+import { Save, Info, IndianRupee, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import PaymentSettings from "./PaymentSettings";
+import { Popup } from "@/theme/Popup";
 import { money } from "@/lib/razorpay";
 import "./billing.css";
 import FinanceDashboard from "./FinanceDashboard";
@@ -79,8 +81,8 @@ export default function BillingPayouts() {
 
   const enabled = settings.can_payout && gateway.mode === "live";
   return <div className="cw-billing" aria-busy={busy}>
-    <header className="cw-billing-heading">
-      <div><p className="cw-billing-eyebrow">Finance control</p><h1>Billing &amp; Payments</h1><p>Manage payment methods, pricing, transactions and professional payouts.</p></div>
+    <header className="studio-hero">
+      <div><small>Finance control</small><h1>Billing &amp; Payments</h1><p>Manage payment methods, pricing, transactions and professional payouts.</p></div>
       <span className="cw-billing-status is-active">{gateway.mode === "live" ? "Live Mode" : "Test Mode · Free"}</span>
     </header>
 
@@ -122,14 +124,14 @@ export default function BillingPayouts() {
     <PendingEarnings rows={earnings.filter(row => row.status === "pending")} enabled={enabled} reload={load}/>
     <PayoutGroups enabled={enabled} groups={groups} onSelect={setPayoutReviewer} />
     <section className="cw-billing-section cw-raised" aria-labelledby="payout-history-title"><h2 id="payout-history-title">Payout history</h2>
-      <div className="cw-billing-table-scroll" tabIndex={0} role="region" aria-label="Payout history"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
+      <TableScroll label="Payout history"><table className="cw-billing-table cw-billing-history"><thead><tr><th>Professional</th><th>Provider</th><th>Amount</th><th>Status</th><th>Reference</th><th>Created</th><th>Action</th></tr></thead><tbody>
         {payouts.map((p)=><tr key={p.id}><td>{p.reviewer?.name || p.reviewer_id}</td><td className="capitalize">{p.provider}</td><td className="cw-billing-amount">{money(p.amount_paise)}</td><td><PaymentStatus status={p.status} /></td><td className="cw-billing-reference">{p.transaction_id || p.utr || p.razorpay_payout_id || p.id}</td><td>{(p.created_at||"").slice(0,10)}</td><td>{enabled && p.status === "awaiting_manual_transfer" ? <button type="button" onClick={() => setMarkPaid(p)} className="cw-control cw-control-secondary">Mark paid</button> : "—"}</td></tr>)}
         {!payouts.length && <tr><td colSpan={7} className="cw-billing-empty">No payout history yet.</td></tr>}
-      </tbody></table></div>
+      </tbody></table></TableScroll>
     </section>
 
-    {payoutReviewer && <Modal title="Confirm payout" close={() => setPayoutReviewer(null)}><p>Create a payout batch for approved professional earnings.</p><div className="cw-billing-confirm-amount">{money(payoutReviewer.amount)}</div><button type="button" onClick={createPayout} disabled={busy} className="cw-control cw-control-primary w-full">Create payout</button></Modal>}
-    {markPaid && <Modal title="Record manual payout" close={() => setMarkPaid(null)}><Field label="UTR / bank transaction reference"><input autoFocus value={utr} onChange={(e)=>setUtr(e.target.value)} className={inputClass}/></Field><button type="button" onClick={completeManual} disabled={busy} className="cw-control cw-control-primary mt-5 w-full">Confirm payment</button></Modal>}
+    {payoutReviewer && <Modal title="Confirm payout" busy={busy} close={() => setPayoutReviewer(null)}><p>Create a payout batch for approved professional earnings.</p><div className="cw-billing-confirm-amount">{money(payoutReviewer.amount)}</div><button type="button" onClick={createPayout} disabled={busy} className="cw-control cw-control-primary w-full">Create payout</button></Modal>}
+    {markPaid && <Modal title="Record manual payout" busy={busy} close={() => setMarkPaid(null)}><Field label="UTR / bank transaction reference"><input autoFocus value={utr} onChange={(e)=>setUtr(e.target.value)} className={inputClass}/></Field><button type="button" onClick={completeManual} disabled={busy} className="cw-control cw-control-primary mt-5 w-full">Confirm payment</button></Modal>}
   </div>;
 }
 
@@ -165,7 +167,7 @@ function PendingEarnings({rows, enabled, reload}: {rows: Earning[]; enabled?: bo
           onClick={() => {select(row); setReason(""); setAmount(String(row.base_paise/100));}}>Review earning</button></div>
     </div>)}
     {rows.length > limit && <button className="cw-control mx-auto mt-4" onClick={() => setLimit(limit+10)}>Show 10 more</button>}
-    {selected && <Modal title="Approve earning" close={() => !saving && select(null)}>
+    {selected && <Modal title="Approve earning" busy={saving} close={() => select(null)}>
       <form onSubmit={approve} className="space-y-4">
         <p>{selected.project_name} · {selected.reviewer?.name}</p>
         <Field label="Base earning (₹)"><input className={inputClass} required type="number" step="0.01" min="0.01" max="1000000"
@@ -181,10 +183,10 @@ function PendingEarnings({rows, enabled, reload}: {rows: Earning[]; enabled?: bo
 
 function PayoutGroups({ enabled, groups, onSelect }: {enabled?: boolean; groups: EarningGroup[]; onSelect: (group: EarningGroup) => void}) {
   return <section className="cw-billing-section cw-raised" aria-labelledby="payouts-due-title"><h2 id="payouts-due-title">Professional payouts due</h2><p>Only approved real earnings appear here.</p>
-    <div className="cw-billing-table-scroll" tabIndex={0} role="region" aria-label="Amounts due"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Professional</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
+    <TableScroll label="Amounts due"><table className="cw-billing-table cw-billing-due"><thead><tr><th>Professional</th><th>Month</th><th>Projects</th><th>Payable</th><th>Action</th></tr></thead><tbody>
       {groups.map((g)=><tr key={`${g.reviewer_id}:${g.month}`}><td><div>{g.reviewer?.name || g.reviewer_id}</div><small>{g.reviewer?.email}</small></td><td>{g.month}</td><td>{g.items.length}</td><td className="cw-billing-amount">{money(g.amount)}</td><td><button type="button" disabled={!enabled} onClick={()=>onSelect(g)} className="cw-control cw-control-primary"><Send size={16}/> Create payout</button></td></tr>)}
       {!groups.length&&<tr><td colSpan={5} className="cw-billing-empty">No approved unpaid earnings.</td></tr>}
-    </tbody></table></div>
+    </tbody></table></TableScroll>
   </section>;
 }
 function PaymentStatus({status}: {status: string}) {
@@ -193,8 +195,8 @@ function PaymentStatus({status}: {status: string}) {
 }
 function Field({label,children}: {label: string; children: React.ReactNode}) { return <label className="cw-billing-field"><span>{label}</span>{children}</label>; }
 function RupeeInput({paise,onChange}: {paise?: number; onChange: (paise: number) => void}) { return <input className={inputClass} type="number" min="0" step="0.01" value={Number(paise||0)/100} onChange={(e)=>onChange(Math.round(Number(e.target.value||0)*100))}/>; }
-function Modal({title,close,children}: {title: string; close: () => void; children: React.ReactNode}) {
-  return <div className="cw-billing-modal-backdrop" onClick={close}><div className="cw-dialog cw-billing-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e)=>e.stopPropagation()}><div className="cw-billing-modal-heading"><h2>{title}</h2><button type="button" onClick={close} aria-label="Close dialog" className="cw-control cw-control-ghost cw-control-icon"><X size={20}/></button></div>{children}</div></div>;
+function Modal({title,close,busy,children}: {title: string; close: () => void; busy?: boolean; children: React.ReactNode}) {
+  return <Popup title={title} close={close} busy={busy} size="small" closeLabel="Close dialog" className="cw-billing-modal">{children}</Popup>;
 }
 
 const roles: ProfessionalRole[] = ["reviewer", "auditor"];

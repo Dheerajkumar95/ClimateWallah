@@ -3,8 +3,9 @@ import type {BillData, BillPreview, EnergyAudit, EnergyBill, Run, TariffSlot} fr
 type BillValues = BillData & Record<string, string | number | TariffSlot[] | null | undefined>;
 import {canEdit, billsSection} from './auditRights';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {CheckCircle2, FileText, Upload, X, Plus} from 'lucide-react';
+import {CheckCircle2, FileText, Upload, Plus} from 'lucide-react';
 import {api} from '@/lib/api';
+import {Popup} from '@/theme/Popup';
 import {monthLabel, money, number, pretty, download} from './energyUi';
 
 const groups: [title: string, fields: string[]][] = [
@@ -69,31 +70,12 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
   const [editorDirty, setEditorDirty] = useState(false);
   const [workingMonth, setWorkingMonth] = useState('');
   const [editorEpoch, setEditorEpoch] = useState(0);
-  const dialog = useRef<HTMLDivElement>(null);
   const updateDirty = useCallback((value: boolean) => {setEditorDirty(value); onDirtyChange?.(value);}, [onDirtyChange]);
   const selectedBill = (audit.bills || []).find(bill => bill.month === selected);
   const demo = user?.is_demo || audit.is_demo;
   const uploaded = (audit.bills || []).filter(bill => (audit.expected || []).includes(bill.month)).length;
   const confirmed = (audit.bills || []).filter(bill => bill.confirmed && (audit.expected || []).includes(bill.month)).length;
   useEffect(() => () => {if (preview?.url) URL.revokeObjectURL(preview.url);}, [preview]);
-  useEffect(() => {
-    if (!preview) return undefined;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const first = dialog.current?.querySelector('button'); first?.focus();
-    function keyboard(event: KeyboardEvent) {
-      if (event.key === 'Escape') {event.preventDefault(); setPreview(null);}
-      if (event.key !== 'Tab') return;
-      const elements = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),iframe,[tabindex="0"]');
-      if (!elements?.length) return;
-      const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === elements[0]) {event.preventDefault(); last.focus();}
-      else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); elements[0].focus();}
-    }
-    document.addEventListener('keydown', keyboard);
-    return () => {document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', keyboard); previousFocus?.focus?.();};
-  }, [preview]);
   function selectMonth(month: string) {
     if (selected === month) return;
     if (editorDirty && !window.confirm('You have unsaved bill edits. Leave this bill without saving?')) return;
@@ -143,9 +125,9 @@ export default function MonthlyBills({audit, role, user, busy, run, onDirtyChang
     {selectedBill && <BillEditor key={`${selectedBill.id}-${editorEpoch}`} bill={selectedBill} role={mayEdit ? role : 'viewer'} busy={busy} run={run} base={base}
       onDirtyChange={updateDirty}/>}
     {selected && !selectedBill && <div className="ea-inline-info"><Upload size={19}/><span>{monthLabel(selected)} is waiting for a bill. Upload its PDF using the month card.</span></div>}
-    {preview && <div className="ea-modal-backdrop" role="presentation"><section ref={dialog} className="ea-pdf-dialog" role="dialog" aria-modal="true" aria-label={`Original bill for ${monthLabel(preview.month)}`}>
-      <header><h2>{monthLabel(preview.month)} · Original bill</h2><button type="button" aria-label="Close original bill" onClick={() => setPreview(null)}><X size={20}/></button></header>
-      <iframe title={`Bill ${preview.month}`} src={preview.url}/><footer><p>If your browser cannot display the PDF, download the original.</p><button type="button" onClick={() => download(preview.blob, `electricity-bill-${preview.month}.pdf`)}>Download original</button></footer>
-    </section></div>}
+    {preview && <Popup title={`Original bill for ${monthLabel(preview.month)}`} size="large" close={() => setPreview(null)} closeLabel="Close original bill"
+      footer={<button type="button" onClick={() => download(preview.blob, `electricity-bill-${preview.month}.pdf`)}>Download original</button>}>
+      <div className="cw-popup-file"><p>If your browser cannot display the PDF, download the original.</p><iframe title={`Bill ${preview.month}`} src={preview.url}/></div>
+    </Popup>}
   </section>;
 }

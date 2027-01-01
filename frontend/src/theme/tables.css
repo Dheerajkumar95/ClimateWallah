@@ -1,0 +1,39 @@
+/* Data tables: text wraps, actions stay in view, narrow boxes get cards. */
+.cw-table {container-type:inline-size;position:relative;width:100%;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+body.cw-software-theme .cw-table table {width:100%;min-width:0}
+body.cw-software-theme .cw-table :is(th,td) {min-width:96px;text-align:start;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+body.cw-software-theme .cw-table thead th {overflow-wrap:normal}
+body.cw-software-theme .cw-table :is(td,th) :is(button,a[class*=inline-flex]) {overflow-wrap:normal}
+body.cw-software-theme .cw-table :is(th,td)[data-actions] {position:sticky;right:0;z-index:1;text-align:end}
+body.cw-software-theme .cw-table td[data-actions] {background:var(--cw-surface)}
+body.cw-software-theme .cw-table tr:hover td[data-actions] {background:#f4fbf9}
+body.cw-software-theme .cw-table [data-short] {white-space:nowrap}
+body.cw-software-theme .cw-table td[data-actions]>div {justify-content:flex-end}
+@container (max-width:719px) {
+  body.cw-software-theme .cw-table:not(.cw-table-cards) :is(table,tbody) {display:block;min-width:0;background:transparent}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody tr {display:grid;padding:12px 16px;border:0;border-bottom:1px solid var(--cw-line)}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody tr:last-child {border-bottom:0}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody :is(td,th) {position:static;min-width:0;max-width:none;padding:6px 0;border:0;text-align:start;white-space:normal;background:transparent;box-shadow:none}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody :is(td,th)[data-label]:not([data-label=""])::before {content:attr(data-label);white-space:normal;overflow-wrap:break-word;color:var(--cw-muted);font-size:12px;font-weight:600;line-height:1.5;letter-spacing:normal;text-transform:none}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody :is(td,th)[data-label]:not([data-label=""]) {position:relative;padding-inline-start:calc(32% + 12px);min-height:32px}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody :is(td,th)[data-label]:not([data-label=""])::before {position:absolute;left:0;top:7px;width:32%}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody td[data-actions]>div {justify-content:flex-start}
+  body.cw-software-theme .cw-table:not(.cw-table-cards) tbody td[colspan] {display:block;padding:24px 0;text-align:center}
+  body.cw-software-theme .cw-table .line-clamp-3 {-webkit-line-clamp:unset}
+}
+/* Wide data entry: one card per row, fields side by side. */
+body.cw-software-theme .cw-table-cards :is(table,tbody) {display:block;min-width:0;background:transparent}
+body.cw-software-theme .cw-table-cards thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body.cw-software-theme .cw-table-cards tbody tr {display:grid;padding:12px 16px;border:0;border-bottom:1px solid var(--cw-line)}
+body.cw-software-theme .cw-table-cards tbody tr:last-child {border-bottom:0}
+body.cw-software-theme .cw-table-cards tbody :is(td,th) {position:static;min-width:0;max-width:none;padding:6px 0;border:0;text-align:start;white-space:normal;background:transparent;box-shadow:none}
+body.cw-software-theme .cw-table-cards tbody :is(td,th)[data-label]:not([data-label=""])::before {content:attr(data-label);white-space:normal;overflow-wrap:break-word;color:var(--cw-muted);font-size:12px;font-weight:600;line-height:1.5;letter-spacing:normal;text-transform:none}
+body.cw-software-theme .cw-table-cards tbody tr {position:relative;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:12px 18px;align-items:start;padding:18px}
+body.cw-software-theme .cw-table-cards tbody tr:nth-child(even) {background:var(--cw-paper)}
+body.cw-software-theme .cw-table-cards tbody :is(td,th)[data-label]:not([data-label=""]) {display:flex;flex-direction:column;gap:5px;padding:0}
+body.cw-software-theme .cw-table-cards tbody td[data-actions] {align-items:flex-start}
+body.cw-software-theme .cw-table-cards tbody td[data-actions]::before {content:none!important}
+/* Values that are only read need less room than fields. */
+body.cw-software-theme .cw-table-cards table:not(:has(input,select,textarea)) tbody tr {grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))}
+body.cw-software-theme .cw-table-cards table:not(:has(input,select,textarea)) :is(.ea-read-value,.ea-calculated) {min-height:0;padding:0}

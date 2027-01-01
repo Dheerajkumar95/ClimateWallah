@@ -26,10 +26,10 @@ const REVIEWER_NAV = [
   { to: "/reviewer/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 const AUDITOR_NAV = [
-  { to: "/auditor/account", label: "Plan & earnings", Icon: WalletCards },
-  { to: "/auditor/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
   { to: "/auditor", label: "Overview", Icon: LayoutDashboard, end: true },
   { to: "/auditor/energy", label: "AI Energy Audit", Icon: Building2 },
+  { to: "/auditor/account", label: "Plan & earnings", Icon: WalletCards },
+  { to: "/auditor/invoices", label: "Invoices & receipts", Icon: ReceiptIndianRupee },
 ];
 
 type ProfessionalPortal = "client" | "reviewer" | "auditor";
@@ -78,7 +78,7 @@ export function PortalLayout({ role }: {role: ProfessionalPortal}) {
       </nav>
       <div className="cw-sidebar-bottom">
         <div className="cw-workspace-note"><ShieldCheck size={18} /><p>Your work, in one place.<span>Evidence-led building assessments.</span></p></div>
-        <Link to={`${base}/profile`} className="cw-sidebar-person">
+        <Link to={`${base}/profile`} className="cw-sidebar-person" title={user?.name || undefined}>
           <span className="cw-initial-avatar">{(user?.name || "User").split(" ").filter(Boolean).slice(0, 2).map((s) => s[0]).join("")}</span>
           <span><strong>{user?.name || "Your account"}</strong><small>{user?.public_id || user?.email}</small></span>
           <ChevronRight size={16} />

@@ -1,6 +1,7 @@
 import type {EnergyAudit, Run} from '@/types/energy';
 import {canEdit, documentsSection} from './auditRights';
 import React, {useState} from 'react';
+import {ask} from '@/theme/ask';
 import {FileText, Paperclip, Trash2} from 'lucide-react';
 import {api} from '@/lib/api';
 import {dateLabel, download} from './energyUi';
@@ -26,7 +27,7 @@ export default function EnergyDocuments({audit, role, run, busy}: {audit: Energy
     {!documents.length ? <p>No supporting documents attached yet.</p> : <ul className="ea-document-list">{documents.map(document => <li key={document.id}>
       <FileText size={19}/><div><strong>{document.label || document.filename}</strong><p>{document.filename} · {dateLabel(document.created_at)}</p></div>
       <button type="button" disabled={busy} onClick={() => run(async () => download((await api.get(`${base}/documents/${document.id}/file`, {responseType: 'blob'})).data, document.filename || 'supporting-document.pdf'), false, '')}>Open / download</button>
-      {canEdit(audit,role,'remove_documents') && <button type="button" className="ea-icon-button" aria-label={`Remove ${document.label || document.filename}`} disabled={busy} onClick={() => {if (window.confirm('Remove this supporting document from the audit?')) run(() => api.delete(`${base}/documents/${document.id}`), true, 'Document removed.');}}><Trash2 size={16}/></button>}
+      {canEdit(audit,role,'remove_documents') && <button type="button" className="ea-icon-button" aria-label={`Remove ${document.label || document.filename}`} disabled={busy} onClick={async () => {if (await ask({title: 'Remove this document?', message: `${document.label || document.filename} will be removed from the audit.`, action: 'Remove document', danger: true})) run(() => api.delete(`${base}/documents/${document.id}`), true, 'Document removed.');}}><Trash2 size={16}/></button>}
     </li>)}</ul>}
   </section>;
 }

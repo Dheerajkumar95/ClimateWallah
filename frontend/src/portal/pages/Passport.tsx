@@ -1,5 +1,6 @@
 import type {CertificationRecord} from "@/types/portal";
 import React,{useEffect,useState} from "react";
+import { TableScroll } from "@/theme/TableScroll";
 import {API,api} from "@/lib/api";
 import {Download} from "lucide-react";
 
@@ -27,9 +28,9 @@ export default function Passport({base}: {base: string}){
       <div className="rounded-xl bg-slate-50 p-4"><strong>Authority document</strong>
         <p>{authority?authority.level+" · "+authority.number:"No verified document on file"}</p></div>
     </div>
-    <table className="w-full text-left text-sm"><thead><tr><th>Section</th><th>Claimed</th><th>Final</th></tr></thead>
+    <TableScroll label="Section scores"><table className="w-full text-left text-sm"><thead><tr><th>Section</th><th>Claimed</th><th>Final</th></tr></thead>
       <tbody>{record.categories.map((c,i)=><tr key={i} className="border-t"><td className="py-2 pr-2">{c.name}</td><td>{c.claimed??"—"} / {c.maximum}</td><td>{c.final??"—"}</td></tr>)}</tbody>
-    </table>
+    </table></TableScroll>
     <h4 className="font-semibold">Submission history</h4>
     {!submissions.length&&<p>Revisions will appear here after submission.</p>}
     {[...submissions].reverse().map(v=><details key={v.revision} className="border-t pt-2">
