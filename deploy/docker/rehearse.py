@@ -184,7 +184,10 @@ def rehearse(folder, logs, only):
         try:
             # As on the day of the change, FastAPI does nothing while its records move. Otherwise its reminders add notices.
             stack.procs['fastapi'].send_signal(signal.SIGSTOP)
-            untouched = {name: stack.old[name].count_documents({}) for name in stack.old.list_collection_names()}
+            # MongoDB itself removes expired codes and limits at any time.
+            lasting = [name for name in stack.old.list_collection_names() if not any('expireAfterSeconds' in index for index in stack.old[name].index_information().values())]
+            count = lambda: {name: stack.old[name].count_documents({}) for name in lasting}
+            untouched = count()
             file = backup(folder / 'fastapi-backups')
             new.cw('database')
             check('The services refuse to start without imported data', new.cw('start', ok=False).returncode != 0)
@@ -198,7 +201,8 @@ def rehearse(folder, logs, only):
             check('Every record and file is imported and compared', done.returncode == 0 and 'DONE IMPORT' in done.stdout, done.stderr)
             check('A second comparison agrees', 'DONE CHECK' in new.cw('prove', ok=False).stdout)
             check('A release is never imported over', new.cw('import', ok=False).returncode != 0)
-            check('The FastAPI database is unchanged', untouched == {name: stack.old[name].count_documents({}) for name in stack.old.list_collection_names()})
+            now = count()
+            check('The FastAPI database is unchanged', untouched == now, {name: (untouched[name], now[name]) for name in lasting if untouched[name] != now[name]})
             stack.procs['fastapi'].send_signal(signal.SIGCONT)
             lap('imported')
             new.cw('start')

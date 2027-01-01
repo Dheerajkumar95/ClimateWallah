@@ -36,6 +36,7 @@ These errors were corrected before this was handed over:
 - The image had no template for the energy workbook, so its download failed. The image build now stops when the template is missing.
 - Several records can name the same file. The import stopped there, because only one of them would have found it.
 - After a crash of the common network, the services kept running without a connection. `cw start` now restarts them.
+- MongoDB removes expired limits on its own. One that expired during the import could have stopped it. The migration tool now pauses this.
 - The list of projects of a reviewer had another order than in FastAPI.
 
 ## What it does not prove

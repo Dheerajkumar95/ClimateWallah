@@ -41,8 +41,12 @@ public final class Migration {
                         public Sealed get() { return keys == null ? keys = new Sealed(System.getenv("CW_LEGACY_DATA_KEY"), System.getenv("CW_PAY_PREVIEW_KEY")) : keys; }
                     });
                     var ignored = new TreeSet<>(Arrays.asList(System.getenv().getOrDefault("CW_IGNORE_COLLECTIONS", "").split("[, ]+")));
-                    (mode == Mode.IMPORT ? work.bring(ignored) : mode == Mode.CHECK ? work.prove(ignored)
-                            : work.carryBack(Objects.requireNonNull(System.getenv("CW_RETURN_DB")))).forEach(System.out::println);
+                    // Codes and limits expire on their own. A record that expires in the middle would look like a lost one.
+                    expiry(client, false);
+                    try {
+                        (mode == Mode.IMPORT ? work.bring(ignored) : mode == Mode.CHECK ? work.prove(ignored)
+                                : work.carryBack(Objects.requireNonNull(System.getenv("CW_RETURN_DB")))).forEach(System.out::println);
+                    } finally { expiry(client, true); }
                     System.out.println("DONE " + mode);
                     return;
                 }
@@ -57,6 +61,10 @@ public final class Migration {
                     + "). Check snapshot, permissions, stage name and index compatibility.");
             System.exit(1);
         }
+    }
+
+    static void expiry(MongoClient client, boolean on) {
+        client.getDatabase("admin").runCommand(new Document("setParameter", 1).append("ttlMonitorEnabled", on));
     }
 
     static String sealStage(String run) {
