@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from "react";
 import {api} from "@/lib/api";
-import {Details} from "@/admin/components/ui";
+import {Details} from "@/components/panel/ui";
 import {Input} from "./parts";
 import type {Professional, RoleDetails} from "./kyc";
 

@@ -1,6 +1,6 @@
 import type {AuditEntry} from "@/types/admin";
 import React, { useEffect, useState } from "react";
-import { Btn, PageHead } from "@/admin/components/ui";
+import { Btn, PageHead } from "@/components/panel/ui";
 import { TableScroll } from "@/theme/TableScroll";
 import { History, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, apiError } from "@/lib/api";

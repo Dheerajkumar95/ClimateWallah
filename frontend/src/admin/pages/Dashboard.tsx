@@ -5,7 +5,7 @@ import { TableScroll } from "@/theme/TableScroll";
 import { Link } from "react-router-dom";
 import { FolderKanban, Wrench, Users, FileText, Mail, Plus, Eye, PenSquare, FileDown, UserSquare, CalendarCheck, Gauge, Compass, BookOpen, Building2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { Loader } from "@/admin/components/ui";
+import { Loader } from "@/components/panel/ui";
 
 export default function Dashboard() {
   const [d, setD] = useState<WebsiteTotals | null>(null);

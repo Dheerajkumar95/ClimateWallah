@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Field } from "@/admin/components/ui";
+import { PageHead, Btn, Field } from "@/components/panel/ui";
 
 function PwInput({ id, value, onChange, testid }: {id?: string; value: string; onChange: (value: string) => void; testid?: string}) {
   const [show, setShow] = useState(false);

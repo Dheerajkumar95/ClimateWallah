@@ -3,7 +3,7 @@ import {Link, useParams} from "react-router-dom";
 import {AlertTriangle, CheckCircle2, Eye, RotateCcw} from "lucide-react";
 import {toast} from "sonner";
 import {api, apiError} from "@/lib/api";
-import {Btn, Details, Loader, PageHead} from "@/admin/components/ui";
+import {Btn, Details, Loader, PageHead} from "@/components/panel/ui";
 import {askText} from "@/theme/ask";
 import {Popup} from "@/theme/Popup";
 import PagePicture from "../PagePicture";

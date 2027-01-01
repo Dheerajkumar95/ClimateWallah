@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { Upload, Download, FileText, Loader2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn } from "@/admin/components/ui";
+import { PageHead, Btn } from "@/components/panel/ui";
 
 export default function CapabilityAdmin() {
   const [doc, setDoc] = useState<CapabilityFile | null>(null);

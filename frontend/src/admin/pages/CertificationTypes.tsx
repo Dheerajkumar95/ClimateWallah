@@ -1,7 +1,7 @@
 import type {CertificationTypeRecord} from "@/types/admin";
 import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
-import { Btn, PageHead } from "@/admin/components/ui";
+import { Btn, PageHead } from "@/components/panel/ui";
 import { ask } from "@/theme/ask";
 import { Award, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";

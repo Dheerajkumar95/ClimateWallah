@@ -98,6 +98,12 @@ let webpackConfig = {
         ],
       };
 
+      // One of the separately built applications. Without CW_APP the build holds all of them. See scripts/build-apps.cjs.
+      if (process.env.CW_APP) {
+        webpackConfig.entry = path.resolve(__dirname, 'src/apps', process.env.CW_APP, 'index.tsx');
+        if (webpackConfig.cache) webpackConfig.cache.name = `${process.env.NODE_ENV}-${process.env.CW_APP}`;
+      }
+
       // Add health check plugin to webpack if enabled
       if (config.enableHealthCheck && healthPluginInstance) {
         webpackConfig.plugins.push(healthPluginInstance);

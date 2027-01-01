@@ -9,7 +9,7 @@ import {toast} from 'sonner';
 import {askDiscard} from "@/theme/ask";
 import {Panel, SearchField, Skeleton} from "@/theme/Controls";
 import {canEdit, billsSection} from './auditRights';
-import Room from '../portal/pages/Room';
+import Room from '@/collaboration/Room';
 import AuditTeam from './AuditTeam';
 import MeterComparison from "./MeterComparison";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
@@ -18,7 +18,7 @@ import {Plus, Trash2, Building2, CalendarDays, CheckCircle2, Pencil, FolderOpen,
 import {api} from '@/lib/api';
 import {useSession} from '@/context/AuthContext';
 import AdvancedEnergy, {ActionPlans} from './AdvancedEnergy';
-import {AuditorCredentials} from './AuditorOnboarding';
+import {AuditorCredentials} from './Credentials';
 import {AuditorAdministration, ProfessionalReview, ProjectVisits, Tariffs} from './EnergyTools';
 import EnergyWizard from './EnergyWizard';
 import AuditBuildingData from './AuditBuildingData';

@@ -1,9 +1,9 @@
 // One fixed order for every global stylesheet. Later rules win, so a style must not move
 // into a part that loads on demand: the page would look different after the first visit there.
 import "@/index.css";
-import "@/portal/pages/team.css";
-import "@/portal/pages/room.css";
-import "@/portal/pages/certification-workspace.css";
+import "@/collaboration/team.css";
+import "@/collaboration/room.css";
+import "@/collaboration/certification-workspace.css";
 import "@/App.css";
 import "@/enterprise.css";
 import "@/theme/studio.css";

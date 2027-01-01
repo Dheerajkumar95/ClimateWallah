@@ -64,8 +64,9 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
+    "build:apps": "npm run typecheck && node scripts/build-apps.cjs",
     "test": "craco test",
-    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern='(energy|components/files)'",
+    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern='(energy|components/files|apps/)'",
     "typecheck": "tsc --noEmit",
     "prebuild": "npm run typecheck"
   },

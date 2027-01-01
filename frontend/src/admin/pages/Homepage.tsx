@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Toggle, Loader } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput, TextArea, ImagePicker, TagsEditor, Toggle, Loader } from "@/components/panel/ui";
 
 type HomeList = "stats" | "why_choose";
 

@@ -1,6 +1,6 @@
 # Microfrontend plan
 
-A plan only. Nothing here is built, and each step needs its own approval. Figures come from the Phase 03 build.
+The plan of Phase 03, kept for its reasons. It is built now: [Separate frontend applications](../frontend/microfrontends.md) describes the result and how to release it. Figures here come from the Phase 03 build.
 
 ## Recommendation
 

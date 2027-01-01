@@ -2,7 +2,7 @@ import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { roleHome } from "@/lib/sessionPolicy";
-import { Loader } from "./ui";
+import { Loader } from "@/components/panel/ui";
 
 export function ProtectedRoute({ children }:React.PropsWithChildren) {
   const { user } = useAuth();

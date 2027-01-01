@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { api, apiError } from "@/lib/api";
 import { Popup } from "@/theme/Popup";
-import { Btn } from "@/admin/components/ui";
+import { Btn } from "@/components/panel/ui";
 import { EvidenceUploader } from "./EvidenceUploader";
 import { inpCls } from "./ui";
 

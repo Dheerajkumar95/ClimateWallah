@@ -1,0 +1,5 @@
+{
+  "site": [],
+  "portal": ["portal", "reviewer", "auditor"],
+  "admin": ["admin"]
+}

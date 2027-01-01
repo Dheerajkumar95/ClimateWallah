@@ -2,7 +2,7 @@ import type {Answer, Answers, Criterion, PublishDecision, ReviewProject, Thresho
 import {useAssignmentGuard} from "@/workspace/Handover";
 import DraftWork from "@/workspace/DraftWork";
 import ReviewDesk from "./ReviewDesk";
-import Room from "@/portal/pages/Room";
+import Room from "@/collaboration/Room";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Loader2, ShieldCheck, ChevronLeft, Save, Send, MessageSquareWarning, Download } from "lucide-react";

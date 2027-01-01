@@ -3,7 +3,7 @@ import type {VerificationDocument} from "@/types/portal";
 import type {LucideIcon} from "lucide-react";
 import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
-import { Btn, PageHead } from "@/admin/components/ui";
+import { Btn, PageHead } from "@/components/panel/ui";
 import { TableScroll } from "@/theme/TableScroll";
 import { Ban, Check, Eye, FileText, Loader2, RefreshCw, UploadCloud, XCircle } from "lucide-react";
 import { toast } from "sonner";

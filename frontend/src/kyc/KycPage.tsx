@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useState} from "react";
 import {Link} from "react-router-dom";
 import {toast} from "sonner";
 import {api, apiError} from "@/lib/api";
-import {Btn, Details, Loader, PageHead} from "@/admin/components/ui";
+import {Btn, Details, Loader, PageHead} from "@/components/panel/ui";
 import {ask} from "@/theme/ask";
 import BankFields from "./BankFields";
 import DocumentCard from "./DocumentCard";
