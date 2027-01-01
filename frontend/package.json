@@ -65,7 +65,7 @@
     "start": "craco start",
     "build": "craco build",
     "test": "craco test",
-    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern=energy",
+    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern='(energy|components/files)'",
     "typecheck": "tsc --noEmit",
     "prebuild": "npm run typecheck"
   },

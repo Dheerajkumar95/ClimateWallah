@@ -108,6 +108,8 @@ final class AuditLifecycle {
         actor.require("admin");
         var user=professional(id);
         check(!Objects.toString(user.get("credential"),"").isBlank(),BAD_REQUEST);
+        var form=pay.getCollection("professional_kyc").find(eq("_id",id)).projection(new Document("status",1)).first();
+        check(form==null || "approved".equals(form.get("status")),CONFLICT,"Check the verification form of this person first.");
         if ("self".equals(user.get("registration_source")))
             check(yes(user,"email_verified") && db.getCollection("energy_credentials").find(and(eq("auditor_id",id),
                     in("kind","qualification","accreditation"))).first()!=null,BAD_REQUEST);

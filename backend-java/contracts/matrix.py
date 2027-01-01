@@ -8,7 +8,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'docs/phase02/contract-matrix.json'
 CALL = re.compile(r'\b(?:api|axios|http|client)\s*\.\s*(get|post|put|patch|delete)\s*(?:<[^()]*?>)?\(', re.I)
+EDITING = 'New editing of stored files. FastAPI has none. The frontend calls it in a build with REACT_APP_FILE_EDITING=true.'
+KYC = 'New verification of reviewers and auditors. FastAPI has none. The frontend calls it in a build with REACT_APP_PROFESSIONAL_KYC=true.'
+PEOPLE, APPLICANT = 'admin/portal/professional-kyc', 'professional/kyc'
+CHANGES, CHANGE = 'admin/portal/professional-role-changes', 'professional/role-change'
 SPRING_ONLY = {
+    **{f'{method} /api/{path}': KYC for method, paths in {
+        'GET': (APPLICANT, f'{APPLICANT}/documents/{{id}}', CHANGE, f'{CHANGE}/files/{{id}}', PEOPLE, f'{PEOPLE}/{{user_id}}', f'{PEOPLE}/{{user_id}}/documents/{{id}}',
+                f'{PEOPLE}/{{user_id}}/documents/{{id}}/picture', f'{PEOPLE}-fields', CHANGES, f'{CHANGES}/{{id}}', f'{CHANGES}/{{id}}/files/{{file_id}}',
+                f'{CHANGES}/{{id}}/files/{{file_id}}/picture', 'admin/portal/professional-sms'),
+        'POST': (f'{APPLICANT}/documents', f'{APPLICANT}/phone/code', f'{APPLICANT}/phone/confirm', f'{APPLICANT}/submit', f'{CHANGE}/files', f'{CHANGE}/submit',
+                 f'{CHANGE}/withdraw', f'{CHANGE}/agree', f'{PEOPLE}-fields', f'{PEOPLE}/{{user_id}}/bank', f'{PEOPLE}/{{user_id}}/decision',
+                 f'{CHANGES}/{{id}}/check', f'{CHANGES}/{{id}}/decision'),
+        'PUT': (APPLICANT, CHANGE, f'{PEOPLE}-fields/{{id}}', f'{PEOPLE}/{{user_id}}/documents/{{id}}/mark', 'admin/portal/professional-sms'),
+        'DELETE': (f'{APPLICANT}/documents/{{field}}', f'{CHANGE}/files/{{id}}'),
+    }.items() for path in paths},
+    **{f'POST /api/{base}/edit{part}': EDITING for base in ('collaboration/{pid}/files/{fid}', 'energy/audits/{id}/documents/{did}')
+       for part in ('', '/plan', '/preview', '/restore')},
     'POST /api/admin/portal/transactions/{id}/cancel': 'New administrator action for an unpaid checkout. Full administrators only. No frontend caller.',
     'POST /api/admin/portal/transactions/{id}/refund': 'New administrator action that asks the provider for a refund. Full administrators only. No frontend caller.',
 }

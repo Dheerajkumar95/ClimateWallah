@@ -1,3 +1,4 @@
+import type {EditedMark} from "@/components/files/editing";
 import type {HistoryEntry} from "./collaboration";
 import type {Subscription} from "./subscription";
 
@@ -76,6 +77,8 @@ export interface Score {
 }
 
 export interface EvidenceFile {
+  /** Present when the file was changed in the editor. */
+  edited?: EditedMark;
   id: string;
   url?: string;
   filename?: string;

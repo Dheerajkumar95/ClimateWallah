@@ -143,6 +143,18 @@ final class Enrollment {
         }
     }
 
+    private static final List<String> PERSONAL=List.of("phone","alternate_phone","gender","citizenship");
+
+    /** Questions of the newer application form. The existing form does not send them, and the verification form asks again. */
+    private static void applicant(Map<String,Object> body,Document row) {
+        for (String key:PERSONAL) if (!row.containsKey(key) && body.get(key)!=null && !"".equals(body.get(key))) {
+            String value=required(body,key,2,64);
+            if (key.endsWith("phone") && !value.matches("[+]?[0-9 ()-]{8,20}")) throw reject(BAD_REQUEST,"Enter a valid phone number.");
+            if (key.equals("gender") && !Set.of("female","male","other","undisclosed").contains(value)) throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
+            row.put(key,value);
+        }
+    }
+
     private Document register(String role,Map<String,Object> body,HttpServletRequest request) {
         var email=email(body);
         limit("registration:"+request.getRemoteAddr(),20);
@@ -167,6 +179,7 @@ final class Enrollment {
             }
             row.put("password_hash",encoder.encode(password(body,8)));
         }
+        if (!role.equals("client")) applicant(body,row);
         send(role,row,request.getRemoteAddr(),false);
         if (role.equals("auditor")) return new Document("message","Verification code sent. Set your password and upload professional credentials after signing in.");
         return new Document("message","Verification code sent.").append("email",email).append("expires_in_minutes",5);
@@ -245,6 +258,7 @@ final class Enrollment {
             default -> "email name phone city organization specialisation experience_years project_types rating_systems password_hash";
         };
         for (String key:fields.split(" ")) user.put(key,challenge.get(key));
+        if (!role.equals("client")) for (String key:PERSONAL) if (challenge.get(key)!=null) user.put(key,challenge.get(key));
         if (role.equals("auditor")) user.append("password_hash",encoder.encode(secret)).append("auditor_status","pending").append("registration_source","self");
         if (role.equals("reviewer")) user.append("reviewer_status","pending_documents").append("requires_subscription",true).append("max_workload",5);
         if (!expires.isAfter(clock.instant()) || table.findOneAndDelete(guard)==null) throw new ResponseStatusException(CONFLICT);

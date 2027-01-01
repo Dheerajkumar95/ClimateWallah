@@ -16,6 +16,9 @@ import {
   apiError,
   resolveUploadUrl,
 } from "@/lib/api";
+import {canOpenInEditor, fileEditing} from "@/components/files/editing";
+import EditedNote from "@/components/files/EditedNote";
+import FileEditor from "@/components/files/FileEditor";
 
 const STATUS = {
   pending: {
@@ -68,6 +71,9 @@ export function EvidenceUploader({
 
   const [pending, setPending] = useState<File[]>([]);
   const [replaceId, setReplaceId] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState<EvidenceFile | null>(null);
+  const editorFile = (file: EvidenceFile) => ({id: file.id, name: file.original_name || file.filename || "", edited: file.edited});
 
   const choose = (id: string | null = null) => {
     const input = inputRef.current!;
@@ -214,6 +220,10 @@ export function EvidenceUploader({
                   </span>
                 )}
 
+                {fileEditing && editable && !pending.length && canOpenInEditor(file.filename) && (
+                  <button type="button" disabled={busy} className="text-xs font-semibold text-[#235c45]"
+                    aria-label={`Edit ${file.original_name || "evidence"}`} onClick={() => setEditing(file)}>Edit</button>
+                )}
                 {editable && !pending.length && (
                   <button type="button" disabled={busy} className="text-xs font-semibold text-[#235c45]" onClick={() => choose(file.id)}>Replace</button>
                 )}
@@ -230,11 +240,16 @@ export function EvidenceUploader({
                     <X className="h-4 w-4" />
                   </button>
                 )}
+                <EditedNote edited={file.edited} href={change => resolveUploadUrl(change.file.url)}/>
               </div>
             );
           })}
         </div>
       )}
+
+      {editing && <FileEditor<EvidenceFile> base={`/collaboration/${projectId}/files/${editing.id}`} file={editorFile(editing)}
+        others={files.filter(f => f.id !== editing.id && canOpenInEditor(f.filename)).map(editorFile)} close={() => setEditing(null)}
+        onSaved={saved => onChange?.(files.map(f => f.id === editing.id ? saved : f))}/>}
 
       {editable && (
         <>

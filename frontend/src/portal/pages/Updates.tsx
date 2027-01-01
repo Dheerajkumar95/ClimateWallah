@@ -1,8 +1,9 @@
 import type {AttachedFile, HistoryEntry} from "@/types/collaboration";
 import {Panel} from "./Team";
 import React,{useEffect,useState} from "react";
-import {api,API,apiError} from "@/lib/api";
+import {api,API,apiError,resolveUploadUrl} from "@/lib/api";
 import {ChevronDown,FileText,History} from "lucide-react";
+import EditedNote from "@/components/files/EditedNote";
 import "./team.css";
 
 function fields(value: unknown,path="",out: Record<string, React.ReactNode>={}): Record<string, React.ReactNode>{
@@ -39,7 +40,7 @@ function Preview({url}: {url: string}){
     {page} / {result.pages}<button type="button" disabled={page>=result.pages} onClick={()=>pick(page+1)}>Next</button>
   </div>}<img className="mx-auto max-w-full" alt={"Page "+page} src={"data:image/png;base64,"+result.image}/></>;
 }
-export function Attachment({file,base,chat=false,download=true,assessment=false}: {file: AttachedFile; base: string; chat?: boolean; download?: boolean; assessment?: boolean}){
+export function Attachment({file,base,chat=false,download=true,assessment=false,actions}: {file: AttachedFile; base: string; chat?: boolean; download?: boolean; assessment?: boolean; actions?: React.ReactNode}){
   const [open,show]=useState(false);
   const pid=base.split("/").pop(),title=file.original_name||file.filename;
   const src=chat?base+"/messages/"+file.id+"/file":"/uploads/evidence/"+pid+"/"+encodeURIComponent(file.filename!);
@@ -50,12 +51,15 @@ export function Attachment({file,base,chat=false,download=true,assessment=false}
     <div className="cert-file-actions">
       {supported&&<button type="button" onClick={()=>show(true)}>Preview</button>}
       {download&&<a href={API+src} download={title} target="_blank" rel="noreferrer">Download</a>}
+      {actions}
     </div>
+    <EditedNote edited={file.edited} href={download?change=>resolveUploadUrl(change.file.url):undefined}/>
     {open&&<Panel title={title!} close={()=>show(false)}><Preview url={"/uploads/evidence/preview/"+pid+"/evidence/"+file.id}/></Panel>}
   </div>;
   return <div className="cw-file">
     {supported?<button type="button" onClick={()=>show(true)}><FileText size={16}/>{title}</button>:<span>{title} · Preview unavailable</span>}
     {download&&<a rel="noreferrer" href={API+src} target="_blank">Open original ↗</a>}
+    <EditedNote edited={file.edited} href={download?change=>resolveUploadUrl(change.file.url):undefined}/>
     {open&&<Panel title={title!} close={()=>show(false)}><Preview url={base.startsWith("/energy/")?base+"/messages/"+file.id+"/preview":"/uploads/evidence/preview/"+pid+"/"+(chat?"chat":"evidence")+"/"+file.id}/></Panel>}
   </div>;
 }

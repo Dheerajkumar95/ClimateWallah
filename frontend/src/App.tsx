@@ -1,4 +1,5 @@
 import React from "react";
+import {kycOn} from "@/kyc/kyc";
 import SoftwareTheme from "@/theme/SoftwareTheme";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Notices } from "@/theme/Controls";
@@ -94,6 +95,10 @@ const ChecklistBuilder = React.lazy(() => import("@/admin/pages/ChecklistBuilder
 const CertificationTypes = React.lazy(() => import("@/admin/pages/CertificationTypes"));
 const ReviewerApplications = React.lazy(() => import("@/admin/pages/ReviewerApplications"));
 const BillingPayouts = React.lazy(() => import("@/admin/pages/BillingPayouts"));
+const KycPage = React.lazy(() => import("@/kyc/KycPage"));
+const RoleChangePage = React.lazy(() => import("@/kyc/RoleChangePage"));
+const Verifications = React.lazy(() => import("@/kyc/admin/Verifications"));
+const Verification = React.lazy(() => import("@/kyc/admin/Verification"));
 const AuditLogs = React.lazy(() => import("@/admin/pages/AuditLogs"));
 
 function App() {
@@ -189,6 +194,8 @@ function App() {
                 />
                 <Route path="certification/types" element={<CertificationTypes />} />
                 <Route path="certification/reviewer-applications" element={<ReviewerApplications />} />
+                {kycOn && <Route path="certification/verifications" element={<Verifications />} />}
+                {kycOn && <Route path="certification/verifications/:id" element={<Verification />} />}
                 <Route path="certification/billing" element={<BillingPayouts />} />
                 <Route path="certification/audit" element={<AuditLogs />} />
                 <Route path="resources" element={<ResourcesAdmin />} />
@@ -241,6 +248,8 @@ function App() {
               <Route path="/auditor" element={<PortalShell role="auditor" />}>
                 <Route index element={<WorkspaceDashboard role="auditor" />} />
                 <Route path="account" element={<ReviewerAccount />} />
+                {kycOn && <Route path="kyc" element={<KycPage />} />}
+                {kycOn && <Route path="role-change" element={<RoleChangePage />} />}
                 <Route path="energy" element={<EnergyWorkspace role="auditor" />} />
                 <Route path="invoices" element={<Invoices />} />
                 <Route path="profile" element={<ProfilePage />} />
@@ -257,6 +266,8 @@ function App() {
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="assignments" element={<ReviewerDashboard />} />
                 <Route path="account" element={<ReviewerAccount />} />
+                {kycOn && <Route path="kyc" element={<KycPage />} />}
+                {kycOn && <Route path="role-change" element={<RoleChangePage />} />}
                 <Route path="invoices" element={<Invoices />} />
                 <Route path="projects/:id" element={<ReviewerProject />} />
               </Route>

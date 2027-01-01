@@ -28,7 +28,7 @@ final class ProjectFiles {
 
     @ModelAttribute void auth(HttpServletRequest req,HttpServletResponse resp) { store.auth(req,resp); }
 
-    private static final int LIMIT=15*1024*1024;
+    static final int LIMIT=15*1024*1024;
     private static final Set<String> ALLOWED=Set.of(".pdf",".doc",".docx",".xls",".xlsx",".csv",".png",".jpg",".jpeg",".webp",".dwg",".zip");
     private GridFSBucket bucket() { return GridFSBuckets.create(store.db,"certification_files"); }
 
@@ -94,10 +94,11 @@ final class ProjectFiles {
                      String document,Document fields,Document event,String source) throws IOException {
         require(file.getSize()>0,UNPROCESSABLE_ENTITY,"Choose a non-empty file.");
         require(file.getSize()<=LIMIT,BAD_REQUEST,"File too large (max 15 MB).");
-        return persistBytes(p,a,Objects.toString(file.getOriginalFilename(),""),file.getBytes(),scope,criterion_id,replace_id,stage,document,fields,event,source);
+        return persistBytes(p,a,Objects.toString(file.getOriginalFilename(),""),file.getBytes(),scope,criterion_id,replace_id,stage,document,fields,event,source,null);
     }
-    private Document persistBytes(Document p,Actor a,String name,byte[] raw,String scope,String criterion_id,String replace_id,
-                                  String stage,String document,Document fields,Document event,String source) {
+    /** An edited file carries its earlier versions with it. They stay readable, also when the project is still a draft. */
+    Document persistBytes(Document p,Actor a,String name,byte[] raw,String scope,String criterion_id,String replace_id,
+                                  String stage,String document,Document fields,Document event,String source,Document edited) {
         String project_id=p.getString("id");
         require(scope.equals(criterion_id==null?"media":"evidence"),UNPROCESSABLE_ENTITY,"Choose the attachment destination.");
         var records=new ArrayList<>(files(p,criterion_id));
@@ -124,11 +125,10 @@ final class ProjectFiles {
                 .append("screening",screening(ext,raw));
         if (criterion_id!=null) row.append("criterion_id",criterion_id).append("stage",stage).append("document",document);
         if(source!=null)row.put("source_file",source);
+        if(edited!=null)row.put("edited",edited);
         if("Reviewer update".equals(event==null?null:event.get("kind")))row.put("uploaded_role",a.role());
         if (old==null) records.add(row); else records.set(records.indexOf(old),row);
-        var meta=new Document("project_id",project_id).append("id",id);
-        var fid=bucket().uploadFromStream(filename,new ByteArrayInputStream(raw),
-                new com.mongodb.client.gridfs.model.GridFSUploadOptions().metadata(meta));
+        var fid=write(project_id,id,filename,raw);
         try {
             fields.putAll(field(p,criterion_id,records));
             if(event==null)event=doc(ProjectReview.history(criterion_id,a,old!=null&&!a.id().equals(p.get("client_id"))?"Evidence replaced":"Evidence",
@@ -137,14 +137,24 @@ final class ProjectFiles {
             // General project media has no requirement, so it does not belong to the assessment history.
             store.save(p,fields,criterion_id==null?new Document():new Document("score_history",event));
         } catch (ResponseStatusException ex) { bucket().delete(fid); throw ex; }
-        if (old!=null) discardDraft(p,old);
+        if (old!=null && edited==null) discardDraft(p,old);
         return row;
+    }
+    private org.bson.types.ObjectId write(String project,String id,String filename,byte[] raw) {
+        return bucket().uploadFromStream(filename,new ByteArrayInputStream(raw),new com.mongodb.client.gridfs.model.GridFSUploadOptions()
+                .metadata(new Document("project_id",project).append("id",id)));
+    }
+    /** The files that an edited file was made from, the untouched original first. */
+    static List<Document> versions(Document record) {
+        return rows(doc(record,"edited"),"changes").stream().map(change->doc(change,"file")).toList();
     }
 
     private void discardDraft(Document p,Document record) {
         if (!"draft".equals(p.get("status"))) return;
-        var stored=bucket().find(and(eq("metadata.project_id",p.get("id")),eq("metadata.id",record.get("id")))).first();
-        if (stored!=null) bucket().delete(stored.getObjectId());
+        for (var id:java.util.stream.Stream.concat(java.util.stream.Stream.of(record),versions(record).stream()).map(f->f.get("id")).toList()) {
+            var stored=bucket().find(and(eq("metadata.project_id",p.get("id")),eq("metadata.id",id))).first();
+            if (stored!=null) bucket().delete(stored.getObjectId());
+        }
     }
 
     @DeleteMapping("/client/projects/{project_id}/files/{file_id}")
@@ -207,6 +217,7 @@ final class ProjectFiles {
         for(String key:doc(p,"evidence").keySet())if(room.permitted(key,"download"))files.addAll(rows(doc(p,"evidence"),key));
         if(room.member()==null)files.addAll(rows(p,"media"));
         require(filename.matches("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+"),NOT_FOUND);
+        for (var f:List.copyOf(files)) files.addAll(versions(f));
         for (var f:files) if (filename.equals(f.get("filename"))) return stored(read(p,f),mime(filename),Objects.toString(f.get("original_name"),filename));
         throw new ResponseStatusException(NOT_FOUND);
     }
@@ -225,8 +236,10 @@ final class ProjectFiles {
             bytes=RoomChat.stored(store,pid,message);
         } else {
             require(source.equals("evidence"),NOT_FOUND);
-            var file=find(evidence(p),fid);
-            require(room.member()==null||room.permitted(file.get("criterion_id",""),"documents"),FORBIDDEN);
+            var record=evidence(p).stream().filter(f->fid.equals(f.get("id"))||versions(f).stream().anyMatch(v->fid.equals(v.get("id")))).findFirst()
+                    .orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+            require(room.member()==null||room.permitted(record.get("criterion_id",""),"documents"),FORBIDDEN);
+            var file=fid.equals(record.get("id"))?record:find(versions(record),fid);
             name=file.getString("filename");
             bytes=read(p,file);
         }
@@ -314,6 +327,9 @@ final class ProjectFiles {
         }
     }
 
+    private static List<Document> edits(Document file) {
+        return rows(doc(file,"edited"),"changes").stream().map(change->pick(change,"at by role steps").append("from",doc(change,"file").get("original_name"))).toList();
+    }
     private static void entry(ZipOutputStream zip,String name,byte[] bytes) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(bytes);
@@ -355,6 +371,7 @@ final class ProjectFiles {
                             String dest=String.format(Locale.ROOT,"section-%02d/item-%02d/%s/%03d-%s",sections.size(),criteria.size(),stage,files.size()+1,name);
                             entry(zip,dest,bytes);
                             files.add(new Document("path",dest).append("original_name",file.get("original_name")).append("review",file.get("status")));
+                            if (!versions(file).isEmpty()) files.getLast().append("edited",edits(file));
                         }
                     }
                 }
@@ -395,6 +412,19 @@ final class ProjectFiles {
         }
         return list;
     }
+    /** A reused file stays marked as edited, and its earlier versions come along. */
+    private Document carried(Document src,Document f,String pid){
+        if(versions(f).isEmpty())return null;
+        var changes=new ArrayList<Document>();
+        for(var change:rows(doc(f,"edited"),"changes")){
+            var from=doc(change,"file");
+            String id=uid().replace("-",""),old=from.getString("filename"),filename=id+old.substring(old.lastIndexOf('.'));
+            write(pid,id,filename,read(src,from));
+            changes.add(new Document(change).append("file",new Document(from).append("id",id).append("filename",filename)
+                    .append("url","/api/uploads/evidence/"+pid+"/"+filename)));
+        }
+        return new Document("changes",changes);
+    }
     @PostMapping("/collaboration/{pid}/reuse/{source}/{fid}")
     Document reuse(@PathVariable String pid,@PathVariable String source,@PathVariable String fid,@RequestAttribute("actor") Actor a){
         var p=target(pid,a);
@@ -408,7 +438,7 @@ final class ProjectFiles {
                 if(stage==null||label==null||!doc(item.getValue(),"documents").getList(stage,String.class,List.of()).contains(label))label=null;
                 persistBytes(p,a,f.getString("original_name"),read(src,f),"evidence",key,null,stage,label,new Document(),new Document("kind","Reused evidence").append("criterion",key)
                         .append("actor_id",a.id()).append("actor",a.name()).append("role",a.role()).append("at",now())
-                        .append("after",new Document("file",f.get("original_name"))),fid);
+                        .append("after",new Document("file",f.get("original_name"))),fid,carried(src,f,pid));
                 return new Document("saved",true);
             }
         }

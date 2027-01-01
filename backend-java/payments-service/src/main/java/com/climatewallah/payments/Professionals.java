@@ -24,14 +24,15 @@ import static com.climatewallah.payments.Billing.*;
 @Profile("payments-preview")
 @RequestMapping("/api")
 final class Professionals extends Secured {
-    Professionals(Billing b){super(b);}
+    private final Duplicates others;
+    Professionals(Billing b,Duplicates others){super(b);this.others=others;}
     private MongoCollection<Document> docs(){return b.db.getCollection("reviewer_documents");}
     private GridFSBucket bucket(){return GridFSBuckets.create(b.db,"professional_files");}
     private static final String PROFILE="id role name public_id organization phone email designation reviewer_status auditor_status requires_subscription reviewer_admin_comment guidelines_accepted_at address city state active created_at experience experience_years qualification specialization specialisation project_types rating_systems max_workload available updated_at bio credential approved_at email_verified registration_source reviewed_at reviewed_by is_demo";
-    private static Document bank(Document user){
+    static Document bank(Document user){
         return pick(doc(user,"payout_profile"),"account_holder_name bank_last4 ifsc upi_masked pan_last4 gstin gst_registered verified updated_at");
     }
-    private Document file(MultipartFile file,String owner,String type)throws IOException{
+    Document file(MultipartFile file,String owner,String type)throws IOException{
         String name=Objects.toString(file.getOriginalFilename(),"");
         check(name.matches("(?i)[^/\\\\\\p{Cntrl}]{1,200}[.](pdf|png|jpg|jpeg|webp)")&&file.getSize()>0&&file.getSize()<=15728640,BAD_REQUEST);
         byte[] bytes=file.getBytes();
@@ -65,7 +66,8 @@ final class Professionals extends Secured {
         a.admin();var d=file(file,a.id(),"welcome").append("filename",file.getOriginalFilename()).append("created_by",a.id()).append("created_at",now());
         b.db.getCollection("reviewer_welcome_attachments").insertOne(d);return pick(d,"id filename content_type created_at created_by");
     }
-    private ResponseEntity<byte[]> download(Document d){
+    void erase(Document d){bucket().delete(d.getObjectId("key"));}
+    ResponseEntity<byte[]> download(Document d){
         var f=bucket().find(and(eq("_id",d.get("key")),eq("filename",d.get("id")),eq("metadata.owner",d.get("reviewer_id")))).first();
         check(f!=null&&f.getLength()<=15728640,NOT_FOUND);
         var bytes=new ByteArrayOutputStream();bucket().downloadToStream(f.getObjectId(),bytes);
@@ -117,6 +119,7 @@ final class Professionals extends Secured {
         check(Set.of("approved","changes_requested","rejected","suspended").contains(action),UNPROCESSABLE_ENTITY);
         if(action.equals("approved")&&yes(u,"requires_subscription"))
             check(complete(reviewer_id)&&u.get("guidelines_accepted_at")!=null&&Set.of("pending_review","suspended").contains(u.get("reviewer_status","")),CONFLICT);
+        if(action.equals("approved"))Kyc.finished(b,reviewer_id);
         String message=str(data,"welcome_message",0,4000);
         String welcome=str(data,"welcome_pdf_id",0,100);
         var greeting=welcome.isBlank()?null:found(b.db.getCollection("reviewer_welcome_attachments").find(eq("id",welcome)).first());
@@ -154,19 +157,22 @@ final class Professionals extends Secured {
                 .append("name",Objects.toString(file.get("filename"),"Reviewer-Welcome.pdf")).append("type","application/pdf"));
     }
     @PutMapping("/reviewer/payout-profile")
-    Document profile(@RequestAttribute("actor") Actor a,@RequestBody Document data){
+    synchronized Document profile(@RequestAttribute("actor") Actor a,@RequestBody Document data){
         a.only("reviewer","auditor");a.external();
+        check(b.db.getCollection("professional_kyc").countDocuments(and(eq("_id",a.id()),eq("status","under_review")))==0,CONFLICT,
+                "Your verification is being checked. Bank details cannot change until the decision.");
         String holder=str(data,"account_holder_name",0,150),account=str(data,"account_number",0,40).replaceAll("\\s",""),
                 again=str(data,"confirm_account_number",0,40).replaceAll("\\s",""),ifsc=str(data,"ifsc",0,40).toUpperCase(Locale.ROOT),
                 upi=str(data,"upi_id",0,128).toLowerCase(Locale.ROOT),pan=str(data,"pan",0,40).toUpperCase(Locale.ROOT),
                 gst=str(data,"gstin",0,40).toUpperCase(Locale.ROOT);
         check(holder.length()>=2,BAD_REQUEST,"Enter the account holder's full name.");
-        if(upi.isEmpty()){
+        check(upi.isEmpty()||upi.matches("[a-z0-9._-]{2,}@[a-z]{2,}"),BAD_REQUEST,"Enter a valid UPI ID.");
+        if(upi.isEmpty()||!account.isEmpty()){
             check(!account.isEmpty()&&!again.isEmpty()&&!ifsc.isEmpty(),BAD_REQUEST,"Provide bank account details or a UPI ID.");
             check(account.equals(again),BAD_REQUEST,"Bank account numbers do not match.");
             check(account.matches("[0-9]{8,20}"),BAD_REQUEST,"Bank account number must contain 8 to 20 digits.");
             check(ifsc.matches("[A-Z]{4}0[A-Z0-9]{6}"),BAD_REQUEST,"Enter a valid IFSC code.");
-        }else check(upi.matches("[a-z0-9._-]{2,}@[a-z]{2,}"),BAD_REQUEST,"Enter a valid UPI ID.");
+        }
         check(pan.isEmpty()||pan.matches("[A-Z]{5}[0-9]{4}[A-Z]"),BAD_REQUEST,"Enter a valid PAN.");
         check(!yes(data,"gst_registered")||!gst.isEmpty(),BAD_REQUEST,"GSTIN is required when GST registration is enabled.");
         check(gst.isEmpty()||gst.matches("[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]"),BAD_REQUEST,"Enter a valid GSTIN.");
@@ -175,6 +181,7 @@ final class Professionals extends Secured {
                 .append("pan_last4",pan.isEmpty()?null:pan.substring(6)).append("gstin",gst.isEmpty()?null:gst).append("gst_registered",yes(data,"gst_registered"))
                 .append("verified",false).append("updated_at",now());
         var secret=pick(d,"account_holder_name ifsc gstin gst_registered").append("account_number",account).append("pan",pan).append("upi_id",upi);
+        others.refuseBank(a.id(),secret);
         d.put("encrypted",b.seal("profile:"+a.id(),secret));
         check(b.users.updateOne(and(eq("id",a.id()),eq("role",a.role())),combine(set("payout_profile",d),set("updated_at",now()))).getMatchedCount()==1,NOT_FOUND);
         d.remove("encrypted");return d;
