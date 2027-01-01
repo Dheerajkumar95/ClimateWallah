@@ -1,6 +1,6 @@
 # The rehearsal
 
-`deploy/docker/rehearse.py` plays the complete go-live on one machine with invented records, and GitHub Actions repeats it (job `installation`). It takes about five minutes.
+`deploy/docker/rehearse.py` plays the complete go-live on one machine with invented records, and GitHub Actions repeats it (job `installation`). It takes about six minutes.
 
 ```bash
 mvn -q -f backend-java/pom.xml package -DskipTests
@@ -14,8 +14,9 @@ CW_MONGO_CONTAINER=rehearsal-mongo python3 deploy/docker/rehearse.py --out resul
 1. FastAPI fills a database through its own pages: projects, audits, files, certificates, payments of a stand-in, accounts of every role.
 2. The backup script saves it. `cw` loads, reviews, imports and compares it, then starts the containers.
 3. Eleven kinds of account and a visitor open every readable page address on both sides. The answers are compared field by field, and stored files byte by byte.
-4. People work on the new site: a message with a file, an enquiry, a verification document. A backup is made and restored elsewhere, and the common network is restarted.
-5. Everything goes back to FastAPI. FastAPI runs on the returned records and shows the old files and the new ones.
+4. Each of the three applications gets another release and goes back, while the other two, the containers and the sign-ins stay as they are. An incomplete release is refused.
+5. People work on the new site: a message with a file, an enquiry, a verification document. A backup is made and restored elsewhere, and the common network is restarted.
+6. Everything goes back to FastAPI. FastAPI runs on the returned records and shows the old files and the new ones.
 
 ## Differences that remain on purpose
 
@@ -45,6 +46,6 @@ These errors were corrected before this was handed over:
 - **Time and size.** The data is small.
 - **The real server**: its Nginx, certificate, firewall, memory and disk.
 - **Mail, Gemini, SMS and Razorpay** with real accounts.
-- **All pages in a browser on the containers.** The complete browser journeys run against the same services outside of containers, in their own jobs. On the containers, a browser opened one or two pages each as client, reviewer and administrator.
+- **All pages in a browser on the containers.** The complete browser journeys run against the same services outside of containers, in their own jobs. On the containers, a browser opened one or two pages each as visitor, client, reviewer and administrator.
 
-Tried by hand on 1 January 2027, not part of the script: after a restart of Docker all containers came back on their own, and `cw database`, `cw start` and `cw smoke` passed. The Nginx states passed in front of the running containers (`deploy/docker/host/test.sh PORT`). The systemd units were not run.
+Tried by hand on 1 January 2027, not part of the script: after a restart of Docker all containers came back on their own, and `cw database`, `cw start` and `cw smoke` passed. The Nginx states passed in front of the running containers (`deploy/docker/host/test.sh PORT`). A portal built with `CW_PROFESSIONAL_KYC=false` was released and rolled back while the services ran: the verification pages went and came back. The systemd units were not run.

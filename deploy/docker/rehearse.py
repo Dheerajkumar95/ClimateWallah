@@ -2,7 +2,7 @@
 
   python3 deploy/docker/rehearse.py --out results.json [--logs DIR] [--keep]
 
-It needs the packaged Java services, the images of "cw build", a disposable MongoDB on 127.0.0.1:27017 (its container is named in
+It needs the packaged Java services, the images of "cw build" (and builds the pages once more from its cache), a disposable MongoDB on 127.0.0.1:27017 (its container is named in
 CW_MONGO_CONTAINER) and the Python packages of backend/requirements.txt. It never reads a settings file of a real installation.
 """
 import argparse
@@ -58,7 +58,8 @@ class Installation:
         self.env = dict(os.environ, CW_SETTINGS=str(self.file))
         self.cw('init')
         change = dict(CW_RUN=self.run, CW_SITE_URL=f'http://localhost:{PORT}', CW_HTTP_PORT=str(PORT), CW_OLD_DB=old_database,
-                      DATA_ENCRYPTION_KEY=SEAL_KEY, CW_BACKUP_DIR=str(folder / 'java-backups'))
+                      DATA_ENCRYPTION_KEY=SEAL_KEY, CW_BACKUP_DIR=str(folder / 'java-backups'),
+                      CW_FRONTENDS_DIR=str(folder / 'frontends'))
         text = self.file.read_text()
         for name, value in change.items():
             text = re.sub(rf'(?m)^{name}=.*$', f'{name}={value}', text)
@@ -205,6 +206,9 @@ def rehearse(folder, logs, only):
             check('The FastAPI database is unchanged', untouched == now, {name: (untouched[name], now[name]) for name in lasting if untouched[name] != now[name]})
             stack.procs['fastapi'].send_signal(signal.SIGCONT)
             lap('imported')
+            check('The services refuse to start without pages', new.cw('start', ok=False).returncode != 0)
+            new.cw('build', 'apps')
+            new.cw('release', 'all')
             new.cw('start')
             lap('started')
             smoke = new.cw('smoke', ok=False)
@@ -236,12 +240,51 @@ def rehearse(folder, logs, only):
             wrong = [w for w in wrong if w not in made]
             check(f'{found} stored files arrive byte for byte', found and not wrong, wrong[:10])
             lap('compared')
+            applications(new, java, folder)
+            lap('applications released')
             work(stack, new, java, folder, lap)
         finally:
             stack.procs['fastapi'].send_signal(signal.SIGCONT)
             (logs / 'containers.txt').write_text(new.cw('logs', ok=False).stdout)
             if '--keep' not in sys.argv:
                 new.remove()
+
+
+def applications(new, java, folder):
+    """One application gets a new release and goes back. The others, the services and the sign-ins do not notice."""
+    served = folder / 'frontends/_apps'
+    live = lambda: {app: json.loads(java.send('GET', f'/_apps/{app}/current/version.json').raw)['release'] for app in ('site', 'portal', 'admin')}
+    page = lambda path: java.send('GET', path).raw.decode()
+    containers = lambda: subprocess.run(['docker', 'ps', '--no-trunc', '--format', '{{.ID}} {{.Status}}', '--filter', f'label=com.docker.compose.project=climatewallah-{new.run}'],
+                                        capture_output=True, text=True).stdout
+    ids = lambda: sorted(line.split()[0] for line in containers().splitlines())
+    first, running = live(), ids()
+
+    def made(app, name):
+        """Another release with the same pages, as a later commit would install it."""
+        target = folder / name / '_apps' / app / name
+        shutil.copytree(served / app / first[app], target)
+        for file in ('index.html', 'version.json', 'asset-manifest.json'):
+            (target / file).write_text((target / file).read_text().replace(first[app], name))
+        done = subprocess.run(['bash', str(ROOT / 'deploy/frontends.sh'), 'install', str(folder / name)], env=dict(os.environ, CW_FRONTENDS_DIR=str(folder / 'frontends')), capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+
+    for app, path in (('site', '/'), ('portal', '/reviewer/login'), ('admin', '/admin/login')):
+        name = {'site': 'a', 'portal': 'b', 'admin': 'c'}[app] * 12 + '-000000'
+        made(app, name)
+        before = live()
+        new.cw('release', app, name)
+        after, shown = live(), f'/_apps/{app}/{name}/' in page(path)
+        part = java.send('GET', re.search(r'src="([^"]+main[^"]+)"', (served / app / first[app] / 'index.html').read_text()).group(1)).status
+        new.cw('rollback', app)
+        back, returned = live(), f'/_apps/{app}/{first[app]}/' in page(path)
+        check(f'The application "{app}" is released and rolled back alone', before == first and after == dict(first, **{app: name}) and shown and part == 200 and back == first and returned,
+              (first, after, shown, part, back, returned))
+    made('admin', 'd' * 12 + '-000000')
+    for script in (served / 'admin' / ('d' * 12 + '-000000') / 'static/js').glob('main.*.js'):
+        script.unlink()
+    check('An incomplete release never goes live', new.cw('release', 'admin', 'd' * 12 + '-000000', ok=False).returncode != 0 and live() == first)
+    check('The services and the sign-ins are untouched by these releases', ids() == running and java.send('GET', '/api/auth/me', 'client').status == 200)
 
 
 def restore(file, name, target):

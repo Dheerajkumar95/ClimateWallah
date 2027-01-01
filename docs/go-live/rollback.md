@@ -2,6 +2,8 @@
 
 FastAPI and its database are never changed by the cutover, so the way back is short. What matters is whether people used the new site.
 
+An error only in the pages of the site, the portal or the administration is smaller than this document: `cw rollback site|portal|admin` shows the release before it, without a stop.
+
 ## Way A: the site is still closed
 
 Nothing is lost, because nobody could write.

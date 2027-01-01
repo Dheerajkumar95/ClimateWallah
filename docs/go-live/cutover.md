@@ -13,7 +13,7 @@ FastAPI, its database, its files and its service stay on the machine unchanged. 
 - [ ] The machine has the free memory for FastAPI and Java side by side (8 GB), or Java gets a machine of its own.
 - [ ] The free disk is at least six times the size of the FastAPI database: backup, snapshot, release and the images.
 - [ ] `settings.env` for the live site is ready, with a new `CW_RUN` (for example `live1`), the public address, mail settings and `CW_MAIL_AUDIENCE=everyone`. A copy is in a safe place.
-- [ ] `cw build` and `cw database` are done. Both can run while FastAPI works.
+- [ ] `cw build`, `cw release all` and `cw database` are done. They can run while FastAPI works.
 - [ ] `deploy/docker/host/fastapi.conf` has the same rules as the present site file. The locations in the HTTPS block are replaced by `include /etc/nginx/climatewallah/active.conf;` and `switch fastapi` was run. Visitors see no difference.
 - [ ] The second place for backups works, and somebody receives alerts, or the owner accepts to start without.
 - [ ] A quiet hour is chosen, and people were told that they have to sign in again.
@@ -44,5 +44,6 @@ The import reads every record and file three times: to check, to copy and to com
 ## The days after
 
 - Watch `cw status`, `cw logs` and the alerts daily in the first week.
+- An error in the pages of one application needs no return to FastAPI: `cw rollback site`, `portal` or `admin`, as soon as it had a second release.
 - Keep FastAPI, its database and the backup of step 3 for at least 30 days, or as long as the owner decides. Delete nothing without approval.
 - Decide at the end of that time when FastAPI is removed. It is not part of this preparation.

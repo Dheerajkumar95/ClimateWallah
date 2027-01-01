@@ -61,6 +61,8 @@ deploy/frontends.sh prune admin 5
 * The address of each file contains its release. A page that was opened before a release can therefore still load its remaining parts, as long as the older release is kept. `prune` keeps at least three, and always the live one and the one before it.
 * Change the API first and the frontend after it. Remove an API field only when no kept release reads it.
 
+In the container installation, `deploy/docker/cw build apps`, `cw release` and `cw rollback` call the same script. See [go-live](../go-live/README.md#daily-operation).
+
 ### First switch from the single build
 
 Needs its own approval. `deploy/nginx-climatewallah.conf` and `deploy/update.sh` are unchanged and keep serving the single build.

@@ -6,6 +6,7 @@ on:
       - "backend/**"
       - "frontend/**"
       - "deploy/docker/**"
+      - "deploy/*frontends*"
       - ".dockerignore"
       - "docs/phase01/inventory.json"
       - "docs/phase02/contract-matrix.json"
@@ -210,7 +211,12 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt
       - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
       - name: Build the images
-        run: CW_SETTINGS="$RUNNER_TEMP/build.env" deploy/docker/cw init && CW_SETTINGS="$RUNNER_TEMP/build.env" deploy/docker/cw build
+        env:
+          CW_SETTINGS: ${{ runner.temp }}/build.env
+        run: |
+          deploy/docker/cw init
+          sed -i "s|^CW_FRONTENDS_DIR=.*|CW_FRONTENDS_DIR=$RUNNER_TEMP/frontends|" "$CW_SETTINGS"
+          deploy/docker/cw build
       - name: Move invented records from FastAPI to the containers and back
         env:
           CW_MONGO_CONTAINER: rehearsal-mongo

@@ -2,12 +2,15 @@
 # Operates one installation of ClimateWallah on Java. See docs/go-live/README.md.
 #
 #   cw init               create settings.env with random secrets
-#   cw build              build the images from this commit
+#   cw build [PART]       build everything from this commit: java, ai, web (images) and apps (site, portal, admin). Nothing goes live
 #   cw database           start only the database and prepare it
 #   cw load FILE          load a backup of the FastAPI database as an untouched snapshot
 #   cw review             read-only report about the snapshot: problems, sums of money, file digests, sealed values
 #   cw import             copy the snapshot into the databases of the Java services and compare every record
 #   cw prove              compare again. Only before the first start, because people change records afterwards
+#   cw release APP [NAME] show a release of site, portal, admin or all. Without NAME: the one built from this commit
+#   cw rollback APP       show the release before it again. The other applications and the services are not touched
+#   cw releases           releases that are live and that are kept. "cw releases APP NUMBER" keeps the newest only
 #   cw start | stop       all services. Stopping keeps all data
 #   cw status | smoke     state of the containers | requests through the web port
 #   cw logs [SERVICE]
@@ -23,7 +26,7 @@ fail() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
 action=${1:-help}
 shift || true
 
-if [[ $action == help || $action == --help ]]; then sed -n '2,20p' "$here/cw" | cut -c3-; exit 0; fi
+if [[ $action == help || $action == --help ]]; then sed -n '2,23p' "$here/cw" | cut -c3-; exit 0; fi
 
 if [[ $action == init ]]; then
   [[ -e $settings ]] && fail "$settings exists already"
@@ -57,6 +60,7 @@ if [[ -z ${AI_CONFIG_ENCRYPTION_SECRET:-} ]]; then
   # Stable without being written down a second time. It cannot open a Gemini key that FastAPI saved.
   AI_CONFIG_ENCRYPTION_SECRET=$(printf 'ai:%s' "$CW_IDENTITY_SECRET" | sha256sum | cut -d' ' -f1); export AI_CONFIG_ENCRYPTION_SECRET
 fi
+[[ ${CW_FRONTENDS_DIR:-} == /?* ]] || fail 'CW_FRONTENDS_DIR must be an absolute path'
 [[ -n ${CW_ALERTS_FILE:-} ]] || unset CW_ALERTS_FILE
 
 commit=$(git -C "$here" rev-parse --short=12 HEAD 2> /dev/null || echo local)
@@ -65,6 +69,13 @@ compose() { docker compose --project-directory "$here" --env-file /dev/null -f "
 mongo() { compose exec -T mongo bash /cw/mongo.sh "$@"; }
 tool() { compose run --rm --no-deps -T migration mongo-migration "$1"; }
 running() { [[ -n $(compose ps -q --status running "$1" 2> /dev/null) ]]; }
+# With the web container running, each release is requested through it, and taken back when it does not answer.
+apps() {
+  local url=''
+  if running web; then url=http://127.0.0.1:${CW_HTTP_PORT:-8088}; fi
+  CW_PUBLIC_URL=$url bash "$here/../frontends.sh" "$@"
+}
+chosen() { case ${1:-} in all) echo site portal admin ;; site|portal|admin) echo "$1" ;; *) fail 'name site, portal, admin or all' ;; esac; }
 quiet() { for name in identity public certification energy payments insights; do running "$name" && fail "the services are running. Use cw stop first"; done; return 0; }
 
 case $action in
@@ -76,10 +87,40 @@ case $action in
     [[ -n ${CW_BUILD_TRUST:-} ]] && extra+=(--secret "id=trust,src=$CW_BUILD_TRUST")
     [[ -n ${CW_BUILD_MAVEN:-} ]] && extra+=(--secret "id=maven,src=$CW_BUILD_MAVEN")
     [[ -n ${CW_BUILD_NETWORK:-} ]] && extra+=(--network "$CW_BUILD_NETWORK" --build-arg HTTPS_PROXY)
-    for image in ${1:-java ai web}; do
+    [[ ${1:-all} =~ ^(all|java|ai|web|apps)$ ]] || fail 'name java, ai, web or apps'
+    parts=(java ai web apps)
+    [[ -n ${1:-} && $1 != all ]] && parts=("$1")
+    for image in "${parts[@]}"; do
+      if [[ $image == apps ]]; then
+        built=$(mktemp -d); trap 'rm -rf "$built"' EXIT
+        docker build "${extra[@]}" --build-arg "CW_COMMIT=$(git -C "$here" rev-parse HEAD)" \
+          --build-arg "REACT_APP_FILE_EDITING=${CW_FILE_EDITING:-true}" --build-arg "REACT_APP_PROFESSIONAL_KYC=${CW_PROFESSIONAL_KYC:-true}" \
+          -f "$here/web.Dockerfile" --target apps --output "type=local,dest=$built" "$here/../.."
+        apps install "$built"
+        continue
+      fi
       docker build "${extra[@]}" --build-arg "CW_COMMIT=$(git -C "$here" rev-parse HEAD 2> /dev/null || echo local)" \
         -f "$here/$image.Dockerfile" -t "climatewallah/$image:$CW_VERSION" "$here/../.."
     done ;;
+  release)
+    list=$(chosen "${1:-}") name=${2:-}
+    [[ -z $name || $1 != all ]] || fail 'a NAME needs one application'
+    for app in $list; do
+      pick=$name
+      if [[ -z $pick ]]; then
+        found=()
+        for folder in "$CW_FRONTENDS_DIR/_apps/$app/$commit"-*; do [[ -d $folder ]] && found+=("$(basename "$folder")"); done
+        (( ${#found[@]} )) || fail "$app has no release of commit $commit. Use cw build apps"
+        (( ${#found[@]} == 1 )) || fail "$app has several releases of commit $commit, built with different settings. Name one: ${found[*]}"
+        pick=${found[0]}
+      fi
+      apps activate "$app" "$pick"
+    done ;;
+  rollback)
+    list=$(chosen "${1:-}")
+    [[ $1 != all ]] || fail 'name one application: site, portal or admin'
+    apps rollback "$list" ;;
+  releases) if [[ -n ${1:-} ]]; then apps prune "$@"; else apps status; fi ;;
   database)
     compose up -d pod mongo
     for _ in $(seq 60); do out=$(mongo prepare 2>&1) && break || sleep 2; done
@@ -101,6 +142,7 @@ case $action in
   start)
     names=$(mongo names) || fail 'the database is not running. Use cw database'
     grep -qx "cw_identity_release_$CW_RUN" <<< "$names" || [[ ${CW_START_EMPTY:-} == yes ]] || fail "there is no imported data for $CW_RUN. Use cw load and cw import"
+    for app in site portal admin; do [[ -f $CW_FRONTENDS_DIR/_apps/$app/current/index.html ]] || fail "no release of $app is live. Use cw build apps and cw release all"; done
     services=(pod mongo identity public certification energy payments insights ai web)
     [[ ${CW_MONITORING:-} == yes ]] && services+=(prometheus alertmanager)
     # Containers that were started before the common network have lost it, for example after a crash of "pod".
@@ -121,8 +163,15 @@ case $action in
       got=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$base$2" || true)
       if [[ $got == "$1" ]]; then say "ok    $got $2"; else say "WRONG $got $2, expected $1"; bad=1; fi
     }
-    probe 200 /
-    probe 200 /login
+    for path in / /login /portal/login /reviewer/login /auditor/login /admin/login; do
+      want=site
+      [[ $path =~ ^/(portal|reviewer|auditor)/ ]] && want=portal
+      [[ $path == /admin/* ]] && want=admin
+      page=$(curl -s -m 10 "$base$path" || true)
+      name=$(readlink "$CW_FRONTENDS_DIR/_apps/$want/current" || true)
+      script=$(grep -oE "/_apps/$want/$name/static/js/main\.[A-Za-z0-9.]+\.js" <<< "$page" | head -n 1 || true)
+      if [[ -n $name && -n $script ]]; then probe 200 "$script"; say "ok    $path shows $want $name"; else say "WRONG $path does not show $want ${name:-(none live)}"; bad=1; fi
+    done
     probe 200 /api/health
     probe 200 /api/public/home
     probe 200 /api/public/services

@@ -8,6 +8,12 @@ CW_SITE_URL=https://staging.example.org
 # The web server of the machine sends its requests to 127.0.0.1 and this port.
 CW_HTTP_PORT=8088
 
+# Folder for the releases of the site, the portal and the administration.
+CW_FRONTENDS_DIR=/var/lib/climatewallah-java/frontends
+# Editing of uploaded files, and the verification form (KYC) with the role change. "false" hides the pages in the next build.
+CW_FILE_EDITING=true
+CW_PROFESSIONAL_KYC=true
+
 # Secrets of this installation. Keep a copy of this file in a safe place that is not the backup of the database.
 CW_OWNER_PASSWORD=
 CW_APP_PASSWORD=

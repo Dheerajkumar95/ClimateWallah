@@ -4,6 +4,7 @@
 !backend/**
 !frontend/**
 !deploy/docker/*.conf
+!deploy/nginx-frontends.conf
 !deploy/docker/*.py
 !deploy/docker/*.mjs
 **/.env
@@ -12,6 +13,7 @@
 **/node_modules
 **/target
 **/build
+**/build-apps
 **/__pycache__
 **/venv
 **/tests
