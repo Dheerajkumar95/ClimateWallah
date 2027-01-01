@@ -182,6 +182,8 @@ def rehearse(folder, logs, only):
 
         new = Installation(folder, stack.old.name)
         try:
+            # As on the day of the change, FastAPI does nothing while its records move. Otherwise its reminders add notices.
+            stack.procs['fastapi'].send_signal(signal.SIGSTOP)
             untouched = {name: stack.old[name].count_documents({}) for name in stack.old.list_collection_names()}
             file = backup(folder / 'fastapi-backups')
             new.cw('database')
@@ -197,6 +199,7 @@ def rehearse(folder, logs, only):
             check('A second comparison agrees', 'DONE CHECK' in new.cw('prove', ok=False).stdout)
             check('A release is never imported over', new.cw('import', ok=False).returncode != 0)
             check('The FastAPI database is unchanged', untouched == {name: stack.old[name].count_documents({}) for name in stack.old.list_collection_names()})
+            stack.procs['fastapi'].send_signal(signal.SIGCONT)
             lap('imported')
             new.cw('start')
             lap('started')
@@ -231,6 +234,7 @@ def rehearse(folder, logs, only):
             lap('compared')
             work(stack, new, java, folder, lap)
         finally:
+            stack.procs['fastapi'].send_signal(signal.SIGCONT)
             (logs / 'containers.txt').write_text(new.cw('logs', ok=False).stdout)
             if '--keep' not in sys.argv:
                 new.remove()
