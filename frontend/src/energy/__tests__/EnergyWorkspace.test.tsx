@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   container = document.createElement('div'); document.body.appendChild(container);
   root = createRoot(container);
-  window.scrollTo = jest.fn(); window.confirm = jest.fn(() => false);
+  window.scrollTo = jest.fn();
   api.get.mockImplementation(async path => {
     if (path === '/energy/shared') return {data: []};
     if (path === '/energy/form-schema') return {data: {version: 1, sections: [{id:'1_Project_Site'}]}};
@@ -108,9 +108,16 @@ test('query navigation and browser Back retain unsaved wizard data when discard 
   await click(button('Make draft dirty'));
   await act(async () => navigate(-1));
   await settle();
-  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(document.querySelectorAll('.cw-ask')).toHaveLength(1);
+  await click(document.querySelector('.cw-ask [aria-label="Close"]'));
   expect(location.search).toBe('?audit=audit-a&edit=1');
   expect(container.querySelector('[data-testid="wizard"]')).not.toBeNull();
+  await act(async () => navigate(-1));
+  await settle();
+  await click(document.querySelector('[data-testid="ask-confirm"]'));
+  await settle();
+  expect(location.search).not.toContain('edit=1');
+  expect(container.querySelector('[data-testid="wizard"]')).toBeNull();
 });
 
 test('a failed deep-link load provides retry and recovers without showing another project', async () => {

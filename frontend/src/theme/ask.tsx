@@ -43,3 +43,5 @@ function open(question: Question): Promise<string | null> {
 export const ask = async (question: Omit<Question, "field">) => await open(question) !== null;
 /** Ask for a text. Resolves to null when the person cancels. */
 export const askText = (question: Question & {field: string}) => open(question);
+/** Warn before typed text is lost. */
+export const askDiscard = (message: string, action = "Discard changes") => ask({title: "Unsaved changes", message, action, danger: true});
