@@ -6,7 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(git -C "$here" rev-parse --show-toplevel)
 box=cw-server-test old=62d02a2
-steps=(machine site install try live reboot broken keep again)
+steps=(machine site install try update live reboot broken keep again)
 keep=no; [[ ${1:-} == --keep ]] && { keep=yes; shift; }
 (( $# )) && steps=("$@")
 on() { docker exec -i ${CW_TEST_PROXY:+-e HTTPS_PROXY=$CW_TEST_PROXY -e CW_BUILD_NETWORK=host -e CW_BUILD_CA=/usr/local/share/ca-certificates/test-proxy.crt -e CW_BUILD_TRUST=/root/trust.jks -e CW_BUILD_MAVEN=/root/maven.xml -e NO_PROXY=127.0.0.1,localhost,.test} -e CW_NO_SWAP=yes -e CW_TRY_CERT=/etc/letsencrypt/live/climatewallah.test "$box" bash -euo pipefail -c "$1"; }
@@ -95,6 +95,12 @@ END
     expect 'the check agrees' "$server check"
     on 'free -m | head -2; docker stats --no-stream --format "{{.Name}} {{.MemUsage}}"'
     done_ 'tried' ;;
+  update)
+    # A newer commit arrives while the tried system runs on its port.
+    on "git -C /opt/climatewallah -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m 'A newer commit'; $server install | tail -n 3"
+    expect 'the tried system still runs' 'curl -fsS http://127.0.0.1:8088/api/health'
+    expect 'the public site is unchanged' "$shows_fastapi"
+    done_ 'updated' ;;
   live)
     expect 'nothing happens without the word' "! (echo no | $server live) && $shows_fastapi"
     on "echo LIVE | $server live"

@@ -142,7 +142,9 @@ case ${1:-} in
     (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) > 7000000 )) || fail 'the machine needs 8 GB of memory'
     (( $(df -Pk / | awk 'NR==2 {print $4}') > 25000000 )) || fail 'less than 25 GB of disk are free'
     legacy || fail 'the FastAPI site does not answer. Look at it first'
-    installed || ! ss -ltnH "sport = :$http" | grep -q . || fail "port $http is in use"
+    # An update finds the system of an earlier install on this port. It keeps running until the next try or live.
+    ours=$(docker ps -q --filter "publish=$http" --filter name=^climatewallah- 2> /dev/null || true)
+    [[ -n $ours ]] || ! ss -ltnH "sport = :$http" | grep -q . || fail "port $http is in use by another program"
     if [[ -z $(swapon --show --noheadings) && ${CW_NO_SWAP:-} != yes ]]; then
       [[ -e /swapfile ]] && fail '/swapfile exists but is not in use'
       fallocate -l 4G /swapfile; chmod 600 /swapfile; mkswap /swapfile > /dev/null; swapon /swapfile

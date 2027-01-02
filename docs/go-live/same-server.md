@@ -20,7 +20,7 @@ cd /opt/climatewallah/deploy/docker/host
 
 | Step | What it does |
 | --- | --- |
-| `install` | Adds 4 GB of swap space and Docker from the Ubuntu packages, takes the needed values from the `.env` of FastAPI into `settings.env` without showing them, and builds the images with low priority |
+| `install` | Adds 4 GB of swap space and Docker from the Ubuntu packages, takes the needed values from the `.env` of FastAPI into `settings.env` without showing them, and builds the images with low priority. Run it again after every new commit, also while the tried system runs |
 | `try NAME` | Gets a certificate, copies the FastAPI data, compares every record, starts the new system and shows it at `https://NAME` behind a new password. It can be repeated: each run brings a fresh copy and removes the copy before it. No mail leaves it |
 | `live` | Closes the site, stops FastAPI, copies and compares the data again, starts, opens the site on Java, then switches the start after a reboot and the nightly backup on. On an error before the site opens it returns to FastAPI by itself |
 | `check` | Says what the public address shows and whether all parts run |
@@ -44,6 +44,6 @@ The first administrator is the one of the present site, with the same password. 
 
 ## What was tested
 
-`deploy/docker/host/server-test.sh` builds such a machine in a container (systemd, 2 processors, 8 GB, MongoDB without a password, FastAPI from the commit that the live site runs, demonstration records) and plays everything: install, try, live, a reboot, a change that fails in the middle, the way back with and without new records, and a second try. GitHub Actions repeats it (workflow `Same server`).
+`deploy/docker/host/server-test.sh` builds such a machine in a container (systemd, 2 processors, 8 GB, MongoDB without a password, FastAPI from the commit that the live site runs, demonstration records) and plays everything: install, try, a newer commit, live, a reboot, a change that fails in the middle, the way back with and without new records, and a second try. GitHub Actions repeats it (workflow `Same server`).
 
 Not tested there: the certificate from Let's Encrypt (the test brings its own), the real records, mail, and the real network of the hoster.
