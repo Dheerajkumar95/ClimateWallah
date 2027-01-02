@@ -95,7 +95,7 @@ copy_data() { # the FastAPI database into the release that settings.env names
     (umask 077; printf 'uri: "%s"\n' "$url" > "$docker_dir/mongo.env")
     set+=(CW_BACKUP_CONFIG="$docker_dir/mongo.env")
   fi
-  file=$(env "${set[@]}" bash "$here/../../../backend-java/recovery/backup.sh" | awk '{print $1}')
+  file=$(env "${set[@]}" bash "$here/../../../backend/java/recovery/backup.sh" | awk '{print $1}')
   rm -f "$docker_dir/mongo.env"
   ok "backup of the FastAPI data: $file"
   cw database > /dev/null

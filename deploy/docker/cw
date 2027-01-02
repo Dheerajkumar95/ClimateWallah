@@ -186,7 +186,7 @@ case $action in
     # The backup script of the repository checks space, content and age. It calls this small program instead of mongodump.
     id=$(compose ps -q mongo)
     printf '#!/usr/bin/env bash\nexec docker exec -i %s bash /cw/mongo.sh dump "$@"\n' "$id" > "$dump"; chmod 700 "$dump"
-    result=$(CW_BACKUP_DIR=$CW_BACKUP_DIR CW_BACKUP_KEEP=${CW_BACKUP_KEEP:-14} CW_BACKUP_CONFIG='' CW_BACKUP_PORT=27017 CW_MONGODUMP="$dump" bash "$here/../../backend-java/recovery/backup.sh")
+    result=$(CW_BACKUP_DIR=$CW_BACKUP_DIR CW_BACKUP_KEEP=${CW_BACKUP_KEEP:-14} CW_BACKUP_CONFIG='' CW_BACKUP_PORT=27017 CW_MONGODUMP="$dump" bash "$here/../../backend/java/recovery/backup.sh")
     say "$result"
     file=${result%% *}
     if [[ -n ${CW_BACKUP_COPY:-} ]]; then "$CW_BACKUP_COPY" "$file" || fail 'the copy to the second place failed'; say 'Copied to the second place'

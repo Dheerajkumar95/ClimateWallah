@@ -1,4 +1,4 @@
-# The targets of this setup. The rules are those of backend-java/monitoring.
+# The targets of this setup. The rules are those of backend/java/monitoring.
 global: {scrape_interval: 30s, evaluation_interval: 30s}
 rule_files: [alerts.yml]
 alerting:

@@ -80,7 +80,7 @@ MSG91 is built in. For another company add one component that implements `SmsPro
 ## Checks
 
 ```bash
-cd backend-java && CW_TEST_MONGO=true mvn -pl payments-service -am test -Dtest=KycHttpTest -Dsurefire.failIfNoSpecifiedTests=false
+cd backend/java && CW_TEST_MONGO=true mvn -pl payments-service -am test -Dtest=KycHttpTest -Dsurefire.failIfNoSpecifiedTests=false
 cd frontend && npx craco test --watchAll=false src/kyc
-REACT_APP_PROFESSIONAL_KYC=true npm run build && bash ../backend-java/browser/verify.sh results kyc
+REACT_APP_PROFESSIONAL_KYC=true npm run build && bash ../backend/java/browser/verify.sh results kyc
 ```

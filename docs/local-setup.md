@@ -65,8 +65,8 @@ Open http://localhost:3000. Each saved file shows in the browser after some seco
 | You changed | Then run, in `~/ClimateWallah` |
 | --- | --- |
 | `frontend/` | Nothing, look at http://localhost:3000 |
-| `backend-java/` | `deploy/docker/local build java` |
-| `backend/` (AI analysis) | `deploy/docker/local build ai` |
+| `backend/java/` | `deploy/docker/local build java` |
+| `backend/python/` (AI analysis) | `deploy/docker/local build ai` |
 
 ## 5. Send your work
 

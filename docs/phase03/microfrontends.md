@@ -60,7 +60,7 @@ Imports to untangle before a split:
 
 * `@cw/ui` is the only source of tokens, controls and global CSS. The load order in `index.tsx` and `App.tsx` is significant and must be kept as one entry file.
 * Applications take the package at a fixed version from the same commit. During the transition all three are built from one commit.
-* Before an application moves, compare full-page pictures of every address with the single application, at a phone and a desktop size. `backend-java/browser` already does this for two backends and can compare two frontends in the same way.
+* Before an application moves, compare full-page pictures of every address with the single application, at a phone and a desktop size. `backend/java/browser` already does this for two backends and can compare two frontends in the same way.
 
 ## Routing
 

@@ -9,10 +9,10 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "backend/app/energy"))
+sys.path.insert(0, str(ROOT / "backend/python/app/energy"))
 from form_schema import get_schema
 
-target = ROOT / "backend-java/energy-service/src/main/resources/energy-schema.gz.b64"
+target = ROOT / "backend/java/energy-service/src/main/resources/energy-schema.gz.b64"
 parser = argparse.ArgumentParser()
 parser.add_argument("--write", action="store_true")
 args = parser.parse_args()

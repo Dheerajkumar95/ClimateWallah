@@ -2,7 +2,7 @@
 
 FastAPI stays the only production backend. This section plays complete journeys in a real browser, with the unchanged production build of the React application, once against FastAPI and once against the Java services. "Staging" is a set of local, disposable databases and services with synthetic data. No server, route, account, payment or deployment was touched.
 
-How it works and how to run it: [backend-java/browser](../../backend-java/browser/README.md).
+How it works and how to run it: [backend/java/browser](../../backend/java/browser/README.md).
 
 ## What was played
 
@@ -66,4 +66,4 @@ The allow list of the preview mailbox (`CW_OTP_PREVIEW_RECIPIENT`) now takes sev
 * Java also tells the client in the application about a refund.
 * A stored time that a page prints without formatting ends in `Z` in Java and in `+00:00` in FastAPI. Both name the same instant.
 
-The complete list with reasons is in [reviewed.py](../../backend-java/browser/reviewed.py).
+The complete list with reasons is in [reviewed.py](../../backend/java/browser/reviewed.py).

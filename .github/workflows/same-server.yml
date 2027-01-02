@@ -5,8 +5,8 @@ on:
     paths:
       - "deploy/docker/**"
       - "deploy/*frontends*"
-      - "backend-java/mongo-migration/**"
-      - "backend-java/recovery/**"
+      - "backend/java/mongo-migration/**"
+      - "backend/java/recovery/**"
       - ".github/workflows/same-server.yml"
   workflow_dispatch:
 permissions:

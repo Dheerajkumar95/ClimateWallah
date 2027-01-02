@@ -69,5 +69,5 @@ The worker operation is `/internal/v1/edit-plan`. An answer of the provider can 
 
 ## Tests
 
-* `FileEditorTest`, `CertificationHttpTest`, `EnergyHttpTest` in `backend-java`, `EditPlanTest` in `backend/tests`, `editing.test.ts` in the frontend.
-* `backend-java/browser/editing.py` plays the editor in Chromium: suggestion, tools, saving, history, original, restore, phone size, and the view of the reviewer. It runs in GitHub Actions.
+* `FileEditorTest`, `CertificationHttpTest`, `EnergyHttpTest` in `backend/java`, `EditPlanTest` in `backend/python/tests`, `editing.test.ts` in the frontend.
+* `backend/java/browser/editing.py` plays the editor in Chromium: suggestion, tools, saving, history, original, restore, phone size, and the view of the reviewer. It runs in GitHub Actions.

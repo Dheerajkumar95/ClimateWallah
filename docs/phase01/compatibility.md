@@ -37,7 +37,7 @@ Each row gives a legacy entry point relative to /api, the present migration boun
 | team_members | Hold outside automatic copy. Public staff content in server.register_crud and invitation records in app.api.team share this name. Classify by provenance and validated schema. Quarantine ambiguous records. Never expose invitations in public content. |
 | Ordinary allowlisted records | Preserve BSON types, nulls, original keys and UTC instants. Compare counts and keys, then compare content. Keep business dates in their original reporting time zone. Do not silently convert ISO strings to BSON dates. |
 | uploads_fs and energy_files | Compare each files/chunks pair together, including chunk order, length, checksum, owner and permission references. Fail on missing or orphaned content. |
-| Indexes | Compare backend/database.py with actual index metadata on a sanitized restore. Check uniqueness, partial filters, collation and TTL separately. Rehearsal suppresses TTL. Verify bounded tenant queries with execution statistics before enabling traffic. |
+| Indexes | Compare backend/python/database.py with actual index metadata on a sanitized restore. Check uniqueness, partial filters, collation and TTL separately. Rehearsal suppresses TTL. Verify bounded tenant queries with execution statistics before enabling traffic. |
 | Unknown collections | Exclude, record the missing decision and require owner review. Never infer ownership from a similar name. |
 
-The [Java rehearsal guide](../../backend-java/README.md) describes PLAN, isolated COPY and VERIFY. No operation against production is part of Phase 01.
+The [Java rehearsal guide](../../backend/java/README.md) describes PLAN, isolated COPY and VERIFY. No operation against production is part of Phase 01.

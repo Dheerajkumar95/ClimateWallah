@@ -1,7 +1,7 @@
 # The images need source files only. Secrets, local builds and records of people must never enter a build context.
 **
-!backend-java/**
-!backend/**
+!backend/java/**
+!backend/python/**
 !frontend/**
 !deploy/docker/*.conf
 !deploy/nginx-frontends.conf
@@ -17,6 +17,6 @@
 **/__pycache__
 **/venv
 **/tests
-backend-java/contracts
-backend-java/browser
-backend-java/assurance
+backend/java/contracts
+backend/java/browser
+backend/java/assurance

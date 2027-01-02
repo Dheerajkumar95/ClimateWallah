@@ -3,7 +3,7 @@
   python3 deploy/docker/rehearse.py --out results.json [--logs DIR] [--keep]
 
 It needs the packaged Java services, the images of "cw build" (and builds the pages once more from its cache), a disposable MongoDB on 127.0.0.1:27017 (its container is named in
-CW_MONGO_CONTAINER) and the Python packages of backend/requirements.txt. It never reads a settings file of a real installation.
+CW_MONGO_CONTAINER) and the Python packages of backend/python/requirements.txt. It never reads a settings file of a real installation.
 """
 import argparse
 import hashlib
@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / 'backend-java/contracts'))
+sys.path.insert(0, str(ROOT / 'backend/java/contracts'))
 
 import accepted
 import scenarios
@@ -86,7 +86,7 @@ def backup(folder):
     env = dict(os.environ, CW_BACKUP_DIR=str(folder))
     if box:
         env['CW_MONGODUMP'] = f'docker exec -i {box} mongodump'
-    done = subprocess.run(['bash', str(ROOT / 'backend-java/recovery/backup.sh')], env=env, capture_output=True, text=True, check=True)
+    done = subprocess.run(['bash', str(ROOT / 'backend/java/recovery/backup.sh')], env=env, capture_output=True, text=True, check=True)
     return Path(done.stdout.split()[0])
 
 
