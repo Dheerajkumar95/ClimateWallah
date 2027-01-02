@@ -34,6 +34,7 @@ type NavEntry = { label: string } & ({ to: string; menu?: undefined } | { menu: 
 const NAV: NavEntry[] = [
   { to: "/", label: "Home" },
   { to: "/about", label: "About" },
+  { to: "/professional", label: "Professional" },
   { to: "/projects", label: "Projects" },
   { label: "Services", menu: "services" },
   { label: "Tools", menu: "tools" },
@@ -79,7 +80,7 @@ export function Navbar() {
             <span className="font-serif text-2xl leading-none">{settings?.short_name || "RES"}</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-8">
+          <nav className="hidden lg:flex items-center gap-5 xl:gap-8">
             {NAV.map((l) => l.menu ? (
               <button
                 key={l.label}
@@ -190,7 +191,7 @@ export function Navbar() {
             className="lg:hidden bg-off-white border-t border-border/40 overflow-hidden" data-testid="mobile-menu"
           >
             <div className="px-6 py-4 flex flex-col">
-              {[{ to: "/", label: "Home" }, { to: "/about", label: "About" }, { to: "/projects", label: "Projects" }, { to: "/services", label: "Services" }, { to: "/certification-finder", label: "Tools" }, { to: "/events", label: "Events" }].map((l) => (
+              {[{ to: "/", label: "Home" }, { to: "/about", label: "About" }, { to: "/professional", label: "Professional" }, { to: "/projects", label: "Projects" }, { to: "/services", label: "Services" }, { to: "/certification-finder", label: "Tools" }, { to: "/events", label: "Events" }].map((l) => (
                 <NavLink key={l.label} to={l.to} end={l.to === "/"} className="py-3 text-deep-forest-green text-lg border-b border-border/30">
                   {l.label}
                 </NavLink>

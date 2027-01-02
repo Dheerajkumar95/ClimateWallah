@@ -6,6 +6,7 @@ import Home from "@/pages/Home";
 // Only the public shell and the home page belong to the first download. Everything else loads with its address.
 const VerifyEnergyReview = React.lazy(() => import("@/pages/VerifyEnergyReview"));
 const About = React.lazy(() => import("@/pages/About"));
+const Professional = React.lazy(() => import("@/pages/Professional"));
 const Services = React.lazy(() => import("@/pages/Services"));
 const ServiceDetail = React.lazy(() => import("@/pages/ServiceDetail"));
 const Projects = React.lazy(() => import("@/pages/Projects"));
@@ -30,6 +31,7 @@ export const siteRoutes = <>
   <Route element={<PublicLayout />}>
     <Route path="/" element={<Home />} />
     <Route path="/about" element={<About />} />
+    <Route path="/professional" element={<Professional />} />
     <Route path="/services" element={<Services />} />
     <Route path="/services/:slug" element={<ServiceDetail />} />
     <Route path="/projects" element={<Projects />} />

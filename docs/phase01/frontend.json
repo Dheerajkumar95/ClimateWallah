@@ -1,6 +1,7 @@
 {
   "typed": [
     "admin/AdminShell.tsx",
+    "admin/components/Person.tsx",
     "admin/components/ProtectedRoute.tsx",
     "admin/components/ResourceManager.tsx",
     "admin/components/SingletonEditor.tsx",
@@ -139,6 +140,7 @@
     "pages/IndustryDetail.tsx",
     "pages/Legal.tsx",
     "pages/NotFound.tsx",
+    "pages/Professional.tsx",
     "pages/ProjectDetail.tsx",
     "pages/Projects.tsx",
     "pages/Resources.tsx",
@@ -252,6 +254,7 @@
     "pages/IndustryDetail.tsx",
     "pages/Legal.tsx",
     "pages/NotFound.tsx",
+    "pages/Professional.tsx",
     "pages/ProjectDetail.tsx",
     "pages/Projects.tsx",
     "pages/Resources.tsx",
@@ -278,5 +281,5 @@
     "workspace/ProfilePage.tsx",
     "workspace/WorkspaceDashboard.tsx"
   ],
-  "routeElements": 105
+  "routeElements": 106
 }

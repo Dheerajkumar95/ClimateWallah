@@ -9,6 +9,7 @@ import { Ban, Check, Eye, FileText, Loader2, RefreshCw, UploadCloud, XCircle } f
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { Popup } from "@/theme/Popup";
+import { PersonFacts, PersonHead, Tag } from "@/admin/components/Person";
 
 const inputClass = "w-full rounded-lg border border-[#E4E7EC] bg-white p-3 text-sm text-[#172033] outline-none focus:ring-2 focus:ring-[#27F580]";
 
@@ -68,13 +69,27 @@ export default function ReviewerApplications() {
       {!items.length && <tr><td colSpan={9} className="p-14 text-center text-[#667085]">No reviewer applications yet.</td></tr>}
     </tbody></table></TableScroll></div>
 
-    {selected && <Popup title={selected.name || "Reviewer application"} size="large" busy={busy} close={() => setSelected(null)}
-      subtitle={<><span className="font-mono text-xs font-semibold">{selected.public_id || "Reviewer ID pending"}</span> · {selected.email} · {selected.phone || "No phone"}</>}>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Info label="City" value={selected.city} /><Info label="Organisation" value={selected.organization} /><Info label="Experience" value={`${selected.experience_years || 0} years`} /><Info label="Specialisation" value={selected.specialisation} /><Info label="Project types" value={(selected.project_types || []).join(", ")} /><Info label="Rating systems" value={(selected.rating_systems || []).join(", ")} /><Info label="Application" value={(selected.reviewer_status || "").replace(/_/g, " ")} /><Info label="Plan" value={selected.subscription_state?.status} /></div>
-      <h3 className="mt-6 font-semibold text-[#111827]">Verification documents</h3><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">{(selected.documents || []).map((doc) => <button key={doc.id} onClick={() => viewDocument(doc)} className="flex items-center gap-3 rounded-xl border border-[#E4E7EC] p-4 text-left hover:border-[#3B82F6]"><FileText className="h-5 w-5 text-[#3B82F6]" /><span className="min-w-0"><span className="block text-sm font-medium capitalize text-[#172033]">{doc.document_type}</span><span className="block truncate text-xs text-[#667085]">{doc.original_name}</span><span className="mt-1 block text-[11px] capitalize text-[#667085]">{doc.status || "pending"}</span></span></button>)}{!selected.documents?.length && <div className="col-span-2 rounded-xl border border-dashed border-[#E4E7EC] p-6 text-center text-sm text-[#667085]">No documents.</div>}</div>
-      <label className="mt-5 block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">Admin comment</span><textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} className={inputClass} placeholder="Approval note or requested corrections" /></label>
-      <div className="mt-4 rounded-xl border border-[#E4E7EC] bg-[#F6F8FA] p-4"><div className="text-sm font-semibold text-[#172033]">Approval email options</div><label className="mt-3 block"><span className="mb-1 block text-xs font-medium text-[#667085]">Custom welcome message</span><textarea value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} rows={2} className={inputClass} placeholder="Welcome to the ClimateWallah reviewer network…" /></label><label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-2 text-sm text-[#172033]"><UploadCloud className="h-4 w-4" /> {welcomePdf ? welcomePdf.name : "Optional welcome / offer PDF"}<input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => setWelcomePdf(e.target.files?.[0] || null)} /></label><p className="mt-2 text-xs text-[#667085]">Approval email includes name, Reviewer ID, email and login URL. Password is never emailed.</p></div>
-      <div className="mt-5 flex flex-wrap justify-end gap-2"><Decision onClick={() => decide("suspended")} disabled={busy} tone="purple" Icon={Ban}>Suspend</Decision><Decision onClick={() => decide("rejected")} disabled={busy} tone="red" Icon={XCircle}>Reject</Decision><Decision onClick={() => decide("changes_requested")} disabled={busy} tone="amber" Icon={RefreshCw}>Request Changes</Decision><Decision onClick={() => decide("approved")} disabled={busy} tone="green" Icon={Check}>Approve</Decision></div>
+    {selected && <Popup title="Reviewer application" size="large" busy={busy} close={() => setSelected(null)}
+      footer={<><Decision onClick={() => decide("suspended")} disabled={busy} tone="purple" Icon={Ban}>Suspend</Decision><Decision onClick={() => decide("rejected")} disabled={busy} tone="red" Icon={XCircle}>Reject</Decision><Decision onClick={() => decide("changes_requested")} disabled={busy} tone="amber" Icon={RefreshCw}>Request Changes</Decision><Decision onClick={() => decide("approved")} disabled={busy} tone="green" Icon={Check}>Approve</Decision></>}>
+      <div className="cw-pro" data-testid="reviewer-application">
+      <PersonHead name={selected.name} id={selected.public_id} email={selected.email}>
+        <Tag value={selected.reviewer_status || "pending_review"} /><Tag value={selected.subscription_state?.status} prefix="Plan " />
+      </PersonHead>
+      <section aria-label="Profile"><h3>Profile</h3>
+        <PersonFacts items={[["Phone", selected.phone], ["City", selected.city], ["Organisation", selected.organization],
+          ["Experience", selected.experience_years ? `${selected.experience_years} years` : ""], ["Specialisation", selected.specialisation],
+          ["Project types", (selected.project_types || []).join(", ")], ["Rating systems", (selected.rating_systems || []).join(", ")]]} /></section>
+      <section aria-label="Verification documents"><h3>Verification documents <small>{selected.documents?.length || 0}</small></h3>
+        {!selected.documents?.length ? <p className="cw-pro-none">No documents were sent here.</p> :
+          <ul className="cw-pro-rows">{selected.documents.map((doc) => <li key={doc.id}>
+            <div><strong className="capitalize">{doc.document_type}</strong><small>{doc.original_name}</small></div>
+            <Tag value={doc.status || "pending_review"} /><Btn variant="outline" aria-label={`Open ${doc.document_type}`} onClick={() => viewDocument(doc)}><FileText className="h-4 w-4" /> Open</Btn></li>)}</ul>}</section>
+      <label className="block"><span className="mb-1.5 block text-sm font-medium text-[#172033]">Admin comment</span><textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} className={inputClass} placeholder="Approval note or requested corrections" /></label>
+      <details className="cw-pro-extra"><summary>Approval email options</summary>
+        <label className="block"><span className="mb-1 block text-sm font-medium text-[#667085]">Custom welcome message</span><textarea value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} rows={2} className={inputClass} placeholder="Welcome to the ClimateWallah reviewer network…" /></label>
+        <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-[#98A2B3] bg-white px-3 py-2 text-sm text-[#172033]"><UploadCloud className="h-4 w-4" /> {welcomePdf ? welcomePdf.name : "Optional welcome / offer PDF"}<input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => setWelcomePdf(e.target.files?.[0] || null)} /></label>
+        <p className="mt-2 text-xs text-[#667085]">Approval email includes name, Reviewer ID, email and login URL. Password is never emailed.</p></details>
+      </div>
     </Popup>}
   </div>;
 }
@@ -88,5 +103,4 @@ function Status({ status }: {status?: string}) {
   return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${map[status!] || "bg-amber-50 text-amber-700"}`}>{labels[status!] || "Pending"}</span>;
 }
 function PlanStatus({ item }: {item: ReviewerApplication}) { const state = item.subscription_state || {}; return <div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${state.active ? "bg-[#E9FFF2] text-[#172033]" : state.status === "expired" ? "bg-red-50 text-red-700" : "bg-[#F6F8FA] text-[#667085]"}`}>{(state.status || "not started").replace(/_/g, " ")}</span>{state.ends_at && <div className="mt-1 text-[11px] text-[#667085]">to {String(state.ends_at).slice(0,10)}</div>}</div>; }
-function Info({ label, value }: {label: string; value?: string}) { return <div className="cw-fact"><div className="cw-fact-label">{label}</div><div className="cw-fact-value capitalize">{value || "—"}</div></div>; }
 function Decision({ children, Icon, tone, ...props }: React.ComponentProps<"button"> & {Icon: LucideIcon; tone: string}) { const cls = tone === "red" ? "border-red-200 text-red-700 hover:bg-red-50" : tone === "amber" ? "border-amber-200 text-amber-700 hover:bg-amber-50" : tone === "purple" ? "border-purple-200 text-purple-700 hover:bg-purple-50" : "border-[#27F580] bg-[#27F580] text-[#172033] hover:bg-[#20DB72]"; return <button {...props} className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${cls}`}><Icon className="h-4 w-4" />{children}</button>; }

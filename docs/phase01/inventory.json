@@ -521,6 +521,7 @@
   "frontend_route_literals": [
     "/",
     "/about",
+    "/professional",
     "/services",
     "/services/:slug",
     "/projects",

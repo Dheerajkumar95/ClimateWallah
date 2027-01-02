@@ -44,7 +44,7 @@ export function Footer() {
           <div className="md:col-span-3">
             <h4 className="text-off-white font-sans font-semibold text-sm uppercase tracking-widest mb-5">Explore</h4>
             <ul className="space-y-3 text-light-mint/80">
-              {[["/about","About"],["/services","Services"],["/industries","Who We Serve"],["/projects","Projects"],["/resources","Resources"],["/blog","Insights"],["/certification-finder","Certification Finder"],["/assessment","Readiness Assessment"],["/book","Book a Consultation"]].map(([to,label]) => (
+              {[["/about","About"],["/professional","For Professionals"],["/services","Services"],["/industries","Who We Serve"],["/projects","Projects"],["/resources","Resources"],["/blog","Insights"],["/certification-finder","Certification Finder"],["/assessment","Readiness Assessment"],["/book","Book a Consultation"]].map(([to,label]) => (
                 <li key={to}><Link to={to} className="hover:text-off-white transition-colors">{label}</Link></li>
               ))}
             </ul>

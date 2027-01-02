@@ -1,4 +1,4 @@
-"""The submission stage of a certification project: pre-certification, certification or both. Only the Java side plays, FastAPI knows one stage."""
+"""The submission stages of a project, and the entrance for professionals with the reviewer popups. Only the Java side plays, FastAPI knows one stage."""
 import sys
 
 from editing import check, run
@@ -111,5 +111,50 @@ def journey(w):
     check([f['stage'] for f in stored if f['original_name'] == 'room.pdf'] == ['Certification'], 'The room stored another stage.')
 
 
+def professional(w):
+    """From the menu of the website to the two applications and the sign-in, then the same people in the administration."""
+    w.pair.borrowed = False
+    page = w.go('visitor', '/')
+    for size in (WIDE, dict(width=1024, height=800), PHONE):
+        page.set_viewport_size(size)
+        w.go('visitor', '/')
+        if size == PHONE:
+            page.get_by_test_id('mobile-menu-toggle').click()
+            page.get_by_test_id('mobile-menu').get_by_role('link', name='Professional').click()
+        else:
+            bar = page.get_by_test_id('navbar')
+            tall = bar.evaluate("bar => [...bar.querySelectorAll('nav a, nav button, [data-testid=navbar-cta], [data-testid=navbar-login]')].some(n => n.getClientRects().length > 1 || n.offsetHeight > 48)")
+            check(not tall and bar.evaluate('bar => bar.scrollWidth <= bar.clientWidth'), f"The menu does not fit at {size['width']}.")
+            page.get_by_test_id('nav-link-professional').click()
+        page.get_by_test_id('professional-page').wait_for()
+        w.settle('visitor')
+        w.step(f"professional page {size['width']}", 'visitor')
+    page.set_viewport_size(WIDE)
+    for button, address in (('professional-login', '/portal/login'), ('apply-reviewer', '/portal/reviewer-register'), ('apply-auditor', '/portal/auditor-register')):
+        w.go('visitor', '/professional')
+        page.get_by_test_id(button).click()
+        page.wait_for_url('**' + address)
+        page.locator('form').first.wait_for()
+
+    first = w.ident('user', 'reviewer', 1)
+    w.set('users', {'id': first}, {'$set': dict(phone='9000000001', city='Pune', organization='Sample Consultants', experience_years=9, specialisation='Green buildings and water',
+                                                project_types=['Commercial', 'Hotel'], rating_systems=['IGBC', 'LEED'])})
+    desk = w.enter('root')
+    for size in (WIDE, PHONE):
+        desk.set_viewport_size(size)
+        w.go('root', '/admin/certification/reviewers')
+        desk.get_by_test_id('reviewer-row-' + first).get_by_title('View reviewer').click()
+        box = desk.get_by_test_id('reviewer-detail')
+        box.wait_for()
+        words = box.inner_text()
+        check(all(t in words for t in ('Sample Consultants', '9 years', 'Current projects', 'Completed projects', 'Active now')), 'The reviewer popup lacks a part.')
+        w.step(f"reviewer popup {size['width']}", 'root', full=False)
+        w.go('root', '/admin/certification/reviewer-applications')
+        desk.get_by_role('row').filter(has_text='Sample Consultants').or_(desk.get_by_role('row').filter(has_text='9000000001')).first.get_by_role('button', name='View').click()
+        desk.get_by_test_id('reviewer-application').wait_for()
+        check(desk.get_by_role('button', name='Approve').is_visible(), 'The decision is not in view.')
+        w.step(f"application popup {size['width']}", 'root', full=False)
+
+
 if __name__ == '__main__':
-    sys.exit(run({'submission stages': journey}, 'REACT_APP_FILE_EDITING'))
+    sys.exit(run({'submission stages': journey, 'professional entrance': professional}, 'REACT_APP_FILE_EDITING'))

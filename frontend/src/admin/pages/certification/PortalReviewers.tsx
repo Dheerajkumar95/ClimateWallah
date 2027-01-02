@@ -6,7 +6,8 @@ import { Eye, KeyRound, Loader2, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { PageHead, Btn, Field, TextInput } from "@/components/panel/ui";
 import { api, apiError } from "@/lib/api";
-import { Empty, InfoItem, ModalShell, Spin, Table } from "./PortalUi";
+import { PersonFacts, PersonHead, PersonProjects, Tag } from "@/admin/components/Person";
+import { Empty, ModalShell, Spin, Table } from "./PortalUi";
 
 const EMPTY_FORM: NewReviewer = {
   name: "",
@@ -189,33 +190,26 @@ function ReviewerDetailModal({ reviewerId, onClose }: {reviewerId: string; onClo
   }, [reviewerId, onClose]);
 
   return (
-    <ModalShell title="Reviewer Details" subtitle={detail?.email} onClose={onClose}>
+    <ModalShell title="Reviewer details" onClose={onClose}>
       {!detail ? <Spin /> : (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <InfoItem label="Name" value={detail.name} />
-            <InfoItem label="Email" value={detail.email} />
-            <InfoItem label="Specialisation" value={detail.specialisation} />
-            <InfoItem label="Project types" value={(detail.project_types || []).join(", ") || "All"} />
-            <InfoItem label="Active assignments" value={detail.active_assignments || 0} />
-            <InfoItem label="Maximum workload" value={detail.max_workload || 5} />
-            <InfoItem label="Completed reviews" value={detail.completed_reviews || 0} />
-            <InfoItem label="Status" value={detail.active === false ? "Deleted" : "Active"} />
-          </div>
-          <div>
-            <h3 className="mb-3 font-semibold text-[#111827]">Assigned projects</h3>
-            <Table head={["Project", "Client", "Type", "Status", "Updated"]}>
-              {!detail.projects?.length ? <Empty text="No assigned projects." /> : detail.projects.map((project) => (
-                <tr key={project.id}>
-                  <td className="px-4 py-3 font-medium text-[#172033]">{project.name}</td>
-                  <td className="px-4 py-3 text-[#667085]">{project.client?.name || "—"}</td>
-                  <td className="px-4 py-3 text-[#667085]">{project.project_type}</td>
-                  <td className="px-4 py-3 capitalize text-[#667085]">{(project.status || "").replace(/_/g, " ")}</td>
-                  <td className="px-4 py-3 text-[#667085]">{(project.updated_at || "").slice(0, 10)}</td>
-                </tr>
-              ))}
-            </Table>
-          </div>
+        <div className="cw-pro" data-testid="reviewer-detail">
+          <PersonHead name={detail.name} id={detail.public_id} email={detail.email}>
+            {detail.active === false ? <Tag value="deleted" /> : <Tag value={detail.reviewer_status || "approved"} />}
+            <Tag value={detail.subscription_state?.status} prefix="Plan " />
+          </PersonHead>
+          <dl className="cw-pro-numbers">
+            <div><dt>Active now</dt><dd>{detail.active_assignments || 0} <small>of {detail.max_workload || 5}</small></dd></div>
+            <div><dt>Completed</dt><dd>{detail.completed_reviews || 0}</dd></div>
+            <div><dt>Projects in total</dt><dd>{detail.projects?.length || 0}</dd></div>
+          </dl>
+          <section aria-label="Profile">
+            <h3>Profile</h3>
+            <PersonFacts items={[["Phone", detail.phone], ["City", detail.city], ["Organisation", detail.organization],
+              ["Experience", detail.experience_years ? `${detail.experience_years} years` : ""], ["Specialisation", detail.specialisation],
+              ["Project types", (detail.project_types || []).join(", ") || "All"], ["Rating systems", (detail.rating_systems || []).join(", ")],
+              ["Joined", (detail.created_at || "").slice(0, 10)]]} />
+          </section>
+          <PersonProjects projects={detail.projects || []} />
         </div>
       )}
     </ModalShell>
