@@ -49,7 +49,8 @@ public final class SessionClient {
         boolean write = !Set.of("GET","HEAD").contains(request.getMethod());
         String access = cookie(request,"access_token");
         if (access == null || !access.matches("[A-Za-z0-9_.-]{1,4096}")) throw new ResponseStatusException(UNAUTHORIZED);
-        var call = HttpRequest.newBuilder(URI.create(url + write)).timeout(Duration.ofSeconds(3))
+        // A busy machine may answer late. Ending the wait too early turns a slow page into a failed one.
+        var call = HttpRequest.newBuilder(URI.create(url + write)).timeout(Duration.ofSeconds(6))
                 .header("Authorization","Bearer " + access)
                 .header("X-CW-Method",request.getMethod()).POST(HttpRequest.BodyPublishers.noBody());
         // One id then finds the request in the logs of both services.
