@@ -63,17 +63,18 @@ final class RoomWork {
         return r.a().role().equals("client")&&(correction||Set.of("draft","changes_requested").contains(p.get("status")));
     }
     static boolean own(Room r,String key,Document file){
-        return r.permitted(key,"replace")&&r.a().id().equals(file.get("uploaded_by"))&&Objects.equals(file.get("stage"),r.p().get("evidence_stage"));
+        return r.permitted(key,"replace")&&r.a().id().equals(file.get("uploaded_by"))&&staged(r.p(),file.getString("stage"));
     }
     @PostMapping("/collaboration/{pid}/contribute/file")
     Document upload(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestParam String key,@RequestParam MultipartFile file,
-                    @RequestParam(defaultValue="") String document,@RequestParam(defaultValue="") String replace_id) throws IOException {
+                    @RequestParam(defaultValue="") String document,@RequestParam(defaultValue="") String replace_id,
+                    @RequestParam(name="stage",defaultValue="") String chosen) throws IOException {
         var r=Room.open(store,pid,a);var p=r.p();
         require(open(r,key),FORBIDDEN,"Editing unavailable.");
         require(r.permitted(key,"upload"),FORBIDDEN,"This section is outside your access.");
         if(!replace_id.isEmpty())require(rows(doc(p,"evidence"),key).stream().anyMatch(f->replace_id.equals(f.get("id"))&&own(r,key,f)),FORBIDDEN,
                 "Only your own current-stage evidence can be replaced.");
-        var row=criteria(p).get(key);String stage=p.getString("evidence_stage");
+        var row=criteria(p).get(key);String stage=stage(p,chosen);
         require(row!=null&&(!replace_id.isEmpty()||document.isEmpty()||doc(row,"documents").getList(stage==null?"":stage,String.class,List.of()).contains(document)),
                 UNPROCESSABLE_ENTITY,"Unknown requirement or document.");
         section(p,key);
@@ -92,7 +93,8 @@ final class RoomWork {
     @PostMapping("/collaboration/{pid}/reviewer-claim")
     Document reviewer(@PathVariable String pid,@RequestAttribute("actor") Actor a,@RequestParam String key,@RequestParam String response,
                       @RequestParam String reason,@RequestParam boolean confirmed,@RequestParam(defaultValue="") String version,
-                      @RequestParam(defaultValue="") String document,@RequestParam(required=false) MultipartFile file) throws IOException {
+                      @RequestParam(defaultValue="") String document,@RequestParam(required=false) MultipartFile file,
+                      @RequestParam(name="stage",defaultValue="") String chosen) throws IOException {
         var r=Room.open(store,pid,a);var p=r.p();
         require(a.role().equals("reviewer")&&assisting(p),FORBIDDEN,"Assigned reviewer and active client permission required.");
         require(!doc(p,"decisions").containsKey(key),CONFLICT,"Request a correction before changing a reviewed claim.");
@@ -111,10 +113,11 @@ final class RoomWork {
         }
         var event=r.log("Reviewer update").append("criterion",key).append("before",old).append("after",value)
                 .append("reason",reason.strip()).append("client_confirmed",true);
+        String stage=stage(p,chosen);
         if(file==null)r.change(patch,event);
         else{
             require(file.getSize()>0,UNPROCESSABLE_ENTITY,"Select a non-empty document.");
-            files.persist(p,a,file,"evidence",key,null,p.getString("evidence_stage"),document,patch,event,null);
+            files.persist(p,a,file,"evidence",key,null,stage,document,patch,event,null);
         }
         boolean posted=true;
         try{chat.send(pid,a,"I updated the assessment. Please check the project activity.","Message","",null);}

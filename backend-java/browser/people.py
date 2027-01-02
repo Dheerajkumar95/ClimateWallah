@@ -111,15 +111,15 @@ def reviewer(w):
 
 def auditor(w):
     page = w.go('expert', '/portal/auditor-register')
-    w.write('expert', name='New Auditor', email='new.auditor@example.com', qualification='BE Electrical', credential='BEE-1001', specialization='HVAC', city='Pune')
+    w.write('expert', Full_name='New Auditor', Email='new.auditor@example.com', City='Pune', Qualification='BE Electrical', Auditor_credential='BEE-1001', Specialisation='HVAC',
+            Password=CHOSEN, Confirm_password=CHOSEN)
     w.press('expert', 'Send verification code')
     w.step('auditor code sent', 'expert')
     page.locator('input[inputmode=numeric]').fill('000000')
-    page.locator('input[type=password]').fill(CHOSEN)
-    w.press('expert', 'Verify & create application')
+    w.press('expert', 'Verify email')
     w.step('auditor wrong code', 'expert')
     page.locator('input[inputmode=numeric]').fill(w.code('new.auditor@example.com'))
-    w.press('expert', 'Verify & create application')
+    w.press('expert', 'Verify email')
     page.wait_for_url('**/auditor/account')
     w.step('auditor application created', 'expert')
     w.attach('expert', 'degree.pdf', pdf('Degree'))

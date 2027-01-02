@@ -3,6 +3,7 @@ type EvidenceReview = {summary: string; observations: string[]; gaps: string[]};
 import type {ReadinessReport} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
 import React,{useEffect,useState} from "react";
+import {projectStages,stageLabel} from "@/lib/stages";
 import {api,apiError} from "@/lib/api";
 import {toast} from "sonner";
 
@@ -20,7 +21,8 @@ export default function Readiness({base,data,refresh}: {base: string; data: {rol
     return ()=>{live=false;};
   },[base,owner,data]);
   if(!report)return <p>{error||"Checking project…"}</p>;
-  const {points,gaps,missing,options,files,stage}=report;
+  const {points,gaps,missing,options,files,stage,evidence_stages}=report;
+  const stages=projectStages({evidence_stage:stage,evidence_stages}).map(stageLabel).join(" and ");
   const gain=options.filter(o=>selected.includes(o.id)).reduce((n,o)=>n+o.gain,0);
   async function act(work: () => Promise<unknown>){
     lock(true);
@@ -28,7 +30,7 @@ export default function Readiness({base,data,refresh}: {base: string; data: {rol
   }
   return <section className="grid gap-4 py-3">
     <div className="grid gap-2 sm:grid-cols-3">
-      {[[points+" / 100","Claimed points"],[gaps.length,"Open prerequisites"],[stage?missing.length:"—",stage?stage+" gaps":"No stage configured"]].map(([v,k])=>
+      {[[points+" / 100","Claimed points"],[gaps.length,"Open prerequisites"],[stages?missing.length:"—",stages?stages+" gaps":"No stage configured"]].map(([v,k])=>
         <div key={k} className="rounded-xl bg-emerald-50 p-4"><strong className="block text-xl">{v}</strong>{k}</div>)}
     </div>
     {gaps.length>0&&<p>Confirm compliance for {gaps.join(", ")}.</p>}

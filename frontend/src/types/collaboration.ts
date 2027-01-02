@@ -20,6 +20,7 @@ export interface RoomView {
   permissions?: string[];
   version: number;
   stage: string;
+  evidence_stages?: string[];
   tenant?: boolean;
   editable?: boolean;
   locked?: boolean;

@@ -182,7 +182,8 @@ export interface PortalClient extends Person {
   projects?: AdminProject[];
 }
 
-export interface ReviewerDetail extends Reviewer {
+export interface ReviewerDetail extends ReviewerApplication {
+  created_at?: string;
   projects?: AdminProject[];
 }
 

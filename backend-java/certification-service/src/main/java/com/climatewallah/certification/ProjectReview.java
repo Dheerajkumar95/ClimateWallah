@@ -71,7 +71,7 @@ final class ProjectReview {
         var score=score(p);
         require(yes(score,"mandatory_ok"),BAD_REQUEST,"All mandatory criteria must be marked as met before submitting.");
         var gaps=missing(p,doc(p,"responses"),"claimed_points");
-        require(gaps.isEmpty(),UNPROCESSABLE_ENTITY,"Missing "+p.get("evidence_stage")+" evidence: "+String.join(", ",gaps));
+        require(gaps.isEmpty(),UNPROCESSABLE_ENTITY,"Missing "+String.join(" and ",stages(p))+" evidence: "+String.join(", ",gaps));
         int version=((Number)p.getOrDefault("version",0)).intValue()+1;
         String status=assigned?"under_review":"submitted",at=now();
         var snapshot=pick(p,"responses evidence media").append("version",version).append("score",score).append("submitted_at",at);

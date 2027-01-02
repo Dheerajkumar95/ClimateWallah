@@ -29,7 +29,7 @@ For this, files moved without a change of behavior:
 |---|---|
 | `portal/pages/{Room,Updates,Access,Worksheet,Passport,AwardPanel,calculations}` and their styles | `collaboration/` |
 | `admin/components/ui.tsx` | `components/panel/ui.tsx` |
-| `energy/AuditorOnboarding.tsx` | `portal/pages/AuditorApply.tsx`, `energy/Credentials.tsx`, `pages/VerifyEnergyReview.tsx` |
+| `energy/AuditorOnboarding.tsx` | `portal/pages/ProfessionalApply.tsx`, `energy/Credentials.tsx`, `pages/VerifyEnergyReview.tsx` |
 | `App.tsx` | `apps/` |
 
 ## Build

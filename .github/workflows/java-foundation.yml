@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        groups: ["control pages", "people finance", "projects energy", "editing", "kyc"]
+        groups: ["control pages", "people finance", "projects energy", "editing stages", "kyc"]
     services:
       mongodb:
         image: mongo:8.0
@@ -117,7 +117,7 @@ jobs:
       - run: npm ci --legacy-peer-deps && npm run build && node scripts/build-apps.cjs
         working-directory: frontend
         env:
-          REACT_APP_FILE_EDITING: ${{ matrix.groups == 'editing' }}
+          REACT_APP_FILE_EDITING: ${{ startsWith(matrix.groups, 'editing') }}
           REACT_APP_PROFESSIONAL_KYC: ${{ matrix.groups == 'kyc' }}
       - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
       # FastAPI serves the single build and Java the three separate applications, so this compares both pairs at once.

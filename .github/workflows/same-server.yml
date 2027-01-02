@@ -1,0 +1,23 @@
+name: Same server
+# The installation beside the FastAPI site, the change of the public address and the way back, on a copy of the present machine.
+on:
+  pull_request:
+    paths:
+      - "deploy/docker/**"
+      - "deploy/*frontends*"
+      - "backend-java/mongo-migration/**"
+      - "backend-java/recovery/**"
+      - ".github/workflows/same-server.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  same-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The former site comes from an earlier commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: bash deploy/docker/host/server-test.sh

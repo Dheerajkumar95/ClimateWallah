@@ -5,7 +5,6 @@ import {kycOn} from "@/kyc/kyc";
 const PortalShell = React.lazy(() => import("@/portal/PortalShell"));
 const PortalLogin = React.lazy(() => import("@/portal/pages/PortalLogin"));
 const Shared = React.lazy(() => import("@/collaboration/Room").then((m) => ({ default: m.Shared })));
-const AuditorApply = React.lazy(() => import("@/portal/pages/AuditorApply"));
 const WorkspaceDashboard = React.lazy(() => import("@/workspace/WorkspaceDashboard"));
 const ProfilePage = React.lazy(() => import("@/workspace/ProfilePage"));
 const EnergyWorkspace = React.lazy(() => import("@/energy/EnergyWorkspace"));
@@ -18,7 +17,7 @@ const ProjectOverview = React.lazy(() => import("@/portal/pages/ProjectOverview"
 const AssessmentSection = React.lazy(() => import("@/portal/pages/AssessmentSection"));
 const ReviewerDashboard = React.lazy(() => import("@/portal/pages/ReviewerDashboard"));
 const ReviewerProject = React.lazy(() => import("@/portal/pages/ReviewerProject"));
-const ReviewerRegister = React.lazy(() => import("@/portal/pages/ReviewerRegister"));
+const ProfessionalApply = React.lazy(() => import("@/portal/pages/ProfessionalApply"));
 const ReviewerAccount = React.lazy(() => import("@/portal/pages/ReviewerAccount"));
 const Invoices = React.lazy(() => import("@/portal/pages/Invoices"));
 const CertificationTypeSelection = React.lazy(() => import("@/portal/pages/CertificationTypeSelection"));
@@ -30,8 +29,8 @@ export const portalRoutes = <>
   <Route path="/portal/forgot-password" element={<ForgotPassword />} />
   <Route path="/portal/register" element={<Register />} />
   <Route path="/portal/join" element={<ClientDirectory join />} />
-  <Route path="/portal/reviewer-register" element={<ReviewerRegister />} />
-  <Route path="/portal/auditor-register" element={<AuditorApply />} />
+  <Route path="/portal/reviewer-register" element={<ProfessionalApply key="reviewer" role="reviewer" />} />
+  <Route path="/portal/auditor-register" element={<ProfessionalApply key="auditor" role="auditor" />} />
   <Route
     path="/portal"
     element={<PortalShell role="client" />}

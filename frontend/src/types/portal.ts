@@ -223,6 +223,8 @@ export interface ProjectAssessment {
   under_configuration?: boolean;
   complimentary?: boolean;
   evidence_stage?: string;
+  /** One or two stages, as chosen when the project was created. */
+  evidence_stages?: string[] | null;
   review_payment?: {status?: string; transaction_id?: string} | null;
   reviewer_comment?: string;
   official_record?: OfficialRecord | null;
@@ -249,6 +251,8 @@ export interface SectionAssessment {
   summary: {name: string; project_type: string; occupancy_type: string; status: string};
   sections: AssessmentStep[];
   evidence_stage?: string;
+  /** One or two stages, as chosen when the project was created. */
+  evidence_stages?: string[] | null;
   prev_slug?: string | null;
   next_slug?: string | null;
   is_last?: boolean;
@@ -260,6 +264,8 @@ export interface ReviewProject extends ProjectRecord {
   score?: Score;
   evidence?: Evidence;
   evidence_stage?: string;
+  /** One or two stages, as chosen when the project was created. */
+  evidence_stages?: string[] | null;
   score_history?: HistoryEntry[];
   decisions?: Record<string, Decision | undefined>;
 }
@@ -384,6 +390,7 @@ export interface ReadinessReport {
   options: {id: string; label: string; gain: number}[];
   files: {id: string; code: string; file: string; status: string; flags: string[]}[];
   stage?: string;
+  evidence_stages?: string[];
 }
 
 export interface PassportSubmission {

@@ -126,14 +126,25 @@ final class Checklist {
                 notes.entrySet().stream().allMatch(e->!e.getKey().startsWith("$") && e.getValue() instanceof String s && s.length()<=500),UNPROCESSABLE_ENTITY);
         return pick(input,"met claimed_points notes inputs exceptions pathway");
     }
+    /** The one or two stages that the client chose for this project. Empty for a project without stages. */
+    static List<String> stages(Document p) {
+        return p.getList("evidence_stages",String.class,p.get("evidence_stage")==null?List.<String>of():List.of(p.getString("evidence_stage")));
+    }
+    static boolean staged(Document p,String stage) { return stage==null?stages(p).isEmpty():stages(p).contains(stage); }
+    /** The stage of a new file. Without a choice it is the first stage of the project. */
+    static String stage(Document p,String chosen) {
+        require(chosen.isEmpty() || stages(p).contains(chosen),UNPROCESSABLE_ENTITY,"Unknown document stage.");
+        return chosen.isEmpty()?p.getString("evidence_stage"):chosen;
+    }
     static List<String> missing(Document p,Document answers,String field) {
         var gaps=new ArrayList<String>();
-        for (var stage:p.getList("evidence_stages",String.class,p.get("evidence_stage")==null?List.<String>of():List.of(p.getString("evidence_stage")))) {
+        for (var stage:stages(p)) {
             criteria(p).forEach((key,row)->{
                 if (!yes(row,"evidence_required") || !(yes(row,"mandatory") || claimed(doc(answers,key),field))) return;
                 var files=rows(doc(p,"evidence"),key).stream().filter(f->stage.equals(f.get("stage")) && !"rejected".equals(f.get("status"))).toList();
                 var labels=doc(row,"documents").getList(stage,String.class,List.of());
-                String code=row.getString("code");
+                // With two stages the same document can be missing twice.
+                String code=row.getString("code")+(stages(p).size()>1?" · "+stage:"");
                 if (files.isEmpty() && (labels.isEmpty() || labels.stream().anyMatch(l->!l.startsWith("? ")))) gaps.add(code);
                 else for (String label:labels) {
                     var exemptions=doc(doc(doc(p,"responses"),key),"exceptions");

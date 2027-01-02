@@ -7,6 +7,7 @@ Nothing in this folder has been installed on a server. Merging, installing and t
 | This file | What runs, how to set up a test server, daily operation, limits |
 | [cutover.md](cutover.md) | The change of the live site, step by step |
 | [rollback.md](rollback.md) | The way back, before and after the site opens |
+| [same-server.md](same-server.md) | The new system on the machine of the present site, with one command per step |
 | [rehearsal.md](rehearsal.md) | What was proven with invented records, and what was not |
 
 ## What runs

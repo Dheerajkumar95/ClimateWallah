@@ -1,3 +1,4 @@
+import {projectStages} from "@/lib/stages";
 import type {Answer, Answers, Evidence, SectionAssessment, SectionCriterion} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
 import {ItemHistory} from "@/collaboration/Updates";
@@ -641,7 +642,7 @@ export default function AssessmentSection() {
                         value={response.notes ?? ""} onChange={e => patch({notes:e.target.value})}/>
                       <details className="cw-evidence">
                         <summary>Supporting evidence ({files.length})</summary>
-                        <div><EvidenceUploader projectId={id!} criterionId={item.id} documents={item.documents} initialStage={data.evidence_stage} response={response} patch={patch} files={files}
+                        <div><EvidenceUploader projectId={id!} criterionId={item.id} documents={item.documents} stages={projectStages(data)} response={response} patch={patch} files={files}
                           editable={editable && !busy} onChange={updated => setEvidence(current => ({...current, [item.id]: updated}))}/></div>
                       </details>
                     </div>
