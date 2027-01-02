@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# Puts the Java installation on the machine that already runs the FastAPI site, tries it there, and moves the public address.
+# Run as root from a checkout in /opt/climatewallah. See docs/go-live/same-server.md.
+#
+#   server install       Docker, swap space and the images. The running site is not touched
+#   server try NAME      fresh copy of the FastAPI data, shown at https://NAME behind a password
+#   server live          THE CHANGE OF THE PUBLIC SITE. Closes it, moves the data, opens it on Java. Goes back by itself on an error
+#   server back          the public site runs on FastAPI again, with its data from before the change
+#   server back keep     the same, and records made since the change come along
+#   A lost connection does not stop a step. To see it again: tail -f /var/log/climatewallah-server.log
+#   server check         state of everything. Changes nothing
+#
+# Names that differ on another machine: CW_OLD_SERVICE, CW_OLD_SITE (Nginx file), CW_OLD_PORT.
+set -Eeuo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+docker_dir=$(dirname "$here")
+cw() { COMPOSE_PROGRESS=quiet "$docker_dir/cw" "$@" 2> >(grep -v 'JAVA_TOOL_OPTIONS\|SLF4J' >&2); }
+settings=$docker_dir/settings.env
+service=${CW_OLD_SERVICE:-climatewallah}
+site=$(readlink -f "${CW_OLD_SITE:-/etc/nginx/sites-enabled/climatewallah}")
+port=${CW_OLD_PORT:-8000}
+conf=/etc/nginx/climatewallah
+backups=/var/backups/climatewallah-move
+http=8088
+say() { printf '\n== %s\n' "$*"; }
+ok() { printf 'ok    %s\n' "$*"; }
+fail() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
+[[ $EUID == 0 ]] || fail 'run it as root, with sudo in front'
+old=$(systemctl show "$service" -p WorkingDirectory --value)
+[[ -f $old/.env ]] || fail "the FastAPI site was not found (service $service)"
+py=$old/venv/bin/python; [[ -x $py ]] || py=$old/.venv/bin/python
+[[ -x $py ]] || fail 'the Python of the FastAPI site was not found'
+exec 9> /run/climatewallah-server.lock
+flock -n 9 || fail 'another run is not finished. To see it: tail -f /var/log/climatewallah-server.log'
+if [[ ${1:-} =~ ^(install|try|live|back)$ ]]; then
+  # A lost connection must not stop a step in the middle. The output goes on in the file.
+  trap '' HUP
+  (umask 077; touch /var/log/climatewallah-server.log)
+  exec > >(exec 9>&-; exec tee -a /var/log/climatewallah-server.log) 2>&1
+  trap 'exec >&- 2>&-; wait' EXIT
+fi
+
+# One value of the FastAPI settings, read as FastAPI reads it. Values are never printed on the screen.
+value() { (cd "$old" && PYTHONDONTWRITEBYTECODE=1 "$py" -c 'import sys; from dotenv import dotenv_values; print(dotenv_values(".env").get(sys.argv[1]) or "", end="")' "$1"); }
+public=$(value FRONTEND_URL); public=${public%/}
+[[ $public =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || fail 'FRONTEND_URL of the FastAPI site is not an address'
+code() { curl -s -o /dev/null -m 15 -w '%{http_code}' "$@" || true; }
+legacy() { [[ $(code "http://127.0.0.1:$port/api/health") == 200 ]]; }
+until_ready() { for _ in $(seq 40); do legacy && return 0; sleep 1; done; return 1; }
+now_run() { sed -n 's/^CW_RUN=//p' "$settings" 2> /dev/null || true; }
+installed() { docker image inspect "climatewallah/java:$(git -C "$here" -c safe.directory='*' rev-parse --short=12 HEAD)" > /dev/null 2>&1; }
+
+next_run() { # prefix
+  local n=1
+  while docker volume inspect "climatewallah-$1${n}_database" > /dev/null 2>&1 || [[ -e $docker_dir/settings.$1$n.env || $(now_run) == "$1$n" ]]; do n=$((n + 1)); done
+  echo "$1$n"
+}
+
+configure() { # run, address, mail audience
+  local before; before=$(now_run)
+  [[ -z $before ]] || mv "$settings" "$docker_dir/settings.$before.env"
+  cw init > /dev/null
+  (cd "$old" && PYTHONDONTWRITEBYTECODE=1 "$py" - "$settings" "$@" "$http" <<'PY'
+import pathlib, re, sys
+from dotenv import dotenv_values
+file, run, address, audience, port = sys.argv[1:]
+old = dotenv_values('.env')
+new = {'CW_RUN': run, 'CW_SITE_URL': address, 'CW_MAIL_AUDIENCE': audience, 'CW_HTTP_PORT': port, 'CW_OLD_DB': old['DB_NAME']}
+for name in ('DATA_ENCRYPTION_KEY', 'ADMIN_LOGIN_ID', 'EMAIL_ENABLED', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM_EMAIL', 'SMTP_FROM_NAME',
+             'SMTP_REPLY_TO', 'SMTP_USE_SSL', 'SMTP_USE_TLS', 'ENQUIRY_NOTIFY_EMAIL', 'UPLOAD_MAX_SIZE_MB', 'ENERGY_EMAIL_NOTIFICATIONS'):
+    if old.get(name):
+        new[name] = old[name]
+new['AI_CONFIG_ENCRYPTION_SECRET'] = old.get('AI_CONFIG_ENCRYPTION_SECRET') or old.get('JWT_SECRET') or ''
+lines = pathlib.Path(file).read_text().splitlines()
+for at, line in enumerate(lines):
+    name = line.split('=', 1)[0]
+    if re.fullmatch('[A-Z_]+', name) and name in new:
+        if '\n' in new[name]:
+            sys.exit(f'{name} has more than one line')
+        lines[at] = f'{name}="{new.pop(name)}"' if name not in ('CW_RUN',) else f'{name}={new.pop(name)}'
+if new.keys() - {'AI_CONFIG_ENCRYPTION_SECRET'}:
+    sys.exit(f'settings.example has no {sorted(new)}')
+pathlib.Path(file).write_text('\n'.join(lines) + '\n')
+PY
+  )
+}
+
+copy_data() { # the FastAPI database into the release that settings.env names
+  local url set=() file
+  url=$(value MONGO_URL)
+  set=(CW_BACKUP_DIR="$backups" CW_BACKUP_KEEP=5)
+  if [[ $url == *@* ]]; then
+    (umask 077; printf 'uri: "%s"\n' "$url" > "$docker_dir/mongo.env")
+    set+=(CW_BACKUP_CONFIG="$docker_dir/mongo.env")
+  fi
+  file=$(env "${set[@]}" bash "$here/../../../backend-java/recovery/backup.sh" | awk '{print $1}')
+  rm -f "$docker_dir/mongo.env"
+  ok "backup of the FastAPI data: $file"
+  cw database > /dev/null
+  cw load "$file" > /dev/null
+  (umask 077; cw review > "$backups/review-$(now_run).txt")
+  cw import | tee "$backups/import-$(now_run).txt" | tail -n 1
+  cw prove | tail -n 1
+  ok 'every record and file was copied and compared'
+}
+
+start_new() {
+  cw release all && { cw start > "$backups/start.log" 2>&1 || { tail -n 20 "$backups/start.log"; false; }; } && cw smoke
+}
+
+point() { "$here/switch" "$1" 2>&1 | tail -n 1; }
+
+divide() { # The site file keeps its names and certificate. Its other lines move to fastapi.conf without a change.
+  mkdir -p "$conf"
+  cp "$here/java.conf" "$here/maintenance.conf" "$conf/"
+  grep -q "$conf/active.conf" "$site" && return 0
+  cp "$site" "$conf/original.conf"
+  python3 "$here/divide.py" "$site" "$port" "$conf/fastapi.conf" "$conf/active.conf" > "$conf/divided.conf"
+  ln -sfn fastapi.conf "$conf/active.conf"
+  cp "$conf/divided.conf" "$site"
+  if ! nginx -t 2> /dev/null; then cp "$conf/original.conf" "$site"; fail 'the Nginx file could not be prepared. It is unchanged'; fi
+  nginx -s reload
+  sleep 1
+}
+
+look_public() { # what the public address must show: fastapi or java
+  local page; page=$(curl -s -m 15 "$public/" || true)
+  [[ $(code "$public/api/health") == 200 ]] || return 1
+  if [[ $1 == java ]]; then [[ $page == *'/_apps/site/'* ]]; else [[ -n $page && $page != *'/_apps/site/'* ]]; fi
+}
+
+case ${1:-} in
+  install)
+    say '1 of 4: the machine'
+    (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) > 7000000 )) || fail 'the machine needs 8 GB of memory'
+    (( $(df -Pk / | awk 'NR==2 {print $4}') > 25000000 )) || fail 'less than 25 GB of disk are free'
+    legacy || fail 'the FastAPI site does not answer. Look at it first'
+    installed || ! ss -ltnH "sport = :$http" | grep -q . || fail "port $http is in use"
+    if [[ -z $(swapon --show --noheadings) && ${CW_NO_SWAP:-} != yes ]]; then
+      [[ -e /swapfile ]] && fail '/swapfile exists but is not in use'
+      fallocate -l 4G /swapfile; chmod 600 /swapfile; mkswap /swapfile > /dev/null; swapon /swapfile
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+    ok 'memory, disk and swap space'
+    say '2 of 4: Docker'
+    if ! docker compose version > /dev/null 2>&1; then
+      export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends docker.io docker-compose-v2 docker-buildx > /var/log/climatewallah-docker.log 2>&1 || { tail -n 20 /var/log/climatewallah-docker.log; fail 'Docker was not installed'; }
+      systemctl enable --now docker > /dev/null 2>&1
+    fi
+    docker info > /dev/null || fail 'Docker does not run'
+    ok "$(docker --version)"
+    say '3 of 4: settings'
+    mkdir -p "$backups"; chmod 700 "$backups"
+    [[ $(now_run) =~ ^(try|live)[0-9]+$ ]] || configure try1 "$public" listed
+    ok 'taken from the FastAPI settings, with new random keys'
+    say '4 of 4: build, 15 to 30 minutes. The site keeps running. Do not close this window'
+    log=/var/log/climatewallah-build.log; : > "$log"
+    for part in ai web apps java; do
+      printf '      %s ... ' "$part"
+      # A download that breaks off is the usual reason for an error. What has arrived stays, so another attempt is short.
+      for attempt in 1 2 3; do
+        if nice -n 10 "$docker_dir/cw" build "$part" >> "$log" 2>&1; then echo done; break; fi
+        (( attempt < 3 )) || { tail -n 30 "$log"; fail "the build of $part failed"; }
+        sleep 15
+      done
+    done
+    legacy || fail 'the FastAPI site does not answer'
+    say 'INSTALLED. The public site is unchanged' ;;
+
+  try)
+    name=${2:-}
+    [[ $name =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || fail 'name the address, for example: server try staging.climatewallah.com'
+    [[ https://$name != "$public" ]] || fail 'this is the public address'
+    installed || fail 'run first: server install'
+    [[ $(now_run) != live* ]] || fail 'the Java site is live. A try would stop it'
+    found=$(getent ahostsv4 "$name" | awk '{print $1; exit}' || true)
+    [[ -n $found ]] || fail "$name does not exist yet. Add the DNS record first, then wait some minutes"
+    ip -4 -o addr show | grep -qw "$found" || fail "$name leads to $found, which is another machine"
+    say '1 of 3: certificate and password'
+    mkdir -p "$conf"; cp "$here/java.conf" "$conf/"
+    target=/etc/nginx/sites-enabled/climatewallah-try
+    cert=${CW_TRY_CERT:-/etc/letsencrypt/live/$name}
+    if [[ ! -f $cert/fullchain.pem ]]; then
+      certbot certonly --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$name" > /var/log/climatewallah-cert.log 2>&1 || { tail -n 15 /var/log/climatewallah-cert.log; fail 'no certificate'; }
+    fi
+    password=$(openssl rand -hex 6)
+    printf 'owner:%s\n' "$(openssl passwd -apr1 "$password")" > "$conf/staging.htpasswd"
+    chown root:www-data "$conf/staging.htpasswd"; chmod 640 "$conf/staging.htpasswd"
+    sed -e "s/@NAME@/$name/; s#@CERT@#$cert#" "$here/try.conf" > "$target"
+    [[ -e /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' "$target"
+    nginx -t 2> /dev/null || { rm -f "$target"; fail 'the Nginx file is not valid. It was removed'; }
+    nginx -s reload
+    ok "$name"
+    say '2 of 3: copy of the data'
+    before=$(now_run)
+    if [[ -n $before ]] && docker volume inspect "climatewallah-${before}_database" > /dev/null 2>&1; then
+      # Only the former try. Its data was a copy.
+      [[ $before == try* ]] && docker compose -p "climatewallah-$before" down -v --timeout 20 > /dev/null 2>&1
+    fi
+    run=$(next_run try)
+    configure "$run" "https://$name" listed
+    copy_data
+    say '3 of 3: start'
+    start_new || fail 'the new system did not start correctly. The public site is unchanged'
+    legacy || fail 'the FastAPI site does not answer'
+    [[ $(code -u "owner:$password" "https://$name/api/health") == 200 ]] || fail "https://$name does not answer"
+    [[ $(code "https://$name/") == 401 ]] || fail "https://$name is open without a password"
+    say 'READY TO LOOK AT. The public site is unchanged'
+    printf 'Address:  https://%s\nUser:     owner\nPassword: %s\n' "$name" "$password"
+    echo 'Then sign in with the accounts of the present site. This is a copy: nothing you change here reaches the public site. No mail is sent.' ;;
+
+  live)
+    installed || fail 'run first: server install'
+    [[ $(now_run) == try* ]] || fail 'the Java site is live already, or nothing was tried yet'
+    [[ -f $backups/import-$(now_run).txt ]] || fail 'run first: server try NAME, and look at it'
+    legacy || fail 'the FastAPI site does not answer'
+    echo "This changes the public site $public. It is closed for about 5 to 10 minutes, and everybody signs in again."
+    read -r -p 'Type LIVE to go on: ' answer
+    [[ $answer == LIVE ]] || fail 'nothing was changed'
+    say '1 of 4: close the site'
+    divide
+    look_public fastapi || fail 'the public site does not answer as before. Look at it first'
+    return_now() {
+      # A part of a command that runs in its own process leaves the way back to the script itself.
+      [[ $BASHPID == "$$" ]] || exit 1
+      trap - ERR INT TERM
+      printf '\nAN ERROR. Going back to FastAPI.\n' >&2
+      cw stop > /dev/null 2>&1 || true
+      systemctl start "$service" || true
+      until_ready || true
+      point fastapi
+      if [[ $(now_run) != "$tried" ]]; then
+        [[ ! -f $settings ]] || mv "$settings" "$docker_dir/settings.$(now_run).failed.env"
+        cp -p "$docker_dir/settings.$tried.env" "$settings"
+      fi
+      if look_public fastapi; then fail 'the change did not work. The public site runs on FastAPI as before, and no record was lost'; fi
+      fail 'the change did not work, and the public site does not answer. Send the lines above'
+    }
+    tried=$(now_run)
+    trap return_now ERR INT TERM
+    point maintenance
+    systemctl stop "$service"
+    ok 'nobody can change a record now'
+    say '2 of 4: move the data'
+    cw stop > /dev/null 2>&1
+    configure "$(next_run live)" "$public" everyone
+    copy_data
+    say '3 of 4: start'
+    start_new
+    say '4 of 4: open the site'
+    point java
+    sleep 1
+    look_public java
+    trap - ERR INT TERM
+    rm -f /etc/nginx/sites-enabled/climatewallah-try; nginx -s reload
+    systemctl disable "$service" > /dev/null 2>&1
+    cp "$here"/climatewallah-java.service "$here"/climatewallah-java-backup.service "$here"/climatewallah-java-backup.timer /etc/systemd/system/
+    sed -i "s#/opt/climatewallah/deploy/docker#$docker_dir#" /etc/systemd/system/climatewallah-java*.service
+    systemctl daemon-reload
+    systemctl enable climatewallah-java.service > /dev/null 2>&1
+    systemctl start climatewallah-java.service
+    systemctl enable --now climatewallah-java-backup.timer > /dev/null 2>&1
+    cw backup || echo 'NOTE: the first backup failed. Run: cw backup'
+    say "LIVE ON JAVA: $public"
+    echo 'The FastAPI site, its database and its settings are still on this machine. The way back: server back' ;;
+
+  back)
+    mode=${2:-}
+    [[ -z $mode || $mode == keep ]] || fail 'use: server back, or: server back keep'
+    [[ $(now_run) == live* ]] || fail 'the public site is not on Java'
+    if [[ -z $mode ]]; then echo 'Everything that people did since the change is missing afterwards. "server back keep" takes it along.'; fi
+    read -r -p 'Type BACK to go on: ' answer
+    [[ $answer == BACK ]] || fail 'nothing was changed'
+    run=$(now_run)
+    point maintenance
+    if [[ $mode == keep ]]; then
+      cw backup
+      cw stop > /dev/null 2>&1
+      cw database > /dev/null
+      dir=$backups/return-$(date -u +%Y%m%dT%H%M%SZ)
+      cw return "$dir" > "$backups/return.txt" || { tail -n 20 "$backups/return.txt"; fail 'the records could not be written for FastAPI. The site is closed. Decide: server back, or cw start and host/switch java'; }
+      database=$(value DB_NAME)_back_$(date -u +%m%d%H%M)
+      url=$(value MONGO_URL)
+      (umask 077; printf 'uri: "%s"\n' "$url" > "$docker_dir/mongo.env")
+      mongorestore --config "$docker_dir/mongo.env" --archive="$(ls "$dir"/*.archive.gz)" --gzip --quiet --stopOnError --nsInclude "climatewallah_return_$run.*" \
+        --nsFrom "climatewallah_return_$run.*" --nsTo "$database.*"
+      rm -f "$docker_dir/mongo.env"
+      cp -p "$old/.env" "$old/.env.before-java"
+      sed -i "s/^DB_NAME=.*/DB_NAME=$database/" "$old/.env"
+      ok "FastAPI uses the database $database now. The former one and the former settings (.env.before-java) are kept"
+    fi
+    systemctl disable --now climatewallah-java-backup.timer climatewallah-java.service > /dev/null 2>&1 || true
+    cw stop > /dev/null 2>&1
+    systemctl enable "$service" > /dev/null 2>&1
+    systemctl start "$service"
+    until_ready || fail "FastAPI does not start. See: journalctl -u $service -n 50"
+    point fastapi
+    sleep 1
+    look_public fastapi || fail 'the public site does not answer as before'
+    mv "$settings" "$docker_dir/settings.$run.env"
+    last=$(ls -t "$docker_dir"/settings.try*.env | head -n 1)
+    cp -p "$last" "$settings"
+    say "BACK ON FASTAPI: $public" ;;
+
+  check)
+    bad=0
+    test_it() { if "${@:2}" > /dev/null 2>&1; then ok "$1"; else printf 'WRONG %s\n' "$1"; bad=1; fi; }
+    if [[ $(now_run) == live* ]]; then
+      test_it 'the public site shows Java' look_public java
+      test_it 'the containers run' cw smoke
+      test_it 'it starts after a reboot' systemctl is-enabled climatewallah-java.service
+      test_it 'the nightly backup is planned' systemctl is-active climatewallah-java-backup.timer
+      test_it 'a backup of the last 26 hours exists' bash -c "find '$(sed -n 's/^CW_BACKUP_DIR=//p' "$settings")' -name '*.archive.gz' -mmin -1560 | grep -q ."
+      cw status
+    else
+      test_it 'the public site shows FastAPI' look_public fastapi
+      if installed; then test_it 'the new system is built' installed; else echo 'note  the new system is not built for this commit'; fi
+      if docker compose version > /dev/null 2>&1 && [[ -f $settings ]]; then cw status || true; fi
+    fi
+    test_it 'no service of the machine failed' bash -c '[[ -z $(systemctl --failed --no-legend) ]]'
+    free -m | sed -n '1,3p'; df -h / | tail -n 1
+    exit $bad ;;
+  *) sed -n '2,14p' "$0" | cut -c3-; exit 2 ;;
+esac

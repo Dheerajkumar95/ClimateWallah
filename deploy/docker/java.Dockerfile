@@ -5,11 +5,11 @@ COPY backend-java/pom.xml backend-java/pom.xml
 COPY backend-java backend-java
 # The energy service packs the workbook template of the Python engine. Maven does not complain when it is missing.
 COPY backend/app/energy/template.xlsx backend/app/energy/template.xlsx
-# The two secrets are for a network with its own proxy and certificate. Normal builds do not need them.
+# -U asks again for a file that an earlier attempt could not get. The two secrets are for a network with its own proxy and certificate. Normal builds do not need them.
 RUN --mount=type=cache,target=/root/.m2 --mount=type=secret,id=maven,target=/run/maven.xml --mount=type=secret,id=trust,target=/run/trust.jks \
     if [ -s /run/trust.jks ]; then export MAVEN_OPTS="-Djavax.net.ssl.trustStore=/run/trust.jks"; fi; \
     if [ -s /run/maven.xml ]; then set -- -s /run/maven.xml; fi; \
-    mvn -B -ntp -q "$@" -f backend-java/pom.xml package -DskipTests \
+    mvn -B -ntp -q -U "$@" -f backend-java/pom.xml package -DskipTests \
  && mkdir /app && for name in identity-service public-service certification-service energy-service payments-service insights-service mongo-migration; do \
       cp backend-java/$name/target/$name-*-SNAPSHOT.jar /app/$name.jar || exit 1; done \
  && jar tf /app/energy-service.jar | grep -q template.xlsx
