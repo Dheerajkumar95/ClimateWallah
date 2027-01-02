@@ -124,9 +124,16 @@ divide() { # The site file keeps its names and certificate. Its other lines move
 }
 
 look_public() { # what the public address must show: fastapi or java
-  local page; page=$(curl -s -m 15 "$public/" || true)
-  [[ $(code "$public/api/health") == 200 ]] || return 1
-  if [[ $1 == java ]]; then [[ $page == *'/_apps/site/'* ]]; else [[ -n $page && $page != *'/_apps/site/'* ]]; fi
+  local page
+  # Nginx answers with the former settings for a moment after a change.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    page=$(curl -s -m 15 "$public/" || true)
+    if [[ $(code "$public/api/health") == 200 ]]; then
+      if [[ $1 == java ]]; then [[ $page == *'/_apps/site/'* ]] && return 0; else [[ -n $page && $page != *'/_apps/site/'* ]] && return 0; fi
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 case ${1:-} in
