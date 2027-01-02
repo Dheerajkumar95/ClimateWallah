@@ -1,12 +1,12 @@
 import type {Answer, Criterion, ReviewProject} from "@/types/portal";
-import {ItemHistory} from "./Updates";
+import {ItemHistory} from "@/collaboration/Updates";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
 import { Popup } from "@/theme/Popup";
-import Worksheet from "./Worksheet";
+import Worksheet from "@/collaboration/Worksheet";
 
 const field = "block mt-1 w-full rounded-xl border bg-white px-3 py-2";
 const action = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium text-natural-green transition hover:bg-emerald-50 disabled:opacity-50";

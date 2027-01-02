@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { Upload, Copy, Trash2, Loader2, Image as ImageIcon } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, ConfirmDialog, Loader, Empty } from "@/admin/components/ui";
+import { PageHead, Btn, ConfirmDialog, Loader, Empty } from "@/components/panel/ui";
 
 export default function Media() {
   const [items, setItems] = useState<StoredFile[] | null>(null);

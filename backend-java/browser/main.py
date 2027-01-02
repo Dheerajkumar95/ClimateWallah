@@ -16,7 +16,7 @@ import people  # noqa: E402
 import projects  # noqa: E402
 import tour  # noqa: E402
 from pair import Pair, Report  # noqa: E402
-from site_pair import PEOPLE, Mailbox, Site, certificate  # noqa: E402
+from site_pair import PEOPLE, Mailbox, Site, certificate, homes  # noqa: E402
 from stack import Stack  # noqa: E402
 
 GROUPS = dict(pages=tour.PLAN, people=people.PLAN, projects=projects.PLAN, energy=energy.PLAN, finance=finance.PLAN)
@@ -32,7 +32,7 @@ def main():
     parser.add_argument('--logs')
     args = parser.parse_args()
     builds = [args.build, args.second_build or args.build]
-    if not all((Path(build) / 'index.html').is_file() for build in builds):
+    if not all((home / 'index.html').is_file() for build in builds for home in homes(build).values()):
         parser.error('Build the frontend first (npm run build in frontend).')
     plan = {name: journey for group in GROUPS.values() for name, journey in group.items()}
     chosen = list(plan) if args.part == 'all' else [name for part in args.part.split(',') for name in GROUPS.get(part, [part])]

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
+      - 'deploy/*frontends*'
       - '.github/workflows/frontend-typescript.yml'
 permissions:
   contents: read
@@ -24,14 +25,25 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --legacy-peer-deps
-      - run: node --test tests/session-policy.test.mjs tests/errors.test.mjs tests/principal.test.cjs tests/overview.test.cjs
+      - run: node --test tests/session-policy.test.mjs tests/errors.test.mjs tests/principal.test.cjs tests/overview.test.cjs tests/apps-boundaries.test.cjs
       - run: node tests-commercial.mjs
       - run: npm run test:energy
       - run: npm run build
-      - run: node tests/budget.cjs
+      - run: node scripts/build-apps.cjs
+      - run: node tests/budget.cjs && node tests/budget.cjs build-apps
+      - name: Serve the three applications with Nginx, release one and roll it back
+        run: |
+          command -v nginx || { sudo apt-get update -qq && sudo apt-get install -y -qq nginx-light; }
+          node tests/apps-server.cjs
       - name: Exercise built workspace with synthetic API responses
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.56.1 axe-core@4.10.3
           export CHROME_PATH="$(command -v google-chrome)"
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/workspace-browser.cjs
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/accessibility.cjs
+      - name: Repeat it with the three applications and walk between them
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          BUILD=build-apps node tests/workspace-browser.cjs
+          BUILD=build-apps node tests/accessibility.cjs
+          node tests/apps-browser.cjs

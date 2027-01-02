@@ -3,7 +3,7 @@ import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Field, TextInput, TextArea, Loader } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput, TextArea, Loader } from "@/components/panel/ui";
 
 export default function LegalAdmin() {
   const [pages, setPages] = useState<AdminLegalPage[] | null>(null);

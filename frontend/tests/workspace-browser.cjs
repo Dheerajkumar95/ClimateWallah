@@ -1,9 +1,7 @@
 // Production bundle, synthetic API responses, no accounts or outbound mail.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const fs=require('node:fs/promises');
-const path=require('node:path');
-const root=path.resolve('build');
+const served=require('./served.cjs')();
 const project={id:'p',name:'Green business centre',status:'under_review',project_type:'Commercial',occupancy_type:'owner'};
 const longProject={...project,name:'Green business centre · '+ 'CommercialTower'.repeat(5),claimed_total:20,total_max:100,band:'Uncertified'};
 const row={id:'water',code:'WC 1',name:'Water management',mandatory:false,max_points:4};
@@ -125,9 +123,7 @@ async function run(){
           if(p==='/api/collaboration/p/correction/water')submitted=r.request().postDataJSON().reply==='Updated plan';
           return r.fulfill({json:data[p]||{}});
         }
-        let file=path.resolve(root,'.'+p);
-        if(!file.startsWith(root+path.sep))return r.abort();
-        try{await fs.access(file);}catch{file=path.join(root,'index.html');}
+        const file=served(p);
         return r.fulfill({path:file});
       });
       async function check(name){

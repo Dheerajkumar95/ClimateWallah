@@ -1,6 +1,6 @@
 import {SearchField} from "@/theme/Controls";
 import PortfolioInsights from "@/workspace/PortfolioInsights";
-import {Invitations} from "@/portal/pages/Room";
+import {Invitations} from "@/collaboration/Room";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PlusCircle, Loader2, ArrowRight } from "lucide-react";

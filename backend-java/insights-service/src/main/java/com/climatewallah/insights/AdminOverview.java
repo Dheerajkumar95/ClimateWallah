@@ -35,7 +35,7 @@ final class AdminOverview {
 
     AdminOverview(MongoClient client,@Value("${cw.views.database}") String name,
                   @Value("${cw.views.identity-port:18081}") int port) {
-        if (!name.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Isolated preview required");
+        com.climatewallah.platform.web.Databases.writable(name,"views");
         cert=client.getDatabase(name.replace("cw_views_","cw_cert_"));
         energy=client.getDatabase(name.replace("cw_views_","cw_energy_"));
         pay=client.getDatabase(name.replace("cw_views_","cw_pay_"));

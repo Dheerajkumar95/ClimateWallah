@@ -54,21 +54,21 @@ final class Billing implements AutoCloseable {
             @Value("${cw.pay.identity-port:18081}") int port,@Value("${cw.pay.fixture-port:0}") int fixture,
             @Value("${CW_PAY_PREVIEW_KEY:}") String secret,@Value("${CW_PAY_PREVIEW_X_SECRET:}") String payoutSecret,
             org.springframework.core.env.Environment env){
-        if(!database.matches("cw_pay_preview_[a-z0-9_]{1,24}")||!uri.matches("mongodb://(127[.]0[.]0[.]1|localhost):[0-9]{1,5}/?"))
-            throw new IllegalArgumentException("Local preview database required");
+        Databases.writable(database,"pay");
+        // Payment records stay on this machine. The access data of the database may stand in the address.
+        if(!uri.matches("mongodb://([^@/,]+@)?(127[.]0[.]0[.]1|localhost):[0-9]{1,5}(/[?a-zA-Z0-9=&]*)?"))throw new IllegalArgumentException("Local database required");
         key=Base64.getDecoder().decode(secret);
         this.payoutSecret=payoutSecret;
         sessions=new SessionClient(port,SessionClient.Target.PAYMENTS);
         gateway=new Gateway(fixture);
         client=Mongo.open(uri);
         db=client.getDatabase(database);
-        String suffix=database.substring("cw_pay_preview_".length());
-        identity=client.getDatabase("cw_identity_preview_"+suffix);
+        identity=client.getDatabase(Databases.neighbor(database,"identity"));
         users=identity.getCollection("users");
         letters=new Letters(new Mailer(env),db,users);
-        cert=client.getDatabase("cw_cert_preview_"+suffix);
-        energy=client.getDatabase("cw_energy_preview_"+suffix);
-        views=client.getDatabase("cw_views_preview_"+suffix);
+        cert=client.getDatabase(Databases.neighbor(database,"cert"));
+        energy=client.getDatabase(Databases.neighbor(database,"energy"));
+        views=client.getDatabase(Databases.neighbor(database,"views"));
         settings=db.getCollection("marketplace_settings");
         orders=db.getCollection("payment_orders");
         earnings=db.getCollection("reviewer_earnings");

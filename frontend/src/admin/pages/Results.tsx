@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { TableScroll } from "@/theme/TableScroll";
 import { Eye } from "lucide-react";
 import { api } from "@/lib/api";
-import { PageHead, Details, Modal, Loader, Empty } from "@/admin/components/ui";
+import { PageHead, Details, Modal, Loader, Empty } from "@/components/panel/ui";
 
 export function AssessmentResults() {
   const [data, setData] = useState<{items: AssessmentSubmission[]} | null>(null);

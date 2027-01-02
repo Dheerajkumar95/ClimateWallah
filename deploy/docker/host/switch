@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Chooses what the public address shows: fastapi, java or maintenance. Run as root on the server, only after the owner's approval.
+#   switch STATE        sets /etc/nginx/climatewallah/active.conf, tests the settings and reloads Nginx
+# The HTTPS server block contains one line instead of its locations: include /etc/nginx/climatewallah/active.conf;
+set -euo pipefail
+dir=${CW_NGINX_DIR:-/etc/nginx/climatewallah}
+state=${1:-}
+[[ $state =~ ^(fastapi|java|maintenance)$ ]] || { echo 'Use: switch fastapi|java|maintenance' >&2; exit 2; }
+[[ -f $dir/$state.conf ]] || { echo "$dir/$state.conf is missing" >&2; exit 1; }
+before=$(readlink "$dir/active.conf" || true)
+place() { ln -s "$1" "$dir/active.next" && mv -T "$dir/active.next" "$dir/active.conf"; }
+rm -f "$dir/active.next"
+place "$state.conf"
+if ! ${CW_NGINX:-nginx} -t; then
+  # A wrong file must not wait for the next restart of Nginx.
+  if [[ -n $before ]]; then place "$before"; else rm -f "$dir/active.conf"; fi
+  echo 'The settings are not valid. Nothing was changed.' >&2
+  exit 1
+fi
+${CW_NGINX:-nginx} -s reload
+echo "The public address now shows: $state (before: ${before%.conf})"

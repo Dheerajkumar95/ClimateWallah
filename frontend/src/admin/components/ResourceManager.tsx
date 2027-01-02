@@ -5,7 +5,7 @@ import { TableScroll } from "@/theme/TableScroll";
 import { Plus, Pencil, Trash2, Search, Upload, Loader2 } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import { toast } from "sonner";
-import { PageHead, Btn, Field, TextInput, TextArea, Select, Toggle, Modal, ConfirmDialog, ImagePicker, TagsEditor, Loader, Empty } from "./ui";
+import { PageHead, Btn, Field, TextInput, TextArea, Select, Toggle, Modal, ConfirmDialog, ImagePicker, TagsEditor, Loader, Empty } from "@/components/panel/ui";
 
 function DocumentField({ label, value, onChange }: {label: string; value?: string; onChange: (url: string) => void}) {
   const [up, setUp] = useState(false);

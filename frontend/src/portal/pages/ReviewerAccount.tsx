@@ -3,9 +3,9 @@ import type {Notice, PerformanceReport, ProfessionalAccount} from "@/types/porta
 import type {LucideIcon} from "lucide-react";
 import type { ApiFailure } from "@/lib/api";
 import EarningTerms from "@/workspace/EarningTerms";
-import {AuditorCredentials} from "@/energy/AuditorOnboarding";
+import {AuditorCredentials} from "@/energy/Credentials";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Btn, PageHead } from "@/admin/components/ui";
+import { Btn, PageHead } from "@/components/panel/ui";
 import { TableScroll } from "@/theme/TableScroll";
 import {
   AlertCircle, Banknote, Bell, CalendarClock, CheckCircle2, CreditCard, IndianRupee,

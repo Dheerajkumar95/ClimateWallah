@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { API, api, apiError } from "@/lib/api";
-import { PageHead, Btn, Field, TextInput } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput } from "@/components/panel/ui";
 
 const PROJECT_TYPES = ["Residential", "Commercial", "Hotel", "Hospital"];
 

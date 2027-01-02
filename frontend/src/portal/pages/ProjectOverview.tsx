@@ -1,7 +1,7 @@
 import type {ProjectAssessment} from "@/types/portal";
 import DraftWork from "@/workspace/DraftWork";
-import AwardPanel from "./AwardPanel";
-import Room from "@/portal/pages/Room";
+import AwardPanel from "@/collaboration/AwardPanel";
+import Room from "@/collaboration/Room";
 import { DeleteDraft } from "./ProjectTools";
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";

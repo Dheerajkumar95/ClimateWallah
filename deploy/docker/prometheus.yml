@@ -1,0 +1,16 @@
+# The targets of this setup. The rules are those of backend-java/monitoring.
+global: {scrape_interval: 30s, evaluation_interval: 30s}
+rule_files: [alerts.yml]
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ['127.0.0.1:9093']}]
+scrape_configs:
+  - job_name: climatewallah
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - {targets: ['127.0.0.1:19081'], labels: {service: identity}}
+      - {targets: ['127.0.0.1:19082'], labels: {service: public}}
+      - {targets: ['127.0.0.1:19083'], labels: {service: certification}}
+      - {targets: ['127.0.0.1:19084'], labels: {service: energy}}
+      - {targets: ['127.0.0.1:19086'], labels: {service: payments}}
+      - {targets: ['127.0.0.1:19089'], labels: {service: insights}}

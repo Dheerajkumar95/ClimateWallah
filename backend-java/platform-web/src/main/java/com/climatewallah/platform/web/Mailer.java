@@ -21,15 +21,20 @@ public class Mailer {
         return !recipient.isBlank() && Arrays.stream(setting.split(",")).map(String::strip).anyMatch(recipient::equalsIgnoreCase);
     }
 
+    /** The list named by the setting, or everyone in a release that is open to the public. */
+    public static boolean audience(Environment env,String setting,String recipient) {
+        return Databases.everyone(env) ? !recipient.isBlank() : listed(env.getProperty(setting,""),recipient);
+    }
+
     /** Notices are sent only when mail is switched on and complete. Codes have their own rule in the identity service. */
     public boolean enabled() {
         return env.getProperty("EMAIL_ENABLED",Boolean.class,false)
                 && java.util.stream.Stream.of("SMTP_HOST","SMTP_USERNAME","SMTP_PASSWORD").noneMatch(k -> env.getProperty(k,"").isBlank());
     }
 
-    /** The preview services never write to a person who is not on the list. */
+    /** Without an open audience the services never write to a person who is not on the list. */
     public boolean permitted(String recipient) {
-        return listed(env.getProperty("CW_MAIL_PREVIEW_RECIPIENT",""),recipient);
+        return audience(env,"CW_MAIL_PREVIEW_RECIPIENT",recipient);
     }
 
     /** The desk that receives enquiries of visitors. */

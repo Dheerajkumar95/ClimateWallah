@@ -21,13 +21,13 @@ final class SmsCodes {
     private final Billing b;
     private final List<SmsProvider> companies;
     private final boolean fixture;
-    private final String recipients;
+    private final org.springframework.core.env.Environment env;
 
-    SmsCodes(Billing b,List<SmsProvider> companies,@Value("${cw.pay.fixture-port:0}") int fixture,@Value("${CW_SMS_PREVIEW_RECIPIENT:}") String recipients) {
+    SmsCodes(Billing b,List<SmsProvider> companies,@Value("${cw.pay.fixture-port:0}") int fixture,org.springframework.core.env.Environment env) {
         this.b=b;
         this.companies=companies;
         this.fixture=fixture>0;
-        this.recipients=recipients;
+        this.env=env;
     }
 
     private Document settings() { return Objects.requireNonNullElseGet(b.settings.find(eq("id",ID)).first(),Document::new); }
@@ -77,8 +77,8 @@ final class SmsCodes {
 
     private SmsProvider ready(Document s,String phone) {
         check(yes(s,"enabled"),CONFLICT,"Mobile verification is switched off.");
-        // Until the go-live only listed numbers can receive a message.
-        check(fixture || Mailer.listed(recipients,phone),SERVICE_UNAVAILABLE,"SMS is not available in this environment.");
+        // Only listed numbers can receive a message, until CW_MAIL_AUDIENCE opens the release to everyone.
+        check(fixture || Mailer.audience(env,"CW_SMS_PREVIEW_RECIPIENT",phone),SERVICE_UNAVAILABLE,"SMS is not available in this environment.");
         return company(s.get("provider")).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(SERVICE_UNAVAILABLE));
     }
 

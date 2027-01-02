@@ -1,3 +1,5 @@
+The site, the portal and the administration can be built and released separately: `npm run build:apps`. See [Separate frontend applications](../docs/frontend/microfrontends.md). `npm start` and `npm run build` use the single application.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

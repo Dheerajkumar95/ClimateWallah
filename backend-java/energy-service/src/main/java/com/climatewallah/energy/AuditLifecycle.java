@@ -33,10 +33,8 @@ final class AuditLifecycle {
         this.activity=activity;
         this.analysis=analysis;
         this.db=db;
-        if (ids.isBlank()) ids=db.getName().replaceFirst("cw_energy_preview_","cw_identity_preview_");
-        if (billing.isBlank()) billing=db.getName().replaceFirst("cw_energy_preview_","cw_pay_preview_");
-        if (!ids.matches("cw_identity_preview_[a-z0-9_]{1,30}") || !billing.matches("cw_pay_preview_[a-z0-9_]{1,24}"))
-            throw new IllegalArgumentException("Preview databases required");
+        ids=com.climatewallah.platform.web.Databases.writable(ids.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"identity"):ids,"identity");
+        billing=com.climatewallah.platform.web.Databases.writable(billing.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"pay"):billing,"pay");
         identity=client.getDatabase(ids);
         pay=client.getDatabase(billing);
         users=identity.getCollection("users");

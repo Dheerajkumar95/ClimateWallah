@@ -27,7 +27,7 @@ final class ContentStore {
     private final CatalogCache cache;
 
     ContentStore(MongoDatabase db, CatalogCache cache) {
-        if (!db.getName().startsWith("cw_public_preview_")) throw new IllegalArgumentException("Preview writes only");
+        com.climatewallah.platform.web.Databases.writable(db.getName(),"public");
         this.db = db;
         this.cache = cache;
         for (var name : ContentAdmin.COLLECTIONS) {

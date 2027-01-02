@@ -4,13 +4,13 @@ import type { ApiFailure } from "@/lib/api";
 import {Handover,AssignmentHistory} from "@/workspace/Handover";
 import {SearchField} from "@/theme/Controls";
 import PortfolioInsights from "@/workspace/PortfolioInsights";
-import AwardPanel from "@/portal/pages/AwardPanel";
-import Room from "@/portal/pages/Room";
+import AwardPanel from "@/collaboration/AwardPanel";
+import Room from "@/collaboration/Room";
 import React, { useEffect, useState } from "react";
 import { Download, Eye, Gavel, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
-import { Btn, Field, TextInput } from "@/admin/components/ui";
+import { Btn, Field, TextInput } from "@/components/panel/ui";
 import { api, apiError } from "@/lib/api";
 import { Empty, InfoItem, ModalShell, Spin, Table } from "./PortalUi";
 

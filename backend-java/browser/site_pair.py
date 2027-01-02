@@ -3,6 +3,7 @@ import base64
 import datetime
 import http.client
 import ipaddress
+import json
 import mimetypes
 import re
 import socketserver
@@ -45,11 +46,24 @@ def certificate(folder):
     return public, context
 
 
+AREAS = json.loads((Path(__file__).resolve().parents[2] / 'frontend/src/apps/areas.json').read_text())
+
+
+def homes(build):
+    """The folder with index.html of every application. The single build has one folder for all of them."""
+    if not (Path(build) / '_apps').is_dir():
+        return dict.fromkeys(AREAS, Path(build).resolve())
+    found = {app: [page.parent for page in Path(build).resolve().glob(f'_apps/{app}/*/index.html')] for app in AREAS}
+    if wrong := [app for app, folders in found.items() if len(folders) != 1]:
+        raise SystemExit(f'{build} must hold exactly one release of {wrong}.')
+    return {app: folders[0] for app, folders in found.items()}
+
+
 class Site:
     """Serves the build and passes /api to the service that owns the operation. Nothing else is reachable."""
 
     def __init__(self, build, tls):
-        self.build = Path(build).resolve()
+        self.build, self.homes = Path(build).resolve(), homes(build)
         self.locate = None
         self.down = False
         outer = self
@@ -89,9 +103,12 @@ class Site:
                     link.close()
 
             def page(self):
-                file = (outer.build / self.path.split('?')[0].lstrip('/')).resolve()
+                # The same choice as in deploy/nginx-frontends.conf.
+                path = self.path.split('?')[0]
+                app = next((name for name, parts in AREAS.items() if path.split('/')[1].lower() in parts), 'site')
+                file = ((outer.homes['site'] if path.startswith('/images/') else outer.build) / path.lstrip('/')).resolve()
                 if not file.is_relative_to(outer.build) or not file.is_file():
-                    file = outer.build / 'index.html'
+                    file = outer.homes[app] / 'index.html'
                 kind = mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
                 self.reply(200, [('Content-Type', kind)], file.read_bytes())
 

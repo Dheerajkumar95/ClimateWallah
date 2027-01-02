@@ -103,8 +103,8 @@ class MigrationTest {
                 for (var row : Reconcile.run(db)) found.put(row.check() + " " + row.subject().split(" ")[0], List.of(row.total(), row.problems()));
 
                 assertEquals(before, db.runCommand(new Document("dbHash", 1)).get("md5"));
-                assertEquals(List.of(2L, 2L), found.get("OWNER users->unresolved"));
-                assertEquals(List.of(2L, 0L), found.get("OWNER certification_projects->cw_cert"));
+                assertEquals(List.of(2L, 0L), found.get("OWNER users->identity"));
+                assertEquals(List.of(2L, 0L), found.get("OWNER certification_projects->cert"));
                 assertEquals(List.of(2L, 1L), found.get("DUPLICATE_ID certification_projects"));
                 assertEquals(List.of(1L, 0L), found.get("FILE_DIGEST uploads_fs"));
                 assertEquals(List.of(2L, 1L), found.get("FILE_DIGEST energy_files"));

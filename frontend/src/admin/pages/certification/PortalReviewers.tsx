@@ -4,7 +4,7 @@ import type { ApiFailure } from "@/lib/api";
 import React, { useEffect, useState } from "react";
 import { Eye, KeyRound, Loader2, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { PageHead, Btn, Field, TextInput } from "@/admin/components/ui";
+import { PageHead, Btn, Field, TextInput } from "@/components/panel/ui";
 import { api, apiError } from "@/lib/api";
 import { Empty, InfoItem, ModalShell, Spin, Table } from "./PortalUi";
 

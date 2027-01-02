@@ -1,5 +1,5 @@
 import type {AttachedFile, HistoryEntry} from "@/types/collaboration";
-import {Panel} from "./Team";
+import {Panel} from "@/theme/Controls";
 import React,{useEffect,useState} from "react";
 import {api,API,apiError,resolveUploadUrl} from "@/lib/api";
 import {ChevronDown,FileText,History} from "lucide-react";

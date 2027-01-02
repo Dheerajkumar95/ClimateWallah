@@ -55,6 +55,17 @@ export function AuthProvider({ children }:React.PropsWithChildren) {
     return () => { invalidate(); off(); window.removeEventListener('cw:expired',expire); };
   }, [check,clear,expire,invalidate]);
   useEffect(() => {
+    // Back and forward can bring a whole page out of the memory of the browser. It missed every sign-out since then.
+    const restored = (event:PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (!current.current) { check(); return; }
+      document.documentElement.style.visibility = 'hidden';
+      window.location.reload();
+    };
+    window.addEventListener('pageshow',restored);
+    return () => window.removeEventListener('pageshow',restored);
+  }, [check]);
+  useEffect(() => {
     if (!unavailable) return;
     const timer = setInterval(check,15000);
     window.addEventListener('online',check);

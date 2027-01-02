@@ -193,7 +193,8 @@ def inventory(root):
     require(package["scripts"].get("prebuild") == "npm run typecheck", "Prebuild must check types")
     require(config["compilerOptions"].get("allowJs") is False, "Keep allowJs off")
     typescript_only(src)
-    paths = re.findall(r'<Route\s+path="([^"]+)"', (src / "App.tsx").read_text())
+    routes = "".join((src / "apps" / app / "routes.tsx").read_text() for app in ("site", "admin", "portal"))
+    paths = re.findall(r'<Route\s+path="([^"]+)"', routes)
     typed = re.findall(r'^\s*"(/[^"]+)":', (src / "lib/workspace.ts").read_text(), re.M)
     require(typed and paths, "Missing frontend contracts")
     for path in typed:

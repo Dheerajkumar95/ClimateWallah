@@ -8,6 +8,8 @@ on:
       - 'frontend/package.json'
       - 'frontend/package-lock.json'
       - 'frontend/tsconfig.json'
+      - 'frontend/scripts/**'
+      - 'frontend/tests/**'
       - 'tools/phase01/**'
       - 'docs/phase01/**'
       - '.github/workflows/phase01-architecture.yml'
@@ -43,5 +45,5 @@ jobs:
       - run: node tools/phase01/frontend.cjs
       - run: npm run typecheck
         working-directory: frontend
-      - run: node --test tests/session-policy.test.mjs tests/errors.test.mjs tests/principal.test.cjs tests/overview.test.cjs
+      - run: node --test tests/session-policy.test.mjs tests/errors.test.mjs tests/principal.test.cjs tests/overview.test.cjs tests/apps-boundaries.test.cjs
         working-directory: frontend

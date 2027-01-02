@@ -1,7 +1,7 @@
 import React, {useState} from "react";
 import {toast} from "sonner";
 import {api, apiError} from "@/lib/api";
-import {Details} from "@/admin/components/ui";
+import {Details} from "@/components/panel/ui";
 import {Input} from "./parts";
 import type {KycBank} from "./kyc";
 

@@ -1,7 +1,7 @@
 import type {Answer, Answers, Evidence, SectionAssessment, SectionCriterion} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
-import {ItemHistory} from "./Updates";
-import Worksheet from "./Worksheet";
+import {ItemHistory} from "@/collaboration/Updates";
+import Worksheet from "@/collaboration/Worksheet";
 import React, {
   useCallback,
   useEffect,

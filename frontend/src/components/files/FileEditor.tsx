@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
+import {ask as question, askDiscard} from "@/theme/ask";
 import {createPortal} from "react-dom";
 import {
   ArrowUpRight, Circle, Crop, EyeOff, FilePlus2, Highlighter, MoveVertical, Pencil, RotateCcw, RotateCw, Sparkles, Square,
@@ -95,8 +96,8 @@ export default function FileEditor<Saved>({base, file, others = [], close, onSav
     if (last?.action === "insert" || last?.action === "move") setPage(1);
     setSteps(rest);
   };
-  const leave = () => {
-    if (!busy && (!steps.length || window.confirm("Close without saving your changes?"))) close();
+  const leave = async () => {
+    if (!busy && (!steps.length || await askDiscard("Close without saving your changes?"))) close();
   };
 
   const position = (event: React.PointerEvent): Point => {
@@ -224,7 +225,7 @@ export default function FileEditor<Saved>({base, file, others = [], close, onSav
           {steps.length ? <ol>{view?.changes.map((change, i) => <li key={i}>{change}</li>)}</ol> : <p>No changes yet.</p>}
           {!!steps.length && button("Undo last change", Undo2, undo)}
           {!!file.edited?.changes.length && !steps.length && <button type="button" disabled={disabled}
-            onClick={() => window.confirm("Go back to the original file? The edited version will be replaced.") && send("/edit/restore", {}, "Original restored")}>Restore the original</button>}
+            onClick={async () => {if (await question({title: "Go back to the original file?", message: "The edited version will be replaced.", action: "Restore the original", danger: true})) send("/edit/restore", {}, "Original restored");}}>Restore the original</button>}
         </section>
       </aside>
     </div>

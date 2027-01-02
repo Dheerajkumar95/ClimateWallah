@@ -12,7 +12,7 @@ const EnergyWorkspace = require('../EnergyWorkspace').default;
 jest.mock('@/lib/api', () => ({api: {get: jest.fn(), post: jest.fn()}, apiError: (value: unknown) => value}));
 jest.mock('@/context/AuthContext', () => ({useSession: () => ({user: {id: 'client-a', role: 'client'}})}));
 jest.mock('../AdvancedEnergy', () => ({__esModule: true, default: () => null, ActionPlans: () => null}));
-jest.mock('../AuditorOnboarding', () => ({AuditorCredentials: () => null}));
+jest.mock('../Credentials', () => ({AuditorCredentials: () => null}));
 jest.mock('../EnergyTools', () => ({AuditorAdministration: () => null, ProfessionalReview: () => null, ProjectMessages: () => null, ProjectVisits: () => null, Tariffs: () => null}));
 jest.mock('../AuditBuildingData', () => ({__esModule: true, default: ({audit}: {audit: {id: string}}) => <div data-testid="building-data">Building data for {audit.id}</div>}));
 jest.mock('../MonthlyBills', () => ({__esModule: true, default: () => <div>Monthly bill details</div>}));
