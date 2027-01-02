@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# The whole application on a developer's own computer, with invented people and projects. See docs/local-setup.md.
+#
+#   local start          builds what changed, fills an empty database with the sample records the first time, and starts
+#   local build PART     after a change: java, ai, web or apps. Then it runs with the change
+#   local stop           stops everything. The records stay
+#   local status | logs [SERVICE]
+#   local reset          deletes the local records. The next start makes new ones
+#
+# Everything lies in .local of the repository, which Git ignores. Nothing here reaches the live site, and no mail is sent.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$root/.local
+run=local1
+site=http://localhost:8088
+password=Local-Test-2027
+export CW_SETTINGS=$work/settings.env
+fail() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
+say() { printf '\n== %s\n' "$*"; }
+cw() { "$here/cw" "$@"; }
+docker info > /dev/null 2>&1 || fail 'Docker does not run. Start Docker Desktop first'
+
+settings() {
+  [[ -f $CW_SETTINGS ]] && return 0
+  mkdir -p "$work/frontends" "$work/backups"
+  cw init > /dev/null
+  sed -i.bak -e "s|^CW_RUN=.*|CW_RUN=$run|" -e "s|^CW_SITE_URL=.*|CW_SITE_URL=$site|" -e "s|^CW_FRONTENDS_DIR=.*|CW_FRONTENDS_DIR=\"$work/frontends\"|" \
+    -e "s|^CW_BACKUP_DIR=.*|CW_BACKUP_DIR=\"$work/backups\"|" "$CW_SETTINGS"
+  rm -f "$CW_SETTINGS.bak"
+}
+
+build() {
+  local part log=$work/build.log
+  : > "$log"
+  for part in "$@"; do
+    printf '      %s ... ' "$part"
+    # Each build of the pages is a release of its own. Here only the newest is of use.
+    [[ $part != apps ]] || rm -rf "$work/frontends/_apps"
+    if cw build "$part" >> "$log" 2>&1; then echo done; else tail -n 30 "$log"; fail "the build of $part failed. The whole text is in $log"; fi
+  done
+}
+
+# The former application makes the sample records, in the database that the import reads.
+samples() {
+  local image owner box=climatewallah-$run-samples
+  image=climatewallah/ai:$(git -C "$here" rev-parse --short=12 HEAD)
+  owner=$(sed -n 's/^CW_OWNER_PASSWORD=//p' "$CW_SETTINGS")
+  docker rm -f "$box" > /dev/null 2>&1 || true
+  docker run -d --name "$box" --network "container:climatewallah-$run-pod-1" \
+    -e MONGO_URL="mongodb://owner:$owner@127.0.0.1:27017/?authSource=admin&replicaSet=cw" -e DB_NAME="cw_snapshot_$run" \
+    -e FRONTEND_URL="$site" -e CORS_ORIGINS="$site" -e JWT_SECRET="$(openssl rand -hex 48)" -e EMAIL_ENABLED=false \
+    -e ADMIN_LOGIN_ID=admin -e ADMIN_EMAIL=admin@example.com -e ADMIN_INITIAL_PASSWORD="$password" \
+    -e CW_DEMO_SEED_ENABLED=true -e CW_DEMO_CLIENT_PASSWORD="$password" -e CW_DEMO_AUDITOR_PASSWORD="$password" -e CW_DEMO_REVIEWER_PASSWORD="$password" \
+    "$image" python -m uvicorn server:app --host 127.0.0.1 --port 8000 > /dev/null
+  for _ in $(seq 60); do
+    docker exec "$box" python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" 2> /dev/null && break
+    sleep 1
+  done
+  docker exec "$box" python demo_seed.py seed --apply > "$work/samples.log" 2>&1 || { docker logs --tail 20 "$box"; tail -n 20 "$work/samples.log"; docker rm -f "$box" > /dev/null; fail 'the sample records could not be made'; }
+  docker rm -f "$box" > /dev/null
+}
+
+start() {
+  cw release all > /dev/null
+  cw start > "$work/start.log" 2>&1 || { tail -n 20 "$work/start.log"; fail 'not every part started. Look at: local logs'; }
+  cat <<END
+
+== READY: $site
+   Administration   $site/admin/login    admin
+   Client           $site/portal/login   client1@gmail.com
+   Reviewer         $site/portal/login   reviewer1@gmail.com
+   Energy auditor   $site/portal/login   auditor1@gmail.com
+   Password of all  $password
+   Stop             deploy/docker/local stop
+END
+}
+
+case ${1:-} in
+  start)
+    settings
+    say 'Build. The first time takes 15 to 30 minutes, later only what changed'
+    build ai web java apps
+    cw database > /dev/null
+    docker exec "climatewallah-$run-mongo-1" bash /cw/mongo.sh names > "$work/names"
+    if ! grep -qx "cw_identity_release_$run" "$work/names"; then
+      say 'Sample records'
+      samples
+      cw import > "$work/import.log" 2>&1 || { tail -n 20 "$work/import.log"; fail 'the sample records were not accepted. Try: local reset, then local start'; }
+    fi
+    start ;;
+  build)
+    [[ ${2:-} =~ ^(java|ai|web|apps)$ ]] || fail 'name java, ai, web or apps'
+    [[ -f $CW_SETTINGS ]] || fail 'run first: local start'
+    build "$2"
+    start ;;
+  stop|status) cw "$1" ;;
+  logs) shift; cw logs "$@" ;;
+  reset)
+    read -r -p 'This deletes the records on this computer. Type RESET to go on: ' answer
+    [[ $answer == RESET ]] || fail 'nothing was deleted'
+    docker compose -p "climatewallah-$run" --profile tools --profile monitoring down -v --timeout 20 2> /dev/null || docker ps -aq --filter "name=^climatewallah-$run-" | xargs -r docker rm -fv
+    docker volume ls -q --filter "name=^climatewallah-${run}_" | xargs -r docker volume rm > /dev/null
+    echo 'Deleted. The next "local start" makes new sample records.' ;;
+  *) sed -n '2,11p' "$0" | cut -c3-; exit 2 ;;
+esac

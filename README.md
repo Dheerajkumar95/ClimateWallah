@@ -127,38 +127,13 @@ Defaults are database-backed and editable from the Admin Billing page:
 
 ## Local setup
 
-Use Python 3.11 or 3.12, Node.js 20 LTS, npm, and MongoDB 7+.
-
-### Backend
+Step by step for a new team member: [docs/local-setup.md](docs/local-setup.md). In short, with Docker:
 
 ```bash
-cd backend
-python -m venv venv
-
-# Windows PowerShell
-./venv/Scripts/Activate.ps1
-
-# macOS/Linux
-source venv/bin/activate
-
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-cp .env.example .env
-python -m uvicorn server:app --reload --host 127.0.0.1 --port 8000
+deploy/docker/local start
 ```
 
-Health check: `http://127.0.0.1:8000/api/health`
-
-### Frontend
-
-```bash
-cd frontend
-npm install --legacy-peer-deps
-cp .env.example .env
-npm start
-```
-
-Open `http://localhost:3000`.
+Open `http://localhost:8088`.
 
 ## Environment configuration
 

@@ -44,6 +44,17 @@ function makeDevServerV5Compatible(devServerConfig) {
     };
   }
 
+  // "npm run start:local": the pages come from this server and the data from the local installation. See docs/local-setup.md.
+  if (process.env.CW_API) {
+    compatibleConfig.proxy = [{
+      context: ["/api"],
+      target: process.env.CW_API,
+      changeOrigin: true,
+      // The services accept changes only from their own address.
+      onProxyReq: (request) => { if (request.getHeader("origin")) request.setHeader("origin", process.env.CW_API); },
+    }];
+  }
+
   compatibleConfig.onListening = (devServer) => {
     devServer.close ??= (callback) => devServer.stopCallback(callback);
 

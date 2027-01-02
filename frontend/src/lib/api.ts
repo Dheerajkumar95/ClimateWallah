@@ -5,7 +5,7 @@ import axios, {type AxiosError} from "axios";
 
 const runtimeDefault =
   typeof window !== "undefined"
-    ? (!["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? (process.env.NODE_ENV === "production" || !["localhost", "127.0.0.1"].includes(window.location.hostname)
         ? window.location.origin
         : `${window.location.protocol}//${window.location.hostname}:8000`)
     : "http://127.0.0.1:8000";

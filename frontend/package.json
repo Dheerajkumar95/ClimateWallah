@@ -63,6 +63,7 @@
   },
   "scripts": {
     "start": "craco start",
+    "start:local": "CW_API=http://localhost:8088 REACT_APP_BACKEND_URL=http://localhost:3000 REACT_APP_FILE_EDITING=true REACT_APP_PROFESSIONAL_KYC=true craco start",
     "build": "craco build",
     "build:apps": "npm run typecheck && node scripts/build-apps.cjs",
     "test": "craco test",
