@@ -64,9 +64,10 @@ export default function PortalLogin() {
             New client?{" "}
             <Link to="/portal/register" className="text-[var(--cw-ink)] font-semibold hover:underline" data-testid="go-register-link">Create an account</Link>
           </p>
-          <div className="my-5 flex items-center gap-3 text-xs text-[var(--cw-muted)]"><span className="h-px flex-1 bg-[var(--cw-line)]" />OR<span className="h-px flex-1 bg-[var(--cw-line)]" /></div>
-          <Link to="/portal/reviewer-register" className="cw-control cw-control-secondary w-full">Become a Reviewer</Link>
-          <Link to="/portal/auditor-register" className="cw-control cw-control-secondary mt-3 w-full">Become an Energy Auditor</Link>
+          <p className="mt-3 text-center text-sm text-[var(--cw-muted)]">
+            Reviewer or energy auditor?{" "}
+            <Link to="/professional" className="font-semibold text-[var(--cw-ink)] hover:underline" data-testid="go-professional-link">Apply here</Link>
+          </p>
         </div>
         <p className="text-xs text-[var(--cw-muted)] text-center mt-6">Admin access is invitation-only. Reviewer profiles require verification.</p>
       </div>

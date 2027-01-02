@@ -42,17 +42,15 @@ def register(w, actor, role, email, name):
         w.press(actor, 'Commercial')
         w.press(actor, 'IGBC')
     else:
-        w.write(actor, name=name, email=email, qualification='BE Electrical', credential='BEE-1001', specialization='HVAC', city='Pune')
-        field('Mobile number').fill('98765 43211')
+        w.write(actor, Full_name=name, Email=email, Phone='98765 43211', City='Pune', Qualification='BE Electrical', Auditor_credential='BEE-1001', Specialisation='HVAC',
+                Password=CHOSEN, Confirm_password=CHOSEN)
     field('Alternate mobile number').fill('98765 43219')
     field('Gender').select_option('female')
     check(field('Citizenship').input_value() == 'Indian', 'The citizenship is not prepared.')
     w.step(f'{role} form with the new questions', actor)
     w.press(actor, 'Send verification code')
     page.locator('input[inputmode=numeric]').fill(w.code(email))
-    if role == 'auditor':
-        page.locator('input[type=password]').fill(CHOSEN)
-    w.press(actor, 'Verify email' if role == 'reviewer' else 'Verify & create application')
+    w.press(actor, 'Verify email')
     page.wait_for_url(f'**/{role}/account')
     w.step(f'{role} account opens and asks for the verification', actor)
     w.press(actor, 'Continue verification', role='link')

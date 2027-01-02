@@ -135,6 +135,20 @@ def professional(w):
         page.get_by_test_id(button).click()
         page.wait_for_url('**' + address)
         page.locator('form').first.wait_for()
+    w.go('visitor', '/portal/login')
+    check(not page.get_by_role('link', name='Become').count(), 'The sign-in page still has the former buttons.')
+    page.get_by_test_id('go-professional-link').click()
+    page.get_by_test_id('professional-page').wait_for()
+    for size in (WIDE, PHONE):
+        page.set_viewport_size(size)
+        seen = {}
+        for role in ('reviewer', 'auditor'):
+            w.go('visitor', f'/portal/{role}-register')
+            page.get_by_role('button', name='Send verification code').wait_for()
+            seen[role] = page.evaluate("[...document.querySelectorAll('h1, form h2, form > button')].map(n => [n.textContent, n.getBoundingClientRect().left, n.getBoundingClientRect().width])")
+            check(page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'The {role} application is wider than the screen.')
+            w.step(f"{role} application {size['width']}", 'visitor')
+        check(seen['reviewer'] == seen['auditor'], f'The two applications do not look alike: {seen}')
 
     first = w.ident('user', 'reviewer', 1)
     w.set('users', {'id': first}, {'$set': dict(phone='9000000001', city='Pune', organization='Sample Consultants', experience_years=9, specialisation='Green buildings and water',
