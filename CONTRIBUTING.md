@@ -4,6 +4,8 @@
 
 ## For developers
 
+First time: [set up the project on your computer](docs/local-setup.md).
+
 1. Start from the newest `main` with a branch for one topic:
    ```bash
    git switch main && git pull

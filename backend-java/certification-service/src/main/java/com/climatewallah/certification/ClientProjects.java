@@ -55,7 +55,7 @@ final class ClientProjects {
     private String clientId(String token) {
         if (token == null || token.length() > 4096 || !token.matches("[a-zA-Z0-9_.-]+"))
             throw new ResponseStatusException(UNAUTHORIZED);
-        var request = HttpRequest.newBuilder(identity).timeout(Duration.ofSeconds(3))
+        var request = HttpRequest.newBuilder(identity).timeout(Duration.ofSeconds(6))
                 .header("Authorization","Bearer " + token).GET().build();
         try {
             var result = client.send(request,HttpResponse.BodyHandlers.ofString());
