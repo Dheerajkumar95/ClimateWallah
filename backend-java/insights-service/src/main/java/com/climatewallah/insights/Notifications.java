@@ -22,7 +22,7 @@ class NotificationStore {
 
     @Bean
     MongoCollection<Document> notices(MongoClient client,@Value("${cw.views.database}") String name) {
-        if (!name.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Preview only");
+        com.climatewallah.platform.web.Databases.writable(name,"views");
         var rows = client.getDatabase(name).getCollection("notifications");
         rows.createIndex(new Document("user_id",1).append("created_at",-1));
         rows.createIndex(new Document("user_id",1).append("read",1));

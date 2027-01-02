@@ -1,0 +1,9 @@
+# A failed run is visible with systemctl --failed. Connect OnFailure= to the receiver that the owner chooses.
+[Unit]
+Description=Backup of ClimateWallah on Java
+Requires=docker.service
+After=climatewallah-java.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/climatewallah/deploy/docker/cw backup

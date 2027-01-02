@@ -8,7 +8,7 @@ import org.bson.RawBsonDocument;
 import java.util.*;
 
 public final class Migration {
-    enum Mode { PLAN, RECONCILE, SEALS, RESEAL, ARCHIVE, COPY, VERIFY }
+    enum Mode { PLAN, RECONCILE, SEALS, RESEAL, ARCHIVE, COPY, VERIFY, IMPORT, CHECK, RETURN }
 
     public static void main(String[] args) {
         try {
@@ -34,14 +34,37 @@ public final class Migration {
                             Integer.parseInt(System.getenv("CW_AUDIT_KEEP_DAYS")), "yes".equals(System.getenv("CW_ARCHIVE_REMOVE")), java.time.Instant.now()));
                     return;
                 }
+                if (mode == Mode.IMPORT || mode == Mode.CHECK || mode == Mode.RETURN) {
+                    // The keys are needed only when a payout profile exists.
+                    var work = new Release(client, source, run, new java.util.function.Supplier<>() {
+                        private Sealed keys;
+                        public Sealed get() { return keys == null ? keys = new Sealed(System.getenv("CW_LEGACY_DATA_KEY"), System.getenv("CW_PAY_PREVIEW_KEY")) : keys; }
+                    });
+                    var ignored = new TreeSet<>(Arrays.asList(System.getenv().getOrDefault("CW_IGNORE_COLLECTIONS", "").split("[, ]+")));
+                    // Codes and limits expire on their own. A record that expires in the middle would look like a lost one.
+                    expiry(client, false);
+                    try {
+                        (mode == Mode.IMPORT ? work.bring(ignored) : mode == Mode.CHECK ? work.prove(ignored)
+                                : work.carryBack(Objects.requireNonNull(System.getenv("CW_RETURN_DB")))).forEach(System.out::println);
+                    } finally { expiry(client, true); }
+                    System.out.println("DONE " + mode);
+                    return;
+                }
                 execute(client, source, run, mode);
             }
+        } catch (Release.Stop e) {
+            System.err.println("Migration stopped. " + e.getMessage() + ".");
+            System.exit(1);
         } catch (RuntimeException | java.io.IOException | java.security.GeneralSecurityException e) {
             // Driver errors can contain document values, credentials or duplicate payment keys.
             System.err.println("Migration stopped (" + e.getClass().getSimpleName()
                     + "). Check snapshot, permissions, stage name and index compatibility.");
             System.exit(1);
         }
+    }
+
+    static void expiry(MongoClient client, boolean on) {
+        client.getDatabase("admin").runCommand(new Document("setParameter", 1).append("ttlMonitorEnabled", on));
     }
 
     static String sealStage(String run) {

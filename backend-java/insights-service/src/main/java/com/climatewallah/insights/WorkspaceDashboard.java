@@ -24,7 +24,7 @@ final class WorkspaceDashboard {
 
     WorkspaceDashboard(Notifications auth,MongoClient client,@Value("${cw.views.database}") String name) {
         this.auth=auth;
-        if (!name.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Isolated preview required");
+        com.climatewallah.platform.web.Databases.writable(name,"views");
         views=client.getDatabase(name);
         energy=client.getDatabase(name.replace("cw_views_","cw_energy_"));
         cert=client.getDatabase(name.replace("cw_views_","cw_cert_"));

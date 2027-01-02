@@ -34,13 +34,11 @@ final class EnergyPortfolio {
     EnergyPortfolio(EnergyWorkspace workspace,MongoDatabase db,MongoClient client,
                     @Value("${cw.energy.pay-database:}") String pay,@Value("${cw.energy.identity-database:}") String identity) {
         this.workspace=workspace;
-        if (identity.isBlank()) identity=db.getName().replaceFirst("cw_energy_preview_","cw_identity_preview_");
-        if (!identity.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview identity required");
+        identity=com.climatewallah.platform.web.Databases.writable(identity.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"identity"):identity,"identity");
         users=client.getDatabase(identity).getCollection("users");
         admins=client.getDatabase(identity).getCollection("admins");
         paymentsConfigured=!pay.isBlank();
-        if (!paymentsConfigured) pay=db.getName().replaceFirst("cw_energy_preview_","cw_pay_preview_");
-        if (!pay.matches("cw_pay_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Preview orders required");
+        pay=com.climatewallah.platform.web.Databases.writable(pay.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"pay"):pay,"pay");
         orders=client.getDatabase(pay).getCollection("payment_orders");
         audits=db.getCollection("energy_audits");
         for (String field : List.of("client_id","auditor_id"))

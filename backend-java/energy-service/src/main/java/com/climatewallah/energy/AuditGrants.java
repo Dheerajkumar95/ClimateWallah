@@ -30,8 +30,7 @@ final class AuditGrants {
 
     AuditGrants(EnergyWorkspace workspace,EnergyActivity activity,EnergySchema schema,MongoDatabase db,MongoClient client,
                 @Value("${cw.energy.identity-database:}") String name) {
-        if (name.isBlank()) name=db.getName().replaceFirst("cw_energy_preview_","cw_identity_preview_");
-        if (!name.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview identity required");
+        name=com.climatewallah.platform.web.Databases.writable(name.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"identity"):name,"identity");
         this.workspace=workspace;
         this.activity=activity;
         this.schema=schema;

@@ -27,15 +27,12 @@ final class EnergyActivity implements AutoCloseable {
     EnergyActivity(MongoClient client,MongoDatabase db,@Value("${cw.energy.inbox:}") String views,
                    @Value("${cw.energy.pay-database:}") String pay,
                    @Value("${cw.energy.identity-database:}") String ids,org.springframework.core.env.Environment env) {
-        if (pay.isBlank()) pay=db.getName().replaceFirst("^cw_energy_preview_","cw_pay_preview_");
-        if (!pay.matches("cw_pay_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable payments required");
+        pay=com.climatewallah.platform.web.Databases.writable(pay.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"pay"):pay,"pay");
         earnings=client.getDatabase(pay).getCollection("reviewer_earnings");
         this.db=db;
-        if (ids.isBlank()) ids=db.getName().replaceFirst("^cw_energy_preview_","cw_identity_preview_");
-        if (!ids.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview databases required");
+        ids=com.climatewallah.platform.web.Databases.writable(ids.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"identity"):ids,"identity");
         letters=new Letters(new Mailer(env),db,client.getDatabase(ids).getCollection("users"));
-        if (views.isBlank()) views=db.getName().replaceFirst("^cw_energy_preview_","cw_views_preview_");
-        if (!views.matches("cw_views_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Disposable inbox required");
+        views=com.climatewallah.platform.web.Databases.writable(views.isBlank()?com.climatewallah.platform.web.Databases.neighbor(db.getName(),"views"):views,"views");
         inbox=client.getDatabase(views).getCollection("notifications");
         for (var name : SOURCES)
             db.getCollection(name).createIndex(new Document("pendingActivity.id",1),new IndexOptions().sparse(true));

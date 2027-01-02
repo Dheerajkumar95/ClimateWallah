@@ -29,7 +29,7 @@ final class PublicIntake implements AutoCloseable {
 
     PublicIntake(MongoDatabase db,org.springframework.core.env.Environment env,PublicQuota quota) throws IOException {
         this.quota=quota;
-        if (!db.getName().startsWith("cw_public_preview_")) throw new IllegalArgumentException("Preview only");
+        com.climatewallah.platform.web.Databases.writable(db.getName(),"public");
         this.db=db;
         // Only the desk receives mail from here, so no account is looked up.
         letters=new Letters(new Mailer(env),db,null);

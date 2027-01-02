@@ -26,16 +26,15 @@ final class ProjectStore implements AutoCloseable {
     ProjectStore(MongoDatabase db,MongoClient mongo,@Value("${cw.projects.identity-port:18081}") int port,
                  org.springframework.core.env.Environment env) {
         this.db=db;
-        String suffix=db.getName().replaceFirst("^cw_cert_(stage|preview)_","");
-        pay=mongo.getDatabase("cw_pay_preview_"+suffix);
-        identity=mongo.getDatabase("cw_identity_preview_"+suffix);
-        views=mongo.getDatabase("cw_views_preview_"+suffix);
-        energy=mongo.getDatabase("cw_energy_preview_"+suffix);
+        pay=mongo.getDatabase(Databases.neighbor(db.getName(),"pay"));
+        identity=mongo.getDatabase(Databases.neighbor(db.getName(),"identity"));
+        views=mongo.getDatabase(Databases.neighbor(db.getName(),"views"));
+        energy=mongo.getDatabase(Databases.neighbor(db.getName(),"energy"));
         projects=db.getCollection("certification_projects");
         users=identity.getCollection("users");
         sessions=new SessionClient(port,SessionClient.Target.CERTIFICATION);
         letters=new Letters(new Mailer(env),db,users);
-        if (db.getName().startsWith("cw_cert_preview_")) {
+        if (!Databases.staged(db.getName())) {
             projects.createIndex(new Document("id",1),new com.mongodb.client.model.IndexOptions().unique(true));
             projects.createIndex(new Document("reviewer_id",1).append("submitted_at",-1));
             projects.createIndex(new Document("client_id",1).append("created_at",-1));
@@ -59,7 +58,7 @@ final class ProjectStore implements AutoCloseable {
         var user=sessions.authorize(req,resp);
         String role=user.path("role").asString(""),id=user.path("id").asString("");
         require(!id.isBlank() && Set.of("client","admin","reviewer").contains(role),FORBIDDEN);
-        if (!Set.of("GET","HEAD").contains(req.getMethod())) require(db.getName().startsWith("cw_cert_preview_"),FORBIDDEN);
+        if (!Set.of("GET","HEAD").contains(req.getMethod())) require(!Databases.staged(db.getName()),FORBIDDEN);
         req.setAttribute("actor",new Actor(id,role,user.path("name").asString(role),user.path("batch").asString("")));
     }
     @Override public void close() { letters.close(); }

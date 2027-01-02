@@ -86,6 +86,15 @@ java -jar "$jar" VERIFY
 * ProjectDirectory is an internal client/reviewer lookup for trusted actors with homogeneous ObjectId keys and string project IDs. It projects summary fields and seeks by (id, _id) using staging indexes prefixed by client_id or reviewer_id. Do not expose this as an authorization decision. Existing portfolio APIs are unchanged.
 * For integration tests use a disposable local MongoDB on loopback and set CW_TEST_MONGO=true (CW_TEST_PORT defaults to 27017). Tests create and drop only randomized fixture databases. CI runs against MongoDB 8.0. Tests check raw type drift, index plans, visibility, duplicate IDs, pagination, staged reruns and GridFS data.
 
+### Release databases
+
+`IMPORT`, `CHECK` and `RETURN` are for the go-live and its rehearsal. `deploy/docker/cw` runs them, see [docs/go-live](../docs/go-live/README.md).
+
+* IMPORT copies a loaded backup of FastAPI into `cw_<owner>_release_<run>`, in the form that the services open: FastAPI keeps every upload in one bucket under a path, each service has buckets of its own. `Release.into` and `Release.place` are the complete list of changes. Sessions are left out, and paid mode is switched off. A collection without an owner stops the import before anything is written.
+* CHECK turns every stored record and file back into the old form and compares it with the source. IMPORT ends with the same comparison. It is valid until the services start, because people then change records.
+* RETURN writes all records, with new ones, into a new database for FastAPI.
+* A service opens a release only when `CW_DATA_RELEASE` names its run (`Databases` in `platform-web`). Preview databases need no setting.
+
 ## Section 09 · Isolated identity preview
 
 Only use synthetic accounts on a disposable local MongoDB. The service binds to 127.0.0.1:18081.
@@ -312,6 +321,7 @@ The 41 additional HTTP operations run in certification-service under project-pre
 `platform-web` holds one implementation for all services. Mail is off unless `EMAIL_ENABLED=true` and `SMTP_HOST`, `SMTP_USERNAME` and `SMTP_PASSWORD` are set. The other names are those of FastAPI: `SMTP_PORT`, `SMTP_USE_SSL` or `SMTP_USE_TLS`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_REPLY_TO`, `ENQUIRY_NOTIFY_EMAIL`, `FRONTEND_URL` and `ENERGY_EMAIL_NOTIFICATIONS`.
 
 * The preview services write only to addresses in `CW_MAIL_PREVIEW_RECIPIENT`, separated by commas. Without it nothing is sent. Demonstration accounts and accounts with `outbound_email_disabled` never receive mail. Codes keep their own list, `CW_OTP_PREVIEW_RECIPIENT`.
+* `CW_MAIL_AUDIENCE=everyone` removes the lists. It works only together with `CW_DATA_RELEASE`, so a preview can never write to everybody.
 * `Letters.post` stores a notice in `outgoing_mail` of the service that owns the event, once for each key. A background worker delivers it. After a failure it waits 1, 5, 30 and 120 minutes and then marks the record FAILED. A lease of five minutes lets another instance continue after a crash. The recipient is read again before the delivery. A finished record keeps no text.
 * A mail server can accept a letter just before a crash. The letter is then sent again with the same Message-ID.
 * `Letters.now` sends at once. It is used where the page shows the result: invitations, auditor decisions and the official certificate.

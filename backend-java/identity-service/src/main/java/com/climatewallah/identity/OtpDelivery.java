@@ -18,8 +18,8 @@ final class SmtpOtpDelivery implements OtpDelivery {
     SmtpOtpDelivery(Environment env) { this.env=env; }
 
     public void send(String recipient,String code,String purpose) {
-        // Isolated identity rehearsals must never email arbitrary live recipients.
-        if (!Mailer.listed(env.getProperty("CW_OTP_PREVIEW_RECIPIENT",""),recipient)) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+        // A preview and a test server must never email arbitrary people.
+        if (!Mailer.audience(env,"CW_OTP_PREVIEW_RECIPIENT",recipient)) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         try {
             String title=purpose.equals("reset")?"Reset your password":"Verify your email";
             new Mailer(env).send(new Mailer.Letter(null,recipient,"ClimateWallah | "+title,title+". Your code is "+code+". It expires in five minutes. Do not share this code.",

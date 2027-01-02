@@ -60,8 +60,9 @@ final class Reconcile {
             if (name.startsWith("system.")) continue;
             var rows = db.getCollection(name);
             long total = rows.countDocuments();
-            findings.add(new Finding("OWNER", name + "->" + Ownership.OWNERS.getOrDefault(name, "unresolved"), total,
-                    Ownership.OWNERS.containsKey(name) ? 0 : total));
+            String owner = Release.SKIPPED.contains(name) ? "not moved" : name.equals("team_members") ? "identity and public"
+                    : name.startsWith("uploads_fs.") ? "by path" : Release.OWNERS.getOrDefault(name, "unresolved");
+            findings.add(new Finding("OWNER", name + "->" + owner, total, owner.equals("unresolved") ? total : 0));
             if (name.endsWith(".files") || name.endsWith(".chunks")) continue;
             var group = rows.aggregate(List.of(Document.parse("{$match:{id:{$exists:true}}}"),
                     Document.parse("{$group:{_id:'$id',n:{$sum:1}}}"), Document.parse("{$match:{n:{$gt:1}}}"),

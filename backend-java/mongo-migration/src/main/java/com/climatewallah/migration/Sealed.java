@@ -52,7 +52,7 @@ final class Sealed {
         return cipher.doFinal(value);
     }
 
-    private String convert(String context, String token) throws GeneralSecurityException {
+    String convert(String context, String token) throws GeneralSecurityException {
         byte[] value = open(token);
         try {
             if (Document.parse(new String(value, StandardCharsets.UTF_8)).isEmpty()) throw new GeneralSecurityException("Empty value");
@@ -63,6 +63,30 @@ final class Sealed {
             return sealed;
         } catch (org.bson.json.JsonParseException e) {
             throw new GeneralSecurityException("Unreadable value");
+        } finally {
+            Arrays.fill(value, (byte) 0);
+        }
+    }
+
+    /** The way back: opens a value of the payments service and seals it with the key of FastAPI. */
+    String back(String context, String sealed) throws GeneralSecurityException {
+        byte[] value;
+        try {
+            var part = sealed.split("[.]", 2);
+            value = crypt(Cipher.DECRYPT_MODE, context, Base64.getDecoder().decode(part[1]), Base64.getDecoder().decode(part[0]));
+        } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) { throw new GeneralSecurityException("Not a sealed value"); }
+        try {
+            byte[] iv = new byte[16];
+            new SecureRandom().nextBytes(iv);
+            var cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(old, 16, 16, "AES"), new IvParameterSpec(iv));
+            byte[] body = cipher.doFinal(value);
+            var token = ByteBuffer.allocate(25 + body.length + 32);
+            token.put((byte) 0x80).putLong(java.time.Instant.now().getEpochSecond()).put(iv).put(body);
+            var mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(old, 0, 16, "HmacSHA256"));
+            mac.update(token.array(), 0, 25 + body.length);
+            return Base64.getUrlEncoder().encodeToString(token.put(mac.doFinal()).array());
         } finally {
             Arrays.fill(value, (byte) 0);
         }

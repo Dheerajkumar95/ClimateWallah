@@ -27,8 +27,7 @@ public class IdentityApplication {
 
     @Bean
     MongoDatabase identityDatabase(MongoClient client, @Value("${cw.identity.database}") String name) {
-        if (!name.matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Preview only");
-        var db = client.getDatabase(name);
+        var db = client.getDatabase(Databases.writable(name, "identity"));
         for (String collection : new String[]{"auth_sessions", "login_attempts"}) {
             db.getCollection(collection).createIndex(new Document("expires", 1),
                     new IndexOptions().expireAfter(0L, TimeUnit.SECONDS));

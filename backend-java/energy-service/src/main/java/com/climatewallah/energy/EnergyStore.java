@@ -14,8 +14,7 @@ class EnergyStore {
 
     @Bean
     MongoDatabase energyDatabase(MongoClient client,@Value("${cw.energy.database}") String name) {
-        if (!name.matches("cw_energy_preview_[a-z0-9_]{1,24}")) throw new IllegalArgumentException("Preview only");
-        var db=client.getDatabase(name);
+        var db=client.getDatabase(com.climatewallah.platform.web.Databases.writable(name,"energy"));
         for (String coll : new String[]{"buildings","audits","actions","assets","requests","visits","events","reviews","scenarios"}) {
             var rows=db.getCollection("energy_"+coll);
             rows.createIndex(new Document("id",1),new IndexOptions().unique(true));

@@ -29,7 +29,7 @@ final class Enrollment {
     private final BCryptPasswordEncoder encoder=new BCryptPasswordEncoder(12);
 
     Enrollment(MongoDatabase db,MongoClient client,LoginService login,Sessions sessions,Clock clock,OtpDelivery delivery) {
-        if (!db.getName().matches("cw_identity_preview_[a-z0-9_]{1,30}")) throw new IllegalArgumentException("Isolated preview only");
+        com.climatewallah.platform.web.Databases.writable(db.getName(),"identity");
         this.db=db;
         this.cert=client.getDatabase(db.getName().replace("cw_identity_","cw_cert_"));
         this.login=login;

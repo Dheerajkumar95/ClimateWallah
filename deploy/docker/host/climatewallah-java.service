@@ -1,0 +1,17 @@
+# Starts the containers in the right order after a restart of the machine. Adjust the path and install with systemctl enable.
+[Unit]
+Description=ClimateWallah on Java
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/climatewallah/deploy/docker/cw database
+ExecStart=/opt/climatewallah/deploy/docker/cw start
+ExecStop=/opt/climatewallah/deploy/docker/cw stop
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
