@@ -4,6 +4,8 @@ Description=ClimateWallah on Java
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=1800
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
@@ -12,6 +14,8 @@ ExecStart=/opt/climatewallah/deploy/docker/cw database
 ExecStart=/opt/climatewallah/deploy/docker/cw start
 ExecStop=/opt/climatewallah/deploy/docker/cw stop
 TimeoutStartSec=600
+Restart=on-failure
+RestartSec=15
 
 [Install]
 WantedBy=multi-user.target

@@ -122,7 +122,12 @@ case $action in
     apps rollback "$list" ;;
   releases) if [[ -n ${1:-} ]]; then apps prune "$@"; else apps status; fi ;;
   database)
-    compose up -d pod mongo
+    # Right after a restart of the machine Docker is still bringing its containers back, and the first attempt can meet them halfway.
+    for attempt in 1 2 3 4 5 6; do
+      compose up -d pod mongo && break
+      (( attempt < 6 )) || fail 'Docker did not start the database container'
+      sleep 5
+    done
     for _ in $(seq 60); do out=$(mongo prepare 2>&1) && break || sleep 2; done
     [[ ${out:-} == *'database ready'* ]] || fail "the database did not start: ${out:-}"
     say 'Database ready' ;;

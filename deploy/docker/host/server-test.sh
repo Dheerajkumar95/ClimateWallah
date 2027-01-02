@@ -103,10 +103,15 @@ END
     expect 'a visitor asks' "WHO=after; $ask"
     done_ 'live' ;;
   reboot)
-    docker restart -t 90 "$box" > /dev/null
-    on 'for i in $(seq 150); do systemctl is-active -q climatewallah-java.service && break; systemctl is-failed -q climatewallah-java.service && break; sleep 2; done; systemctl --no-pager status climatewallah-java.service | head -5 || true'
-    expect 'the Java site comes back after a reboot' "$shows_java"
-    expect 'FastAPI stays off' '! systemctl is-active climatewallah.service'
+    # First in order, then as in a power cut.
+    for way in restart cut; do
+      on 'journalctl -q -u climatewallah-java.service --no-pager | wc -l > /root/lines'
+      if [[ $way == restart ]]; then docker restart -t 90 "$box" > /dev/null; else docker kill "$box" > /dev/null; docker start "$box" > /dev/null; fi
+      on 'for i in $(seq 150); do systemctl is-active -q climatewallah-java.service && break; sleep 2; done; systemctl --no-pager status climatewallah-java.service | head -5 || true
+          journalctl -q -u climatewallah-java.service --no-pager | tail -n "+$(($(cat /root/lines) + 1))" | grep -iE "error|fail|exited|did not" || true'
+      expect "the Java site comes back after a reboot ($way)" "$shows_java"
+      expect 'FastAPI stays off' '! systemctl is-active climatewallah.service'
+    done
     expect 'the nightly backup runs as a service' 'systemctl start climatewallah-java-backup.service'
     expect 'the check agrees' "$server check"
     done_ 'rebooted' ;;
