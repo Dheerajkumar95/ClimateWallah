@@ -1,0 +1,20 @@
+# Example. The receiver is a decision of the owner. Keep the real file with its address and password outside the repository.
+route:
+  receiver: operator
+  group_by: [alertname, service]
+  group_wait: 1m
+  group_interval: 10m
+  repeat_interval: 12h
+receivers:
+  - name: operator
+    email_configs:
+      - to: operator@example.org
+        from: alerts@example.org
+        smarthost: smtp.example.org:587
+        auth_username: alerts@example.org
+        auth_password_file: /etc/alertmanager/mail-password
+inhibit_rules:
+  # One message about MongoDB is enough. The other alerts follow from it.
+  - source_matchers: [alertname="DatabaseDown"]
+    target_matchers: [alertname=~"ServerErrors|SlowRequests|IdentityUnreachable"]
+    equal: []

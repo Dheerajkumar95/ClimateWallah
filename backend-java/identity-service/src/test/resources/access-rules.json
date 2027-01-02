@@ -1,0 +1,1390 @@
+{
+ "modules": [
+  "energy",
+  "certification",
+  "checklists",
+  "billing",
+  "people",
+  "audit"
+ ],
+ "actions": {
+  "assign": "certification",
+  "finalize": "certification",
+  "awards": "certification",
+  "publish": "checklists",
+  "payouts": "billing",
+  "gateway": "billing",
+  "credentials": "people",
+  "assign_audits": "energy"
+ },
+ "accounts": {
+  "none": {},
+  "view": {
+   "permissions": {
+    "energy": "view",
+    "certification": "view",
+    "checklists": "view",
+    "billing": "view",
+    "people": "view",
+    "audit": "view"
+   }
+  },
+  "manage": {
+   "permissions": {
+    "energy": "manage",
+    "certification": "manage",
+    "checklists": "manage",
+    "billing": "manage",
+    "people": "manage",
+    "audit": "manage"
+   }
+  },
+  "blocked": {
+   "permissions": {
+    "energy": "manage",
+    "certification": "manage",
+    "checklists": "manage",
+    "billing": "manage",
+    "people": "manage",
+    "audit": "manage"
+   },
+   "blocked_actions": [
+    "assign",
+    "finalize",
+    "awards",
+    "publish",
+    "payouts",
+    "gateway",
+    "credentials",
+    "assign_audits"
+   ]
+  },
+  "only_energy": {
+   "permissions": {
+    "energy": "manage"
+   }
+  },
+  "only_certification": {
+   "permissions": {
+    "certification": "manage"
+   }
+  },
+  "only_checklists": {
+   "permissions": {
+    "checklists": "manage"
+   }
+  },
+  "only_billing": {
+   "permissions": {
+    "billing": "manage"
+   }
+  },
+  "only_people": {
+   "permissions": {
+    "people": "manage"
+   }
+  },
+  "only_audit": {
+   "permissions": {
+    "audit": "manage"
+   }
+  }
+ },
+ "allowed": {
+  "DELETE /api/admin/assessment_questions/{item_id}": [],
+  "DELETE /api/admin/blog_posts/{item_id}": [],
+  "DELETE /api/admin/bookings/{bid}": [],
+  "DELETE /api/admin/certification_rules/{item_id}": [],
+  "DELETE /api/admin/enquiries/{eid}": [],
+  "DELETE /api/admin/events/{item_id}": [],
+  "DELETE /api/admin/industries/{item_id}": [],
+  "DELETE /api/admin/leads/{lid}": [],
+  "DELETE /api/admin/methodology_steps/{item_id}": [],
+  "DELETE /api/admin/partners/{item_id}": [],
+  "DELETE /api/admin/portal/certification-types/{code}": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "DELETE /api/admin/portal/reviewers/{reviewer_id}": [
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "DELETE /api/admin/projects/{item_id}": [],
+  "DELETE /api/admin/resources/{item_id}": [],
+  "DELETE /api/admin/services/{item_id}": [],
+  "DELETE /api/admin/team_members/{item_id}": [],
+  "DELETE /api/admin/uploads/{mid}": [],
+  "DELETE /api/client/projects/{project_id}": [],
+  "DELETE /api/client/projects/{project_id}/files/{file_id}": [],
+  "DELETE /api/collaboration/{pid}/members/{uid}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "DELETE /api/energy/audits/{id}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "DELETE /api/energy/audits/{id}/documents/{did}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "DELETE /api/workspace/profile/avatar": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/access/admins": [],
+  "GET /api/access/admins/{key}/history": [],
+  "GET /api/admin/about": [],
+  "GET /api/admin/assessment-results": [],
+  "GET /api/admin/assessment_questions": [],
+  "GET /api/admin/assessment_questions/{item_id}": [],
+  "GET /api/admin/auth/me": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/admin/blog_posts": [],
+  "GET /api/admin/blog_posts/{item_id}": [],
+  "GET /api/admin/bookings": [],
+  "GET /api/admin/capability-profile": [],
+  "GET /api/admin/certification-results": [],
+  "GET /api/admin/certification_rules": [],
+  "GET /api/admin/certification_rules/{item_id}": [],
+  "GET /api/admin/dashboard": [],
+  "GET /api/admin/enquiries": [],
+  "GET /api/admin/enquiries/export": [],
+  "GET /api/admin/enquiries/{eid}": [],
+  "GET /api/admin/events": [],
+  "GET /api/admin/events/{item_id}": [],
+  "GET /api/admin/homepage": [],
+  "GET /api/admin/industries": [],
+  "GET /api/admin/industries/{item_id}": [],
+  "GET /api/admin/leads": [],
+  "GET /api/admin/leads/export": [],
+  "GET /api/admin/legal": [],
+  "GET /api/admin/methodology_steps": [],
+  "GET /api/admin/methodology_steps/{item_id}": [],
+  "GET /api/admin/overview": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/admin/partners": [],
+  "GET /api/admin/partners/{item_id}": [],
+  "GET /api/admin/portal/analytics": [],
+  "GET /api/admin/portal/audit-logs": [
+   "view",
+   "manage",
+   "blocked",
+   "only_audit"
+  ],
+  "GET /api/admin/portal/billing-report": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/billing-report/balances": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/billing-report/export": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/billing-settings": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/certification-projects": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/admin/portal/certification-projects/assignment/options": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/admin/portal/certification-projects/{project_id}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/admin/portal/certification-types": [
+   "view",
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "GET /api/admin/portal/checklists/{certification_code}/{project_type}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "GET /api/admin/portal/checklists/{project_type}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "GET /api/admin/portal/clients": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/clients/{client_id}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/dashboard": [],
+  "GET /api/admin/portal/earnings": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/notifications": [],
+  "GET /api/admin/portal/payment-settings": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/payouts": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/portal/reviewer-applications": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/reviewer-documents/{document_id}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/reviewers": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/reviewers/{reviewer_id}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "GET /api/admin/portal/transactions": [
+   "view",
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "GET /api/admin/projects": [],
+  "GET /api/admin/projects/{item_id}": [],
+  "GET /api/admin/resources": [],
+  "GET /api/admin/resources/{item_id}": [],
+  "GET /api/admin/seo_settings": [],
+  "GET /api/admin/services": [],
+  "GET /api/admin/services/{item_id}": [],
+  "GET /api/admin/team_members": [],
+  "GET /api/admin/team_members/{item_id}": [],
+  "GET /api/admin/uploads": [],
+  "GET /api/admin/website_settings": [],
+  "GET /api/auth/csrf": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/auth/me": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/auth/refresh-csrf": [],
+  "GET /api/checklist-guides/{guide_id}": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/client/invoices": [],
+  "GET /api/client/invoices/{order_id}/pdf": [],
+  "GET /api/client/notifications": [],
+  "GET /api/client/payment-history": [],
+  "GET /api/client/projects": [],
+  "GET /api/client/projects/{project_id}": [],
+  "GET /api/client/projects/{project_id}/assessment": [],
+  "GET /api/client/projects/{project_id}/assessment/{slug}": [],
+  "GET /api/client/projects/{project_id}/handoff": [],
+  "GET /api/client/projects/{project_id}/review-quote": [],
+  "GET /api/client/projects/{project_id}/template": [],
+  "GET /api/collaboration/shared": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/v1/portfolio": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/access": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/activity": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/agenda": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/award/pdf": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/award/status": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/draft-work": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/feed": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/library": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/messages": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/messages/{mid}/file": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/project-files": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/readiness": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/collaboration/{pid}/v1/passport": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/energy/admin/ai-settings": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/auditor/credentials": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/auditor/notifications": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/auditors": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/auditors/{id}/credentials": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/auditors/{id}/credentials/{docid}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/access": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/actions": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/analysis": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/analysis/pdf": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/assets": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/bills/{bid}/file": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/documents": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/documents/{did}/file": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/draft-work": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/form": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/generation-status": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/professional-reviews": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/professional-reviews/{rid}/pdf": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/report": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/room": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/room/activity": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/room/feed": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/room/messages/{mid}/file": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/room/messages/{mid}/preview": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/scenarios": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/v1/monthly-consumption": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/audits/{id}/workbook/export": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/buildings": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/form-schema": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/shared": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/tariffs": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/template": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/energy/verify/{rid}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "GET /api/health": [],
+  "GET /api/payments/methods": [],
+  "GET /api/payments/orders/{internal_id}/status": [],
+  "GET /api/professional/plan": [],
+  "GET /api/public/about": [],
+  "GET /api/public/assessment-questions": [],
+  "GET /api/public/blogs": [],
+  "GET /api/public/blogs/{slug}": [],
+  "GET /api/public/capability-profile": [],
+  "GET /api/public/certification-types": [],
+  "GET /api/public/certification-types/{code}": [],
+  "GET /api/public/events": [],
+  "GET /api/public/home": [],
+  "GET /api/public/industries": [],
+  "GET /api/public/industries/{slug}": [],
+  "GET /api/public/legal/{slug}": [],
+  "GET /api/public/methodology": [],
+  "GET /api/public/partners": [],
+  "GET /api/public/projects": [],
+  "GET /api/public/projects/{slug}": [],
+  "GET /api/public/resources": [],
+  "GET /api/public/services": [],
+  "GET /api/public/services/{slug}": [],
+  "GET /api/public/settings": [],
+  "GET /api/public/team": [],
+  "GET /api/reviewer/account": [],
+  "GET /api/reviewer/assignments": [],
+  "GET /api/reviewer/documents/{document_id}": [],
+  "GET /api/reviewer/invoices": [],
+  "GET /api/reviewer/invoices/{order_id}/pdf": [],
+  "GET /api/reviewer/notifications": [],
+  "GET /api/reviewer/payments/orders/{internal_id}/status": [],
+  "GET /api/reviewer/plan-quote": [],
+  "GET /api/reviewer/projects/{project_id}": [],
+  "GET /api/robots.txt": [],
+  "GET /api/sitemap.xml": [],
+  "GET /api/team": [],
+  "GET /api/tools/ghg/admin/calculations": [],
+  "GET /api/tools/ghg/factors": [],
+  "GET /api/uploads/certificates/{filename}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/uploads/documents/{filename}": [],
+  "GET /api/uploads/evidence/preview/{pid}/{source}/{fid}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/uploads/evidence/{project_id}/{filename}": [
+   "view",
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "GET /api/uploads/images/{filename}": [],
+  "GET /api/uploads/payment/{filename}": [],
+  "GET /api/workspace/dashboard": [],
+  "GET /api/workspace/notifications": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/workspace/profile": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "GET /api/workspace/profile/avatar": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "PATCH /api/admin/bookings/{bid}": [],
+  "PATCH /api/admin/enquiries/{eid}": [],
+  "PATCH /api/admin/leads/{lid}": [],
+  "PATCH /api/admin/portal/reviewers/{reviewer_id}/password": [
+   "manage",
+   "only_people"
+  ],
+  "PATCH /api/admin/{coll}/reorder/apply": [],
+  "PATCH /api/energy/audits/{id}/actions/{aid}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PATCH /api/energy/audits/{id}/workbook": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/access/admins": [],
+  "POST /api/admin/assessment_questions": [],
+  "POST /api/admin/auth/change-password": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "POST /api/admin/auth/login": [],
+  "POST /api/admin/auth/logout": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "POST /api/admin/blog_posts": [],
+  "POST /api/admin/capability-profile": [],
+  "POST /api/admin/certification_rules": [],
+  "POST /api/admin/events": [],
+  "POST /api/admin/industries": [],
+  "POST /api/admin/methodology_steps": [],
+  "POST /api/admin/partners": [],
+  "POST /api/admin/portal/assign": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/admin/portal/certification-types": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "POST /api/admin/portal/checklist-guides": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "POST /api/admin/portal/checklists/{certification_code}/{project_type}/publish": [
+   "manage",
+   "only_checklists"
+  ],
+  "POST /api/admin/portal/checklists/{project_type}/publish": [
+   "manage",
+   "only_checklists"
+  ],
+  "POST /api/admin/portal/payment-settings/test-razorpay": [
+   "manage",
+   "only_billing"
+  ],
+  "POST /api/admin/portal/payouts": [
+   "manage",
+   "only_billing"
+  ],
+  "POST /api/admin/portal/payouts/earnings/{earning_id}/approve": [
+   "manage",
+   "only_billing"
+  ],
+  "POST /api/admin/portal/payouts/{payout_id}/mark-paid": [
+   "manage",
+   "only_billing"
+  ],
+  "POST /api/admin/portal/projects/{project_id}/finalize": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/admin/portal/projects/{project_id}/unassign": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/admin/portal/reviewer-applications/{reviewer_id}/decision": [
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "POST /api/admin/portal/reviewer-welcome-pdf": [
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "POST /api/admin/portal/reviewers": [
+   "manage",
+   "blocked",
+   "only_people"
+  ],
+  "POST /api/admin/projects": [],
+  "POST /api/admin/resources": [],
+  "POST /api/admin/services": [],
+  "POST /api/admin/team_members": [],
+  "POST /api/admin/uploads": [],
+  "POST /api/admin/uploads/document": [],
+  "POST /api/auth/client/register": [],
+  "POST /api/auth/client/resend-otp": [],
+  "POST /api/auth/client/verify-otp": [],
+  "POST /api/auth/login": [],
+  "POST /api/auth/logout": [],
+  "POST /api/auth/password/forgot": [],
+  "POST /api/auth/password/resend": [],
+  "POST /api/auth/password/reset": [],
+  "POST /api/auth/refresh": [],
+  "POST /api/auth/reviewer/register": [],
+  "POST /api/auth/reviewer/resend-otp": [],
+  "POST /api/auth/reviewer/verify-otp": [],
+  "POST /api/client/audits/{project_id}/payment-order": [],
+  "POST /api/client/notifications/{notification_id}/read": [],
+  "POST /api/client/projects": [],
+  "POST /api/client/projects/{project_id}/files": [],
+  "POST /api/client/projects/{project_id}/payment-order": [],
+  "POST /api/client/projects/{project_id}/submit": [],
+  "POST /api/collaboration/{pid}/accept": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/award/filing": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/award/upload": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/award/{aid}/publish": [
+   "manage",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/complete-section/{section_id}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/contribute/file": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/copilot": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/correction/{key}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/decision/{key}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/decline": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/invite": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/messages": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/reuse/{source}/{fid}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/reviewer-claim": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/collaboration/{pid}/v1/evidence/{fid}/screen": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "POST /api/energy/admin/ai-settings/test": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditor/apply": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditor/credentials": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditor/notifications/{id}/read": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditor/verify": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditors": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditors/{id}/approve": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/auditors/{id}/decision": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/actions": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/analysis/generate": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/assets": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/assets/scan": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/assign": [
+   "manage",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/bills": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/documents": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/messages": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/professional-review": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/professional-reviews/{rid}/revoke": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/professional-reviews/{rid}/sign": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/requests": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/requests/{rid}/resolve": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/requests/{rid}/respond": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/review/start": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/room/messages": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/scenarios": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/submit": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/visits": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/visits/{vid}/accept": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/visits/{vid}/cancel": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/visits/{vid}/complete": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/audits/{id}/workbook": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/buildings": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/drafts": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/energy/tariffs": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "POST /api/payments/verify": [],
+  "POST /api/professional/auditor-order": [],
+  "POST /api/public/assessment": [],
+  "POST /api/public/bookings": [],
+  "POST /api/public/certification-finder": [],
+  "POST /api/public/enquiries": [],
+  "POST /api/public/resources/{rid}/download": [],
+  "POST /api/reviewer/notifications/{notification_id}/read": [],
+  "POST /api/reviewer/onboarding/documents": [],
+  "POST /api/reviewer/onboarding/submit": [],
+  "POST /api/reviewer/payments/verify": [],
+  "POST /api/reviewer/plan-order": [],
+  "POST /api/reviewer/projects/{project_id}/evidence/{file_id}/review": [],
+  "POST /api/reviewer/projects/{project_id}/forward": [],
+  "POST /api/reviewer/projects/{project_id}/request-changes": [],
+  "POST /api/reviewer/projects/{project_id}/submit-draft": [],
+  "POST /api/team": [],
+  "POST /api/team/{mid}/{action}": [],
+  "POST /api/tools/ghg/calculate": [],
+  "POST /api/webhooks/razorpay": [],
+  "POST /api/webhooks/razorpayx": [],
+  "POST /api/workspace/notifications/read-all": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "POST /api/workspace/notifications/{notification_id}/read": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "POST /api/workspace/profile/avatar": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "PUT /api/access/admins/{key}": [],
+  "PUT /api/admin/about": [],
+  "PUT /api/admin/assessment_questions/{item_id}": [],
+  "PUT /api/admin/blog_posts/{item_id}": [],
+  "PUT /api/admin/certification_rules/{item_id}": [],
+  "PUT /api/admin/events/{item_id}": [],
+  "PUT /api/admin/homepage": [],
+  "PUT /api/admin/industries/{item_id}": [],
+  "PUT /api/admin/legal/{slug}": [],
+  "PUT /api/admin/methodology_steps/{item_id}": [],
+  "PUT /api/admin/overview/cards": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ],
+  "PUT /api/admin/partners/{item_id}": [],
+  "PUT /api/admin/portal/billing-settings": [
+   "manage",
+   "blocked",
+   "only_billing"
+  ],
+  "PUT /api/admin/portal/certification-types/{code}": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "PUT /api/admin/portal/checklists/{certification_code}/{project_type}": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "PUT /api/admin/portal/checklists/{project_type}": [
+   "manage",
+   "blocked",
+   "only_checklists"
+  ],
+  "PUT /api/admin/portal/payment-settings": [
+   "manage",
+   "only_billing"
+  ],
+  "PUT /api/admin/projects/{item_id}": [],
+  "PUT /api/admin/resources/{item_id}": [],
+  "PUT /api/admin/seo_settings": [],
+  "PUT /api/admin/services/{item_id}": [],
+  "PUT /api/admin/team_members/{item_id}": [],
+  "PUT /api/admin/website_settings": [],
+  "PUT /api/client/projects/{project_id}/assessment/{slug}": [],
+  "PUT /api/client/projects/{project_id}/contacts": [],
+  "PUT /api/client/projects/{project_id}/responses": [],
+  "PUT /api/collaboration/{pid}/access": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/assistance": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/contribute": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/draft-work": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/info": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/members/{uid}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/receipts": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/collaboration/{pid}/tasks/{mid}": [
+   "manage",
+   "blocked",
+   "only_certification"
+  ],
+  "PUT /api/energy/admin/ai-settings": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/access": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/bills/{bid}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/bills/{bid}/file": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/draft-work": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/form/{section_id}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/room/receipts": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/energy/audits/{id}/room/tasks/{mid}": [
+   "manage",
+   "blocked",
+   "only_energy"
+  ],
+  "PUT /api/reviewer/payout-profile": [],
+  "PUT /api/reviewer/projects/{project_id}/recommendations": [],
+  "PUT /api/workspace/dashboard/preferences": [],
+  "PUT /api/workspace/profile": [
+   "none",
+   "view",
+   "manage",
+   "blocked",
+   "only_energy",
+   "only_certification",
+   "only_checklists",
+   "only_billing",
+   "only_people",
+   "only_audit"
+  ]
+ }
+}

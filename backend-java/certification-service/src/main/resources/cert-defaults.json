@@ -1,0 +1,1673 @@
+{
+ "commercial": {
+  "id": "igbc-gnb-v4-commercial",
+  "project_type": "Commercial",
+  "name": "IGBC Green New Buildings — Commercial (Version 4)",
+  "version": "4.0",
+  "occupancy_variants": [
+   "owner",
+   "tenant"
+  ],
+  "total_max": {
+   "owner": 100,
+   "tenant": 100
+  },
+  "thresholds": [
+   {
+    "band": "Uncertified",
+    "min": 0,
+    "max": 49
+   },
+   {
+    "band": "Certified",
+    "min": 50,
+    "max": 59
+   },
+   {
+    "band": "Silver",
+    "min": 60,
+    "max": 69
+   },
+   {
+    "band": "Gold",
+    "min": 70,
+    "max": 79
+   },
+   {
+    "band": "Platinum",
+    "min": 80,
+    "max": 100
+   }
+  ],
+  "categories": [
+   {
+    "id": "ssp",
+    "name": "Site Selection and Planning",
+    "order": 0,
+    "max_points": {
+     "owner": 15,
+     "tenant": 15
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Approved site and construction plans",
+        "Statutory applications where applicable"
+       ],
+       "Certification": [
+        "Completion record",
+        "Environmental clearance where applicable"
+       ]
+      },
+      "id": "gnb4-ssp-mr-1",
+      "code": "SSP MR 1",
+      "order": 0,
+      "name": "Local Building Regulations",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Site management narrative",
+        "Erosion controls and facilities plan",
+        "Existing site photographs",
+        "Progress photographs where available"
+       ],
+       "Certification": [
+        "Implementation photographs",
+        "Workforce facilities photographs",
+        "As-built facilities drawings where applicable"
+       ]
+      },
+      "id": "gnb4-ssp-mr-2",
+      "code": "SSP MR 2",
+      "order": 1,
+      "name": "Site Management During Construction",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Access narrative",
+        "Accessible routes and parking plans",
+        "Ramp and toilet details"
+       ],
+       "Certification": [
+        "Completed facilities and signage photographs",
+        "Lift specifications and invoices where applicable"
+       ]
+      },
+      "id": "gnb4-ssp-mr-3",
+      "code": "SSP MR 3",
+      "order": 2,
+      "name": "Differently Abled Friendly Design",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Amenity and transit distances",
+        "Walking route map",
+        "On-site amenity plans if applicable"
+       ],
+       "Certification": [
+        "Photos of access routes and transit",
+        "Photos of on-site amenities if applicable"
+       ]
+      },
+      "id": "gnb4-ssp-credit-1",
+      "code": "SSP Credit 1",
+      "order": 3,
+      "name": "Access to Amenities and Transport",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Charging coverage calculation",
+        "Parking and bicycle layout",
+        "Ventilation calculations where applicable"
+       ],
+       "Certification": [
+        "Installed bay layout",
+        "Charger specifications",
+        "Installation photographs"
+       ]
+      },
+      "id": "gnb4-ssp-credit-2",
+      "code": "SSP Credit 2",
+      "order": 4,
+      "name": "Electric Vehicle Charging",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Concept drawings",
+        "Plant schedule and areas",
+        "Site photographs",
+        "Local rules if relevant"
+       ],
+       "Certification": [
+        "Final landscape drawings",
+        "Completed landscape photographs"
+       ]
+      },
+      "id": "gnb4-ssp-credit-3",
+      "code": "SSP Credit 3",
+      "order": 5,
+      "name": "Sustainable Landscape",
+      "mandatory": false,
+      "max_owner": 5,
+      "max_tenant": 5
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Roof and paving strategy",
+        "Shading and surface area calculations",
+        "Roof and site plans"
+       ],
+       "Certification": [
+        "Installed surface photographs",
+        "Product performance records if applicable"
+       ]
+      },
+      "id": "gnb4-ssp-credit-4",
+      "code": "SSP Credit 4",
+      "order": 6,
+      "name": "Heat Island Reduction, Roof and Non-roof",
+      "mandatory": false,
+      "max_owner": 3,
+      "max_tenant": 3
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Exterior lighting calculation",
+        "Lighting layout",
+        "Fixture photometry"
+       ],
+       "Certification": [
+        "Installed fixture photos",
+        "Invoices and specifications"
+       ]
+      },
+      "id": "gnb4-ssp-credit-5",
+      "code": "SSP Credit 5",
+      "order": 7,
+      "name": "Outdoor Light Pollution Reduction",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Strategy narrative",
+        "Performance calculations",
+        "Section drawings",
+        "Simulation if applicable"
+       ],
+       "Certification": [
+        "Implementation photos",
+        "Supporting purchase records where relevant"
+       ]
+      },
+      "id": "gnb4-ssp-credit-6",
+      "code": "SSP Credit 6",
+      "order": 8,
+      "name": "Sustainability Initiatives",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     }
+    ]
+   },
+   {
+    "id": "wc",
+    "name": "Water Conservation",
+    "order": 1,
+    "max_points": {
+     "owner": 20,
+     "tenant": 20
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Collection strategy",
+        "Drainage and storage layout",
+        "Rainfall and runoff sizing"
+       ],
+       "Certification": [
+        "As-built drainage drawings",
+        "Dated geotagged system photos"
+       ]
+      },
+      "id": "gnb4-wc-mr-1",
+      "code": "WC MR 1",
+      "order": 0,
+      "name": "Rainwater Harvesting, Roof & Non-roof",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Fixture schedule with flow rates",
+        "Baseline and proposed demand",
+        "Product details if available"
+       ],
+       "Certification": [
+        "Flow certificates and specifications",
+        "Purchase invoices",
+        "Installation photos"
+       ]
+      },
+      "id": "gnb4-wc-mr-2",
+      "code": "WC MR 2",
+      "order": 1,
+      "name": "Water Efficient Plumbing Fixtures",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Construction water strategy",
+        "Demand and potable savings",
+        "Supply agreement if relevant"
+       ],
+       "Certification": [
+        "Meter and consumption records",
+        "Geotagged photos of water saving measures"
+       ]
+      },
+      "id": "gnb4-wc-credit-1",
+      "code": "WC Credit 1",
+      "order": 2,
+      "name": "Water Use Reduction for Construction",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "One-day runoff calculation",
+        "Recharge and storage sections"
+       ],
+       "Certification": [
+        "Final system layouts",
+        "Storage and recharge photographs"
+       ]
+      },
+      "id": "gnb4-wc-credit-2",
+      "code": "WC Credit 2",
+      "order": 3,
+      "name": "Rainwater Harvesting, Roof & Non-roof",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Water savings calculation",
+        "Proposed fixture schedule",
+        "Product sheets where applicable"
+       ],
+       "Certification": [
+        "Final fixture test records",
+        "Purchase invoices",
+        "Installation photos"
+       ]
+      },
+      "id": "gnb4-wc-credit-3",
+      "code": "WC Credit 3",
+      "order": 4,
+      "name": "Water Efficient Plumbing Fixtures",
+      "mandatory": false,
+      "max_owner": 5,
+      "max_tenant": 5
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Irrigation savings",
+        "Plant schedule",
+        "Irrigation layout if applicable"
+       ],
+       "Certification": [
+        "Final landscape plans",
+        "Irrigation equipment records if installed"
+       ]
+      },
+      "id": "gnb4-wc-credit-4",
+      "code": "WC Credit 4",
+      "order": 5,
+      "name": "Irrigation Water Reduction",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Wastewater estimates",
+        "Treatment design and approval records if applicable"
+       ],
+       "Certification": [
+        "Final treatment plans and invoices if on site",
+        "Water quality results if applicable"
+       ]
+      },
+      "id": "gnb4-wc-credit-5",
+      "code": "WC Credit 5",
+      "order": 6,
+      "name": "Wastewater Treatment",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Water balance and reuse share",
+        "Dual plumbing layout"
+       ],
+       "Certification": [
+        "As-built reuse network",
+        "Pipe identification and signage photos"
+       ]
+      },
+      "id": "gnb4-wc-credit-6",
+      "code": "WC Credit 6",
+      "order": 7,
+      "name": "Alternate Water Use",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Metering schedule",
+        "Meter locations",
+        "Integration plan if applicable"
+       ],
+       "Certification": [
+        "Meter drawings and specifications",
+        "Purchase invoices",
+        "Meter photographs"
+       ]
+      },
+      "id": "gnb4-wc-credit-7",
+      "code": "WC Credit 7",
+      "order": 8,
+      "name": "Water Metering & Management",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     }
+    ]
+   },
+   {
+    "id": "ee",
+    "name": "Energy Efficiency",
+    "order": 2,
+    "max_points": {
+     "owner": 26,
+     "tenant": 29
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Refrigerant schedule and narrative"
+       ],
+       "Certification": [
+        "Equipment specifications",
+        "Invoices",
+        "Photos",
+        "Tenant guidelines if applicable"
+       ]
+      },
+      "id": "gnb4-ee-mr-1",
+      "code": "EE MR 1",
+      "order": 0,
+      "name": "Eco-friendly Refrigerants",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Baseline comparison",
+        "Envelope and lighting calculations",
+        "Simulation if used"
+       ],
+       "Certification": [
+        "Final lighting layouts and calculations",
+        "Equipment invoices"
+       ]
+      },
+      "id": "gnb4-ee-mr-2",
+      "code": "EE MR 2",
+      "order": 1,
+      "name": "Minimum Energy Efficiency",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Commissioning scope and plan"
+       ],
+       "Certification": [
+        "Commissioning records and sign-off"
+       ]
+      },
+      "id": "gnb4-ee-mr-3",
+      "code": "EE MR 3",
+      "order": 2,
+      "name": "Commissioning Plan for Building Equipment & Systems",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Passive design rationale",
+        "Building sections"
+       ],
+       "Certification": [
+        "As-built design records"
+       ]
+      },
+      "id": "gnb4-ee-credit-1",
+      "code": "EE Credit 1",
+      "order": 3,
+      "name": "Passive Design",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Baseline comparison",
+        "Modelling report if applicable"
+       ],
+       "Certification": [
+        "Final performance calculations",
+        "Installed equipment records"
+       ]
+      },
+      "id": "gnb4-ee-credit-2",
+      "code": "EE Credit 2",
+      "order": 4,
+      "name": "Enhanced Energy Efficiency",
+      "mandatory": false,
+      "max_owner": 10,
+      "max_tenant": 13
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Generation calculations",
+        "System drawings"
+       ],
+       "Certification": [
+        "Purchase invoices",
+        "Installation photos"
+       ]
+      },
+      "id": "gnb4-ee-credit-3",
+      "code": "EE Credit 3",
+      "order": 5,
+      "name": "Renewable Energy",
+      "mandatory": false,
+      "max_owner": 10,
+      "max_tenant": 10
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Enhanced commissioning plan"
+       ],
+       "Certification": [
+        "Performance checks and commissioning report"
+       ]
+      },
+      "id": "gnb4-ee-credit-4",
+      "code": "EE Credit 4",
+      "order": 6,
+      "name": "Enhanced Commissioning for Building Equipment & Systems",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Energy metering and controls plan"
+       ],
+       "Certification": [
+        "Single-line diagram",
+        "Meter photos",
+        "Invoices"
+       ]
+      },
+      "id": "gnb4-ee-credit-5",
+      "code": "EE Credit 5",
+      "order": 7,
+      "name": "Energy Management",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     }
+    ]
+   },
+   {
+    "id": "bmr",
+    "name": "Building Materials and Resources",
+    "order": 3,
+    "max_points": {
+     "owner": 13,
+     "tenant": 13
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Segregation plan",
+        "Collection layout"
+       ],
+       "Certification": [
+        "Facility and bin photos",
+        "Invoices",
+        "Waste contractor agreement if applicable"
+       ]
+      },
+      "id": "gnb4-bmr-mr-1",
+      "code": "BMR MR 1",
+      "order": 0,
+      "name": "Waste Management, Post-occupancy",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Waste estimates and capacity",
+        "Site plan"
+       ],
+       "Certification": [
+        "System brochure",
+        "Purchase invoices"
+       ]
+      },
+      "id": "gnb4-bmr-mr-2",
+      "code": "BMR MR 2",
+      "order": 1,
+      "name": "Organic Waste Management, Post-occupancy",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Procurement policy",
+        "Materials schedule",
+        "Chain of custody where applicable"
+       ],
+       "Certification": [
+        "Supplier specifications",
+        "Invoices",
+        "Dispatch records if relevant"
+       ]
+      },
+      "id": "gnb4-bmr-credit-1",
+      "code": "BMR Credit 1",
+      "order": 2,
+      "name": "Building Reuse and Sustainable Materials Procurement",
+      "mandatory": false,
+      "max_owner": 5,
+      "max_tenant": 5
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Assessment method",
+        "Structural engineer input",
+        "LCA sheet if applicable"
+       ],
+       "Certification": [
+        "Material inventory",
+        "Concrete mix report",
+        "Product records"
+       ]
+      },
+      "id": "gnb4-bmr-credit-2",
+      "code": "BMR Credit 2",
+      "order": 3,
+      "name": "Embodied Carbon Assessment",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Treatment share calculation",
+        "Site plan"
+       ],
+       "Certification": [
+        "System specifications",
+        "Invoices"
+       ]
+      },
+      "id": "gnb4-bmr-credit-3",
+      "code": "BMR Credit 3",
+      "order": 4,
+      "name": "Organic Waste Management, Post-occupancy",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Diversion strategy",
+        "Site plan"
+       ],
+       "Certification": [
+        "Diversion calculations",
+        "Receipts and gate passes",
+        "Site photos"
+       ]
+      },
+      "id": "gnb4-bmr-credit-4",
+      "code": "BMR Credit 4",
+      "order": 5,
+      "name": "Towards Zero Waste to Landfill",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     }
+    ]
+   },
+   {
+    "id": "ieq",
+    "name": "Indoor Environmental Quality",
+    "order": 4,
+    "max_points": {
+     "owner": 15,
+     "tenant": 12
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Fresh air calculations",
+        "Floor plans and opening schedule",
+        "HVAC plans if applicable"
+       ],
+       "Certification": [
+        "Equipment specifications",
+        "Purchase invoices",
+        "Site photos"
+       ]
+      },
+      "id": "gnb4-ieq-mr-1",
+      "code": "IEQ MR 1",
+      "order": 0,
+      "name": "Minimum Fresh Air Ventilation",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Signed no-smoking policy"
+       ],
+       "Certification": [
+        "Signage photographs"
+       ]
+      },
+      "id": "gnb4-ieq-mr-2",
+      "code": "IEQ MR 2",
+      "order": 1,
+      "name": "Tobacco Smoke Control",
+      "mandatory": true,
+      "max_owner": 0,
+      "max_tenant": 0
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Construction air quality plan"
+       ],
+       "Certification": [
+        "Site logs and photos where applicable"
+       ]
+      },
+      "id": "gnb4-ieq-credit-1",
+      "code": "IEQ Credit 1",
+      "order": 2,
+      "name": "Air Quality Management During Construction",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Proposed low-emission materials"
+       ],
+       "Certification": [
+        "Product certificates",
+        "Purchase invoices"
+       ]
+      },
+      "id": "gnb4-ieq-credit-2",
+      "code": "IEQ Credit 2",
+      "order": 3,
+      "name": "Low-emitting Materials",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Air quality monitoring strategy",
+        "Sensor locations"
+       ],
+       "Certification": [
+        "Monitoring records",
+        "Installation photos"
+       ]
+      },
+      "id": "gnb4-ieq-credit-3",
+      "code": "IEQ Credit 3",
+      "order": 4,
+      "name": "Indoor Air Quality Monitoring",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Pollutant control layout and narrative"
+       ],
+       "Certification": [
+        "Verification records where applicable"
+       ]
+      },
+      "id": "gnb4-ieq-credit-4",
+      "code": "IEQ Credit 4",
+      "order": 5,
+      "name": "Minimise Indoor and Outdoor Pollutants",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Daylight calculations",
+        "Floor plans",
+        "Glass specifications"
+       ],
+       "Certification": [
+        "Glass invoices",
+        "Installed controls photographs"
+       ]
+      },
+      "id": "gnb4-ieq-credit-5",
+      "code": "IEQ Credit 5",
+      "order": 6,
+      "name": "Daylighting and Controls",
+      "mandatory": false,
+      "max_owner": 5,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "View drawings",
+        "Preliminary calculations"
+       ],
+       "Certification": [
+        "Final calculations",
+        "View photographs"
+       ]
+      },
+      "id": "gnb4-ieq-credit-6",
+      "code": "IEQ Credit 6",
+      "order": 7,
+      "name": "Outdoor Views",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Capacity calculations",
+        "Concept site plan"
+       ],
+       "Certification": [
+        "Site plan",
+        "Facilities photographs"
+       ]
+      },
+      "id": "gnb4-ieq-credit-7",
+      "code": "IEQ Credit 7",
+      "order": 8,
+      "name": "Occupant Well-being Facilities",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     }
+    ]
+   },
+   {
+    "id": "id",
+    "name": "Innovation and Decarbonisation in Buildings",
+    "order": 5,
+    "max_points": {
+     "owner": 11,
+     "tenant": 11
+    },
+    "criteria": [
+     {
+      "documents": {
+       "Precertification": [
+        "Innovation narrative",
+        "Projected measurable improvement"
+       ],
+       "Certification": [
+        "Measured performance",
+        "Supporting records if relevant"
+       ]
+      },
+      "id": "gnb4-id-credit-1",
+      "code": "ID Credit 1",
+      "order": 0,
+      "name": "Innovation in Design",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "GHG scope and baseline",
+        "Proposed roadmap"
+       ],
+       "Certification": [
+        "Final inventory",
+        "Milestone records"
+       ]
+      },
+      "id": "gnb4-id-credit-2",
+      "code": "ID Credit 2",
+      "order": 1,
+      "name": "GHG Inventorisation and Roadmap",
+      "mandatory": false,
+      "max_owner": 2,
+      "max_tenant": 2
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Impact objectives and baseline"
+       ],
+       "Certification": [
+        "Implementation records",
+        "Measurements and photos"
+       ]
+      },
+      "id": "gnb4-id-credit-3",
+      "code": "ID Credit 3",
+      "order": 2,
+      "name": "Environmental and Social Impact Drivers",
+      "mandatory": false,
+      "max_owner": 4,
+      "max_tenant": 4
+     },
+     {
+      "documents": {
+       "Precertification": [
+        "Principal participant AP certificate"
+       ],
+       "Certification": [
+        "Role and validity confirmation if requested"
+       ]
+      },
+      "id": "gnb4-id-credit-4",
+      "code": "ID Credit 4",
+      "order": 3,
+      "name": "IGBC Accredited Professional",
+      "mandatory": false,
+      "max_owner": 1,
+      "max_tenant": 1
+     }
+    ]
+   }
+  ],
+  "certification_code": "IGBC"
+ },
+ "slugs": {
+  "Site Selection and Planning": "site-selection",
+  "Water Conservation": "water-conservation",
+  "Energy Efficiency": "energy-efficiency",
+  "Building Materials and Resources": "materials-resources",
+  "Indoor Environmental Quality": "indoor-environmental-quality",
+  "Innovation and Decarbonisation": "innovation-decarbonisation",
+  "Sustainable Design": "sustainable-design",
+  "Materials and Resources": "materials-resources",
+  "Resident Health and Well-being": "health-wellbeing",
+  "Innovation and Design": "innovation-design"
+ },
+ "legacy": {
+  "owner": {
+   "under_configuration": false,
+   "id": "igbc-gnb-v4-commercial",
+   "project_type": "Commercial",
+   "name": "IGBC Green New Buildings — Commercial (Version 4)",
+   "version": "4",
+   "occupancy": "owner",
+   "total_max": 100,
+   "thresholds": [
+    {
+     "band": "Uncertified",
+     "min": 0,
+     "max": 49
+    },
+    {
+     "band": "Certified",
+     "min": 50,
+     "max": 59
+    },
+    {
+     "band": "Silver",
+     "min": 60,
+     "max": 69
+    },
+    {
+     "band": "Gold",
+     "min": 70,
+     "max": 79
+    },
+    {
+     "band": "Platinum",
+     "min": 80,
+     "max": 100
+    }
+   ],
+   "categories": [
+    {
+     "id": "ssp",
+     "slug": "site-selection",
+     "name": "Site Selection and Planning",
+     "order": 0,
+     "max_points": 15,
+     "criteria": [
+      {
+       "id": "ssp-p1",
+       "code": "SSP Mandatory 1",
+       "name": "Local Building Regulations",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ssp-1",
+       "code": "SSP Credit 1",
+       "name": "Site Selection & Preservation",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-2",
+       "code": "SSP Credit 2",
+       "name": "Heat Island Reduction",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-3",
+       "code": "SSP Credit 3",
+       "name": "Basic Amenities & Public Transport",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-4",
+       "code": "SSP Credit 4",
+       "name": "Green Site & Landscape Design",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-5",
+       "code": "SSP Credit 5",
+       "name": "Universal Design & Accessibility",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "wc",
+     "slug": "water-conservation",
+     "name": "Water Conservation",
+     "order": 1,
+     "max_points": 20,
+     "criteria": [
+      {
+       "id": "wc-p1",
+       "code": "WC Mandatory 1",
+       "name": "Rainwater Harvesting (Minimum)",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "wc-p2",
+       "code": "WC Mandatory 2",
+       "name": "Water Efficient Fixtures (Minimum)",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "wc-1",
+       "code": "WC Credit 1",
+       "name": "Rainwater Harvesting Enhancement",
+       "mandatory": false,
+       "max_points": 5
+      },
+      {
+       "id": "wc-2",
+       "code": "WC Credit 2",
+       "name": "Water Efficient Landscaping",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-3",
+       "code": "WC Credit 3",
+       "name": "Water Metering & Management",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-4",
+       "code": "WC Credit 4",
+       "name": "Wastewater Treatment & Reuse",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-5",
+       "code": "WC Credit 5",
+       "name": "Water Use Reduction",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "ee",
+     "slug": "energy-efficiency",
+     "name": "Energy Efficiency",
+     "order": 2,
+     "max_points": 26,
+     "criteria": [
+      {
+       "id": "ee-p1",
+       "code": "EE Mandatory 1",
+       "name": "Minimum Energy Performance",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ee-p2",
+       "code": "EE Mandatory 2",
+       "name": "CFC-Free Equipment",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ee-1",
+       "code": "EE Credit 1",
+       "name": "Enhanced Energy Performance",
+       "mandatory": false,
+       "max_points": 10
+      },
+      {
+       "id": "ee-2",
+       "code": "EE Credit 2",
+       "name": "On-site Renewable Energy",
+       "mandatory": false,
+       "max_points": 6
+      },
+      {
+       "id": "ee-3",
+       "code": "EE Credit 3",
+       "name": "Energy Metering & Monitoring",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "ee-4",
+       "code": "EE Credit 4",
+       "name": "Commissioning of Building Systems",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ee-5",
+       "code": "EE Credit 5",
+       "name": "Efficient Lighting",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "bmr",
+     "slug": "materials-resources",
+     "name": "Building Materials and Resources",
+     "order": 3,
+     "max_points": 13,
+     "criteria": [
+      {
+       "id": "bmr-p1",
+       "code": "BMR Mandatory 1",
+       "name": "Segregation of Waste",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "bmr-1",
+       "code": "BMR Credit 1",
+       "name": "Sustainable Building Materials",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "bmr-2",
+       "code": "BMR Credit 2",
+       "name": "Local Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "bmr-3",
+       "code": "BMR Credit 3",
+       "name": "Recycled Content Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "bmr-4",
+       "code": "BMR Credit 4",
+       "name": "Construction Waste Management",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "ieq",
+     "slug": "indoor-environmental-quality",
+     "name": "Indoor Environmental Quality",
+     "order": 4,
+     "max_points": 15,
+     "criteria": [
+      {
+       "id": "ieq-p1",
+       "code": "IEQ Mandatory 1",
+       "name": "Minimum Fresh Air Ventilation",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ieq-p2",
+       "code": "IEQ Mandatory 2",
+       "name": "Tobacco Smoke Control",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ieq-1",
+       "code": "IEQ Credit 1",
+       "name": "Enhanced Fresh Air Ventilation",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "ieq-2",
+       "code": "IEQ Credit 2",
+       "name": "Low-VOC Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ieq-3",
+       "code": "IEQ Credit 3",
+       "name": "Daylighting",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "ieq-4",
+       "code": "IEQ Credit 4",
+       "name": "Outdoor Views",
+       "mandatory": false,
+       "max_points": 2
+      },
+      {
+       "id": "ieq-5",
+       "code": "IEQ Credit 5",
+       "name": "Indoor Air Quality Management",
+       "mandatory": false,
+       "max_points": 2
+      }
+     ]
+    },
+    {
+     "id": "id",
+     "slug": "innovation-decarbonisation",
+     "name": "Innovation and Decarbonisation",
+     "order": 5,
+     "max_points": 11,
+     "criteria": [
+      {
+       "id": "id-1",
+       "code": "ID Credit 1",
+       "name": "Innovation in Design",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "id-2",
+       "code": "ID Credit 2",
+       "name": "Decarbonisation Measures",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "id-3",
+       "code": "ID Credit 3",
+       "name": "IGBC Accredited Professional",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    }
+   ]
+  },
+  "tenant": {
+   "under_configuration": false,
+   "id": "igbc-gnb-v4-commercial",
+   "project_type": "Commercial",
+   "name": "IGBC Green New Buildings — Commercial (Version 4)",
+   "version": "4",
+   "occupancy": "tenant",
+   "total_max": 100,
+   "thresholds": [
+    {
+     "band": "Uncertified",
+     "min": 0,
+     "max": 49
+    },
+    {
+     "band": "Certified",
+     "min": 50,
+     "max": 59
+    },
+    {
+     "band": "Silver",
+     "min": 60,
+     "max": 69
+    },
+    {
+     "band": "Gold",
+     "min": 70,
+     "max": 79
+    },
+    {
+     "band": "Platinum",
+     "min": 80,
+     "max": 100
+    }
+   ],
+   "categories": [
+    {
+     "id": "ssp",
+     "slug": "site-selection",
+     "name": "Site Selection and Planning",
+     "order": 0,
+     "max_points": 15,
+     "criteria": [
+      {
+       "id": "ssp-p1",
+       "code": "SSP Mandatory 1",
+       "name": "Local Building Regulations",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ssp-1",
+       "code": "SSP Credit 1",
+       "name": "Site Selection & Preservation",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-2",
+       "code": "SSP Credit 2",
+       "name": "Heat Island Reduction",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-3",
+       "code": "SSP Credit 3",
+       "name": "Basic Amenities & Public Transport",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-4",
+       "code": "SSP Credit 4",
+       "name": "Green Site & Landscape Design",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ssp-5",
+       "code": "SSP Credit 5",
+       "name": "Universal Design & Accessibility",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "wc",
+     "slug": "water-conservation",
+     "name": "Water Conservation",
+     "order": 1,
+     "max_points": 20,
+     "criteria": [
+      {
+       "id": "wc-p1",
+       "code": "WC Mandatory 1",
+       "name": "Rainwater Harvesting (Minimum)",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "wc-p2",
+       "code": "WC Mandatory 2",
+       "name": "Water Efficient Fixtures (Minimum)",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "wc-1",
+       "code": "WC Credit 1",
+       "name": "Rainwater Harvesting Enhancement",
+       "mandatory": false,
+       "max_points": 5
+      },
+      {
+       "id": "wc-2",
+       "code": "WC Credit 2",
+       "name": "Water Efficient Landscaping",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-3",
+       "code": "WC Credit 3",
+       "name": "Water Metering & Management",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-4",
+       "code": "WC Credit 4",
+       "name": "Wastewater Treatment & Reuse",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "wc-5",
+       "code": "WC Credit 5",
+       "name": "Water Use Reduction",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "ee",
+     "slug": "energy-efficiency",
+     "name": "Energy Efficiency",
+     "order": 2,
+     "max_points": 29,
+     "criteria": [
+      {
+       "id": "ee-p1",
+       "code": "EE Mandatory 1",
+       "name": "Minimum Energy Performance",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ee-p2",
+       "code": "EE Mandatory 2",
+       "name": "CFC-Free Equipment",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ee-1",
+       "code": "EE Credit 1",
+       "name": "Enhanced Energy Performance",
+       "mandatory": false,
+       "max_points": 12
+      },
+      {
+       "id": "ee-2",
+       "code": "EE Credit 2",
+       "name": "On-site Renewable Energy",
+       "mandatory": false,
+       "max_points": 6
+      },
+      {
+       "id": "ee-3",
+       "code": "EE Credit 3",
+       "name": "Energy Metering & Monitoring",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "ee-4",
+       "code": "EE Credit 4",
+       "name": "Commissioning of Building Systems",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "ee-5",
+       "code": "EE Credit 5",
+       "name": "Efficient Lighting",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "bmr",
+     "slug": "materials-resources",
+     "name": "Building Materials and Resources",
+     "order": 3,
+     "max_points": 13,
+     "criteria": [
+      {
+       "id": "bmr-p1",
+       "code": "BMR Mandatory 1",
+       "name": "Segregation of Waste",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "bmr-1",
+       "code": "BMR Credit 1",
+       "name": "Sustainable Building Materials",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "bmr-2",
+       "code": "BMR Credit 2",
+       "name": "Local Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "bmr-3",
+       "code": "BMR Credit 3",
+       "name": "Recycled Content Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "bmr-4",
+       "code": "BMR Credit 4",
+       "name": "Construction Waste Management",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    },
+    {
+     "id": "ieq",
+     "slug": "indoor-environmental-quality",
+     "name": "Indoor Environmental Quality",
+     "order": 4,
+     "max_points": 12,
+     "criteria": [
+      {
+       "id": "ieq-p1",
+       "code": "IEQ Mandatory 1",
+       "name": "Minimum Fresh Air Ventilation",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ieq-p2",
+       "code": "IEQ Mandatory 2",
+       "name": "Tobacco Smoke Control",
+       "mandatory": true,
+       "max_points": 0
+      },
+      {
+       "id": "ieq-1",
+       "code": "IEQ Credit 1",
+       "name": "Enhanced Fresh Air Ventilation",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ieq-2",
+       "code": "IEQ Credit 2",
+       "name": "Low-VOC Materials",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ieq-3",
+       "code": "IEQ Credit 3",
+       "name": "Daylighting",
+       "mandatory": false,
+       "max_points": 3
+      },
+      {
+       "id": "ieq-4",
+       "code": "IEQ Credit 4",
+       "name": "Outdoor Views",
+       "mandatory": false,
+       "max_points": 2
+      },
+      {
+       "id": "ieq-5",
+       "code": "IEQ Credit 5",
+       "name": "Indoor Air Quality Management",
+       "mandatory": false,
+       "max_points": 1
+      }
+     ]
+    },
+    {
+     "id": "id",
+     "slug": "innovation-decarbonisation",
+     "name": "Innovation and Decarbonisation",
+     "order": 5,
+     "max_points": 11,
+     "criteria": [
+      {
+       "id": "id-1",
+       "code": "ID Credit 1",
+       "name": "Innovation in Design",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "id-2",
+       "code": "ID Credit 2",
+       "name": "Decarbonisation Measures",
+       "mandatory": false,
+       "max_points": 4
+      },
+      {
+       "id": "id-3",
+       "code": "ID Credit 3",
+       "name": "IGBC Accredited Professional",
+       "mandatory": false,
+       "max_points": 3
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

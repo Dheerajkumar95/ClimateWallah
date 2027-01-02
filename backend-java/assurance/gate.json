@@ -1,0 +1,25 @@
+{
+  "automatic": [
+    {"gate": "Java unit and integration tests, smoke test, calculator parity", "job": "verify"},
+    {"gate": "API and database compatibility with FastAPI", "job": "contracts"},
+    {"gate": "Pages behave the same on both backends", "job": "browser"},
+    {"gate": "No known serious weakness with a fix in a Java library", "job": "libraries"},
+    {"gate": "Alert rules", "results": "alerts", "checks": 1},
+    {"gate": "Security checks of the running services", "results": "security", "checks": 25},
+    {"gate": "Outages, restarts and alerts that arrive", "results": "resilience", "checks": 21},
+    {"gate": "Backup, restore and crash of the database", "results": "recovery", "checks": 10},
+    {"gate": "Load on one processor within the limits", "results": "load"},
+    {"gate": "Containers, data move from FastAPI, and the way back, with invented records", "job": "installation"}
+  ],
+  "manual": [
+    {"gate": "Mail through an approved staging account", "needs": "SMTP test account of the owner"},
+    {"gate": "AI review through an approved staging account", "needs": "AI provider test account of the owner"},
+    {"gate": "Payments, refunds and transfers with a Razorpay test account", "needs": "Razorpay and RazorpayX test account of the owner"},
+    {"gate": "Alerts reach a person", "needs": "Decision of the owner who receives them, and how"},
+    {"gate": "Backup and restore of the real server, with a copy on another machine", "needs": "Approval of the infrastructure work"},
+    {"gate": "MongoDB as a replica set with one member", "needs": "Approval of the infrastructure work"},
+    {"gate": "Memory for FastAPI and the Java services on the same server", "needs": "Approval of the infrastructure work"},
+    {"gate": "Data move repeated on a test server with a copy of the real records (docs/go-live)", "needs": "Test server and a backup of the owner"},
+    {"gate": "Review and approval of every pull request of the migration", "needs": "Owner"}
+  ]
+}

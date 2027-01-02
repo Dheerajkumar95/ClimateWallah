@@ -1,0 +1,49 @@
+# Settings that every servlet service shares. A service imports this file in its application.yml.
+server:
+  tomcat:
+    remoteip:
+      # Services listen on the loopback address behind Nginx or the gateway. Only a proxy there may name the client address.
+      remote-ip-header: X-Forwarded-For
+      internal-proxies: 127\.0\.0\.1|::1|0:0:0:0:0:0:0:1
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+        # /livez and /readyz stay on the service port when monitoring moves the other endpoints to a second port.
+        add-additional-paths: true
+      group:
+        readiness:
+          include: readinessState,database
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
+logging:
+  level:
+    # Both print the hostile input itself, a request line or a part of a file.
+    org.apache.coyote.http11.Http11Processor: warn
+    org.apache.poi.util.XMLHelper: "off"
+  pattern:
+    level: "%5p [request=%X{requestId:-none}]"
+---
+# Metrics are served on their own loopback port, so a proxy rule for the service port can never publish them.
+spring:
+  config:
+    activate:
+      on-profile: monitoring
+management:
+  server:
+    address: 127.0.0.1
+    port: ${cw.monitoring-port}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

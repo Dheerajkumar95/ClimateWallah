@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly backup of ClimateWallah on Java
+
+[Timer]
+OnCalendar=*-*-* 21:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

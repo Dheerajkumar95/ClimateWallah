@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: cw-edge
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 3s
+            pool:
+              type: fixed
+              max-connections: 32
+              acquire-timeout: 1000
+server:
+  address: 127.0.0.1
+  port: 18080
+  shutdown: graceful
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+        add-additional-paths: true
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
+cw:
+  monitoring-port: 19080
+  edge:
+    certification: ${CW_CERTIFICATION_URL:http://127.0.0.1:18083}
+    legacy: ${CW_LEGACY_URL:}
+    catalog: ${CW_CATALOG_URL:}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: monitoring
+management:
+  server:
+    address: 127.0.0.1
+    port: ${cw.monitoring-port}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

@@ -1,0 +1,40 @@
+{
+  "DISCLAIMER": "This is a preliminary suggestion based on the information you provided and is not an official certification eligibility decision. Please book a consultation for a detailed review.",
+  "BANDS": [
+    [
+      0,
+      40,
+      "Getting Started"
+    ],
+    [
+      41,
+      60,
+      "Developing"
+    ],
+    [
+      61,
+      80,
+      "Ready"
+    ],
+    [
+      81,
+      100,
+      "Leading"
+    ]
+  ],
+  "CATEGORY_RECS": {
+    "Governance & Strategy": "Formalise a sustainability policy with clear ownership and targets.",
+    "Energy Management": "Commission an energy audit and set measurable efficiency targets.",
+    "Water Management": "Baseline water use and introduce conservation and reuse measures.",
+    "Waste Management": "Implement waste segregation, tracking and diversion targets.",
+    "Indoor Environmental Quality": "Assess air quality, lighting and thermal comfort against WELL/IGBC benchmarks.",
+    "Carbon & Climate Reporting": "Begin GHG accounting and align disclosures to recognised frameworks.",
+    "Green Building Readiness": "Undertake a certification gap analysis (LEED/IGBC/GRIHA)."
+  },
+  "CATEGORY_SERVICE": {
+    "Energy Management": "Audit & Energy",
+    "Green Building Readiness": "Building Certification",
+    "Carbon & Climate Reporting": "Data Management & Reporting",
+    "Governance & Strategy": "Climate Action Plan"
+  }
+}

@@ -1,9 +1,7 @@
 // Production bundle, synthetic API responses, no accounts or outbound mail.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const fs=require('node:fs/promises');
-const path=require('node:path');
-const root=path.resolve('build');
+const served=require('./served.cjs')();
 const project={id:'p',name:'Green business centre',status:'under_review',project_type:'Commercial',occupancy_type:'owner'};
 const longProject={...project,name:'Green business centre · '+ 'CommercialTower'.repeat(5),claimed_total:20,total_max:100,band:'Uncertified'};
 const row={id:'water',code:'WC 1',name:'Water management',mandatory:false,max_points:4};
@@ -125,9 +123,7 @@ async function run(){
           if(p==='/api/collaboration/p/correction/water')submitted=r.request().postDataJSON().reply==='Updated plan';
           return r.fulfill({json:data[p]||{}});
         }
-        let file=path.resolve(root,'.'+p);
-        if(!file.startsWith(root+path.sep))return r.abort();
-        try{await fs.access(file);}catch{file=path.join(root,'index.html');}
+        const file=served(p);
         return r.fulfill({path:file});
       });
       async function check(name){
@@ -229,6 +225,16 @@ async function run(){
             icon.top>=field.top && icon.bottom<=field.bottom;
         }),label);
       }
+      // A popup survives Escape and a press outside. Only its button closes it.
+      async function closePopup(){
+        const shown=page.locator('dialog[open]').last();
+        const kept=await page.locator('dialog[open]').count();
+        await page.keyboard.press('Escape');
+        await page.mouse.click(3,3);
+        assert.equal(await page.locator('dialog[open]').count(),kept);
+        await shown.getByRole('button',{name:'Close',exact:true}).first().click();
+        await page.waitForFunction(count=>document.querySelectorAll('dialog[open]').length<count,kept);
+      }
       async function checkFrame(){
         const frame=page.locator('dialog[open] .cw-body > .cw-room[data-pane]');
         assert.ok(await frame.evaluate(el=>getComputedStyle(el).borderLeftWidth==='0px' && getComputedStyle(el).boxShadow==='none'));
@@ -239,19 +245,19 @@ async function run(){
       await auditRoom.getByText('Message audit item').waitFor();
       await auditRoom.getByText('✓✓ Read by 1').waitFor();
       await auditRoom.locator('[aria-label="Unread"]').first().waitFor();
-      assert.ok(await auditRoom.evaluate(el=>el.classList.contains('cw-center')));
+      assert.ok(await auditRoom.evaluate(el=>el.classList.contains('cw-popup')));
       await check('audit discussion');
       await auditRoom.getByRole('button',{name:/Meetings/}).click();
       await auditRoom.getByText('Meeting audit item').waitFor();
       assert.equal(await auditRoom.getByText('Message audit item').count(),0);
       assert.ok(await auditRoom.getByText('Mark complete').isDisabled());
       await check('audit meetings');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.getByRole('button',{name:'Activity history'}).click();
       await page.getByText('Action completed').click();
       await page.locator('.cw-diff').getByText('Before').waitFor();
       await check('audit changes');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.getByRole('button',{name:'Team & access'}).click();
       const teamPanel=page.getByRole('dialog',{name:'Team & access'});
       await teamPanel.getByLabel('Select all shown (2)').check();
@@ -292,7 +298,7 @@ async function run(){
       await page.getByLabel('Manage Ananya Kumar').click();
       await page.getByText('Project access',{exact:true}).waitFor();
       await check('member');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.getByRole('button',{name:'Invite member'}).click();
       await page.getByText('Send invitation').waitFor();
       await check('invite');
@@ -346,7 +352,7 @@ async function run(){
       await check('correction');
       await Promise.all([page.waitForResponse(res=>res.url().endsWith('/correction/water')),page.getByText('Resubmit correction').click()]);
       assert.equal(submitted,true);
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.locator('dialog[open]').waitFor({state:'hidden'});
       await page.getByTestId('project-timeline').waitFor();
       assert.equal(await page.getByText(/Official certification is issued separately/).count(),0);
@@ -366,7 +372,7 @@ async function run(){
       await page.locator('.cw-event summary').click();
       await page.locator('.cw-diff').waitFor();
       await check('activity');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.getByRole('button',{name:'Project chat'}).click();
       await page.getByText('Message item',{exact:true}).waitFor();
       await page.getByRole('button',{name:/Meetings/}).click();
@@ -374,7 +380,7 @@ async function run(){
       assert.equal(await page.getByText('Message item',{exact:true}).count(),0);
       assert.equal(await page.getByText('Mark complete').isDisabled(),true);
       await check('meeting');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await page.getByRole('button',{name:'Team & access'}).click();
       const teamSearch=page.getByLabel('Search team',{exact:true});
       await teamSearch.fill('unknown person');
@@ -384,10 +390,10 @@ async function run(){
       await page.getByLabel(/Select all results/).check();
       await page.getByLabel('Project role').selectOption('manager');
       await page.getByRole('checkbox',{name:/Submit for review/}).check();
-      const panel=page.locator('dialog[open].cw-center');
+      const panel=page.locator('dialog[open].cw-popup');
       await panel.getByRole('button',{name:'Close',exact:true}).first().focus();
       const selectAll=page.getByLabel(/Select all results/);
-      assert.equal(await selectAll.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
+      assert.equal(await selectAll.evaluate(el=>getComputedStyle(el).borderRadius),'6px');
       assert.equal(await selectAll.isChecked(),true);
       assert.equal(await panel.locator('.cw-search-control').evaluate(el=>{
         const input=el.querySelector('input');
@@ -396,7 +402,7 @@ async function run(){
       }),true);
       await checkFrame();
       await check('permissions');
-      await page.keyboard.press('Escape');
+      await closePopup();
       await panel.waitFor({state:'hidden'});
       role='reviewer';
       await open('/reviewer/account');
@@ -420,7 +426,7 @@ async function run(){
       await check('enterprise overview');
       await operations.getByRole('button',{name:/Compare status/}).click();
       await page.getByRole('table',{name:'Project status by creation period'}).waitFor();
-      await page.keyboard.press('Escape');
+      await closePopup();
       await operations.getByRole('button',{name:'Customize'}).click();
       const editCards=page.getByRole('dialog',{name:'Customize overview'});
       await editCards.getByRole('checkbox',{name:'Completed'}).uncheck();

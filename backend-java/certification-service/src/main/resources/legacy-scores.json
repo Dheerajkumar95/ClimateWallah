@@ -1,0 +1,1058 @@
+{
+  "Commercial/owner": {
+    "categories": [
+      {
+        "criteria": [
+          {
+            "code": "SSP Mandatory 1",
+            "id": "ssp-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SSP Credit 1",
+            "id": "ssp-1",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 2",
+            "id": "ssp-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 3",
+            "id": "ssp-3",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 4",
+            "id": "ssp-4",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 5",
+            "id": "ssp-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "ssp",
+        "max_points": 15
+      },
+      {
+        "criteria": [
+          {
+            "code": "WC Mandatory 1",
+            "id": "wc-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Mandatory 2",
+            "id": "wc-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Credit 1",
+            "id": "wc-1",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "WC Credit 2",
+            "id": "wc-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 3",
+            "id": "wc-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 4",
+            "id": "wc-4",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 5",
+            "id": "wc-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "wc",
+        "max_points": 20
+      },
+      {
+        "criteria": [
+          {
+            "code": "EE Mandatory 1",
+            "id": "ee-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Mandatory 2",
+            "id": "ee-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Credit 1",
+            "id": "ee-1",
+            "mandatory": false,
+            "max_points": 10
+          },
+          {
+            "code": "EE Credit 2",
+            "id": "ee-2",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "EE Credit 3",
+            "id": "ee-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "EE Credit 4",
+            "id": "ee-4",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "EE Credit 5",
+            "id": "ee-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "ee",
+        "max_points": 26
+      },
+      {
+        "criteria": [
+          {
+            "code": "BMR Mandatory 1",
+            "id": "bmr-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "BMR Credit 1",
+            "id": "bmr-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "BMR Credit 2",
+            "id": "bmr-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "BMR Credit 3",
+            "id": "bmr-3",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "BMR Credit 4",
+            "id": "bmr-4",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "bmr",
+        "max_points": 13
+      },
+      {
+        "criteria": [
+          {
+            "code": "IEQ Mandatory 1",
+            "id": "ieq-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "IEQ Mandatory 2",
+            "id": "ieq-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "IEQ Credit 1",
+            "id": "ieq-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "IEQ Credit 2",
+            "id": "ieq-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "IEQ Credit 3",
+            "id": "ieq-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "IEQ Credit 4",
+            "id": "ieq-4",
+            "mandatory": false,
+            "max_points": 2
+          },
+          {
+            "code": "IEQ Credit 5",
+            "id": "ieq-5",
+            "mandatory": false,
+            "max_points": 2
+          }
+        ],
+        "id": "ieq",
+        "max_points": 15
+      },
+      {
+        "criteria": [
+          {
+            "code": "ID Credit 1",
+            "id": "id-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "ID Credit 2",
+            "id": "id-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "ID Credit 3",
+            "id": "id-3",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "id",
+        "max_points": 11
+      }
+    ],
+    "thresholds": [
+      {
+        "band": "Uncertified",
+        "max": 49,
+        "min": 0
+      },
+      {
+        "band": "Certified",
+        "max": 59,
+        "min": 50
+      },
+      {
+        "band": "Silver",
+        "max": 69,
+        "min": 60
+      },
+      {
+        "band": "Gold",
+        "max": 79,
+        "min": 70
+      },
+      {
+        "band": "Platinum",
+        "max": 100,
+        "min": 80
+      }
+    ],
+    "total_max": 100,
+    "under_configuration": false
+  },
+  "Commercial/tenant": {
+    "categories": [
+      {
+        "criteria": [
+          {
+            "code": "SSP Mandatory 1",
+            "id": "ssp-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SSP Credit 1",
+            "id": "ssp-1",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 2",
+            "id": "ssp-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 3",
+            "id": "ssp-3",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 4",
+            "id": "ssp-4",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "SSP Credit 5",
+            "id": "ssp-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "ssp",
+        "max_points": 15
+      },
+      {
+        "criteria": [
+          {
+            "code": "WC Mandatory 1",
+            "id": "wc-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Mandatory 2",
+            "id": "wc-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Credit 1",
+            "id": "wc-1",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "WC Credit 2",
+            "id": "wc-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 3",
+            "id": "wc-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 4",
+            "id": "wc-4",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 5",
+            "id": "wc-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "wc",
+        "max_points": 20
+      },
+      {
+        "criteria": [
+          {
+            "code": "EE Mandatory 1",
+            "id": "ee-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Mandatory 2",
+            "id": "ee-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Credit 1",
+            "id": "ee-1",
+            "mandatory": false,
+            "max_points": 12
+          },
+          {
+            "code": "EE Credit 2",
+            "id": "ee-2",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "EE Credit 3",
+            "id": "ee-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "EE Credit 4",
+            "id": "ee-4",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "EE Credit 5",
+            "id": "ee-5",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "ee",
+        "max_points": 29
+      },
+      {
+        "criteria": [
+          {
+            "code": "BMR Mandatory 1",
+            "id": "bmr-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "BMR Credit 1",
+            "id": "bmr-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "BMR Credit 2",
+            "id": "bmr-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "BMR Credit 3",
+            "id": "bmr-3",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "BMR Credit 4",
+            "id": "bmr-4",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "bmr",
+        "max_points": 13
+      },
+      {
+        "criteria": [
+          {
+            "code": "IEQ Mandatory 1",
+            "id": "ieq-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "IEQ Mandatory 2",
+            "id": "ieq-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "IEQ Credit 1",
+            "id": "ieq-1",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "IEQ Credit 2",
+            "id": "ieq-2",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "IEQ Credit 3",
+            "id": "ieq-3",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "IEQ Credit 4",
+            "id": "ieq-4",
+            "mandatory": false,
+            "max_points": 2
+          },
+          {
+            "code": "IEQ Credit 5",
+            "id": "ieq-5",
+            "mandatory": false,
+            "max_points": 1
+          }
+        ],
+        "id": "ieq",
+        "max_points": 12
+      },
+      {
+        "criteria": [
+          {
+            "code": "ID Credit 1",
+            "id": "id-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "ID Credit 2",
+            "id": "id-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "ID Credit 3",
+            "id": "id-3",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "id",
+        "max_points": 11
+      }
+    ],
+    "thresholds": [
+      {
+        "band": "Uncertified",
+        "max": 49,
+        "min": 0
+      },
+      {
+        "band": "Certified",
+        "max": 59,
+        "min": 50
+      },
+      {
+        "band": "Silver",
+        "max": 69,
+        "min": 60
+      },
+      {
+        "band": "Gold",
+        "max": 79,
+        "min": 70
+      },
+      {
+        "band": "Platinum",
+        "max": 100,
+        "min": 80
+      }
+    ],
+    "total_max": 100,
+    "under_configuration": false
+  },
+  "Residential/owner": {
+    "categories": [
+      {
+        "criteria": [
+          {
+            "code": "SD Mandatory 1",
+            "id": "sd-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SD Mandatory 2",
+            "id": "sd-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SD Credit 1",
+            "id": "sd-1",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "SD Credit 2",
+            "id": "sd-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "SD Credit 3",
+            "id": "sd-3",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "SD Credit 4",
+            "id": "sd-4",
+            "mandatory": false,
+            "max_points": 5
+          }
+        ],
+        "id": "sd",
+        "max_points": 20
+      },
+      {
+        "criteria": [
+          {
+            "code": "WC Mandatory 1",
+            "id": "wc-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Mandatory 2",
+            "id": "wc-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Credit 1",
+            "id": "wc-1",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "WC Credit 2",
+            "id": "wc-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 3",
+            "id": "wc-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 4",
+            "id": "wc-4",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "wc",
+        "max_points": 18
+      },
+      {
+        "criteria": [
+          {
+            "code": "EE Mandatory 1",
+            "id": "ee-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Mandatory 2",
+            "id": "ee-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Credit 1",
+            "id": "ee-1",
+            "mandatory": false,
+            "max_points": 12
+          },
+          {
+            "code": "EE Credit 2",
+            "id": "ee-2",
+            "mandatory": false,
+            "max_points": 8
+          },
+          {
+            "code": "EE Credit 3",
+            "id": "ee-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "EE Credit 4",
+            "id": "ee-4",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "ee",
+        "max_points": 28
+      },
+      {
+        "criteria": [
+          {
+            "code": "MR Mandatory 1",
+            "id": "mr-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "MR Credit 1",
+            "id": "mr-1",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "MR Credit 2",
+            "id": "mr-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "MR Credit 3",
+            "id": "mr-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "MR Credit 4",
+            "id": "mr-4",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "mr",
+        "max_points": 16
+      },
+      {
+        "criteria": [
+          {
+            "code": "RHW Mandatory 1",
+            "id": "rhw-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "RHW Mandatory 2",
+            "id": "rhw-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "RHW Credit 1",
+            "id": "rhw-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "RHW Credit 2",
+            "id": "rhw-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "RHW Credit 3",
+            "id": "rhw-3",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "rhw",
+        "max_points": 12
+      },
+      {
+        "criteria": [
+          {
+            "code": "ID Credit 1",
+            "id": "id-1",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "ID Credit 2",
+            "id": "id-2",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "id",
+        "max_points": 6
+      }
+    ],
+    "thresholds": [
+      {
+        "band": "Uncertified",
+        "max": 49,
+        "min": 0
+      },
+      {
+        "band": "Certified",
+        "max": 59,
+        "min": 50
+      },
+      {
+        "band": "Silver",
+        "max": 69,
+        "min": 60
+      },
+      {
+        "band": "Gold",
+        "max": 79,
+        "min": 70
+      },
+      {
+        "band": "Platinum",
+        "max": 100,
+        "min": 80
+      }
+    ],
+    "total_max": 100,
+    "under_configuration": false
+  },
+  "Residential/tenant": {
+    "categories": [
+      {
+        "criteria": [
+          {
+            "code": "SD Mandatory 1",
+            "id": "sd-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SD Mandatory 2",
+            "id": "sd-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "SD Credit 1",
+            "id": "sd-1",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "SD Credit 2",
+            "id": "sd-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "SD Credit 3",
+            "id": "sd-3",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "SD Credit 4",
+            "id": "sd-4",
+            "mandatory": false,
+            "max_points": 5
+          }
+        ],
+        "id": "sd",
+        "max_points": 20
+      },
+      {
+        "criteria": [
+          {
+            "code": "WC Mandatory 1",
+            "id": "wc-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Mandatory 2",
+            "id": "wc-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "WC Credit 1",
+            "id": "wc-1",
+            "mandatory": false,
+            "max_points": 6
+          },
+          {
+            "code": "WC Credit 2",
+            "id": "wc-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 3",
+            "id": "wc-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "WC Credit 4",
+            "id": "wc-4",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "wc",
+        "max_points": 18
+      },
+      {
+        "criteria": [
+          {
+            "code": "EE Mandatory 1",
+            "id": "ee-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Mandatory 2",
+            "id": "ee-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "EE Credit 1",
+            "id": "ee-1",
+            "mandatory": false,
+            "max_points": 12
+          },
+          {
+            "code": "EE Credit 2",
+            "id": "ee-2",
+            "mandatory": false,
+            "max_points": 8
+          },
+          {
+            "code": "EE Credit 3",
+            "id": "ee-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "EE Credit 4",
+            "id": "ee-4",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "ee",
+        "max_points": 28
+      },
+      {
+        "criteria": [
+          {
+            "code": "MR Mandatory 1",
+            "id": "mr-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "MR Credit 1",
+            "id": "mr-1",
+            "mandatory": false,
+            "max_points": 5
+          },
+          {
+            "code": "MR Credit 2",
+            "id": "mr-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "MR Credit 3",
+            "id": "mr-3",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "MR Credit 4",
+            "id": "mr-4",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "mr",
+        "max_points": 16
+      },
+      {
+        "criteria": [
+          {
+            "code": "RHW Mandatory 1",
+            "id": "rhw-p1",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "RHW Mandatory 2",
+            "id": "rhw-p2",
+            "mandatory": true,
+            "max_points": 0
+          },
+          {
+            "code": "RHW Credit 1",
+            "id": "rhw-1",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "RHW Credit 2",
+            "id": "rhw-2",
+            "mandatory": false,
+            "max_points": 4
+          },
+          {
+            "code": "RHW Credit 3",
+            "id": "rhw-3",
+            "mandatory": false,
+            "max_points": 4
+          }
+        ],
+        "id": "rhw",
+        "max_points": 12
+      },
+      {
+        "criteria": [
+          {
+            "code": "ID Credit 1",
+            "id": "id-1",
+            "mandatory": false,
+            "max_points": 3
+          },
+          {
+            "code": "ID Credit 2",
+            "id": "id-2",
+            "mandatory": false,
+            "max_points": 3
+          }
+        ],
+        "id": "id",
+        "max_points": 6
+      }
+    ],
+    "thresholds": [
+      {
+        "band": "Uncertified",
+        "max": 49,
+        "min": 0
+      },
+      {
+        "band": "Certified",
+        "max": 59,
+        "min": 50
+      },
+      {
+        "band": "Silver",
+        "max": 69,
+        "min": 60
+      },
+      {
+        "band": "Gold",
+        "max": 79,
+        "min": 70
+      },
+      {
+        "band": "Platinum",
+        "max": 100,
+        "min": 80
+      }
+    ],
+    "total_max": 100,
+    "under_configuration": false
+  }
+}

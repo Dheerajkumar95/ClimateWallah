@@ -64,8 +64,11 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
+    "build:apps": "npm run typecheck && node scripts/build-apps.cjs",
     "test": "craco test",
-    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern=energy"
+    "test:energy": "craco test --watchAll=false --runInBand --testPathPattern='(energy|components/files|apps/)'",
+    "typecheck": "tsc --noEmit",
+    "prebuild": "npm run typecheck"
   },
   "browserslist": {
     "production": [
@@ -84,7 +87,11 @@
     "@craco/craco": "7.1.0",
     "@emergentbase/visual-edits": "https://assets.emergent.sh/npm/emergentbase-visual-edits-1.0.13.tgz",
     "@eslint/js": "9.23.0",
+    "@types/jest": "27.5.2",
+    "@types/leaflet": "1.9.21",
     "@types/lodash": "4.17.24",
+    "@types/react": "19.0.14",
+    "@types/react-dom": "19.0.6",
     "autoprefixer": "10.4.20",
     "dotenv": "16.4.5",
     "eslint": "9.23.0",
@@ -94,7 +101,8 @@
     "eslint-plugin-react-hooks": "5.2.0",
     "globals": "15.15.0",
     "postcss": "8.5.10",
-    "tailwindcss": "3.4.17"
+    "tailwindcss": "3.4.17",
+    "typescript": "5.9.3"
   },
   "resolutions": {
     "react-router": "7.15.1",

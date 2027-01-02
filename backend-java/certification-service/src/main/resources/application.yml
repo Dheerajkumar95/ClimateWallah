@@ -1,0 +1,23 @@
+spring:
+  config:
+    import: classpath:cw-platform.yml
+  application:
+    name: cw-certification
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+server:
+  address: 127.0.0.1
+  port: 18083
+  shutdown: graceful
+cw:
+  monitoring-port: 19083
+
+---
+spring:
+  config:
+    activate:
+      on-profile: project-preview
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 16MB

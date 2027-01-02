@@ -1,0 +1,254 @@
+name: Java foundation
+on:
+  pull_request:
+    paths:
+      - "backend-java/**"
+      - "backend/**"
+      - "frontend/**"
+      - "deploy/docker/**"
+      - "deploy/*frontends*"
+      - ".dockerignore"
+      - "docs/phase01/inventory.json"
+      - "docs/phase02/contract-matrix.json"
+      - ".github/workflows/java-foundation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 4s --health-retries 12
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: testjobs
+          RABBITMQ_DEFAULT_PASS: local-ci-only
+        ports:
+          - 5672:5672
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 8s --health-retries 16
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+    env:
+      CW_TEST_MONGO: "true"
+      CW_TEST_JOBS: "true"
+      CW_TEST_AMQP: "amqp://testjobs:local-ci-only@127.0.0.1:5672/%2f"
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install fastapi==0.115.14 uvicorn==0.34.3 httpx==0.28.1 openpyxl==3.1.5
+      - run: bash backend-java/ai-verify.sh
+      - run: bash backend-java/smoke.sh
+      - run: python3 backend-java/parity.py
+
+  contracts:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - name: Compare FastAPI and Java on disposable databases
+        run: bash backend-java/contracts/verify.sh
+
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        groups: ["control pages", "people finance", "projects energy", "editing", "kyc"]
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt playwright==1.63.0 pypdf==7.4.2 pillow==12.3.0
+      - run: python -m playwright install --with-deps chromium
+      - run: npm ci --legacy-peer-deps && npm run build && node scripts/build-apps.cjs
+        working-directory: frontend
+        env:
+          REACT_APP_FILE_EDITING: ${{ matrix.groups == 'editing' }}
+          REACT_APP_PROFESSIONAL_KYC: ${{ matrix.groups == 'kyc' }}
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      # FastAPI serves the single build and Java the three separate applications, so this compares both pairs at once.
+      - name: Play the journeys
+        env:
+          CW_SECOND_BUILD: ${{ github.workspace }}/frontend/build-apps
+        run: bash backend-java/browser/verify.sh "$RUNNER_TEMP/browser" ${{ matrix.groups }}
+      - name: Number the artifact
+        if: failure()
+        run: echo "ARTIFACT=browser-$(echo '${{ matrix.groups }}' | tr ' ' '-')" >> "$GITHUB_ENV"
+      # Synthetic records only. The service logs stay out, because they can hold the codes of the synthetic mailbox.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: |
+            ${{ runner.temp }}/browser/*.json
+            ${{ runner.temp }}/browser/shots/
+          retention-days: 7
+
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - name: Collect the packaged services
+        run: mkdir "$RUNNER_TEMP/jars" && cp backend-java/*/target/*.jar "$RUNNER_TEMP/jars/"
+      - name: Look for known weaknesses in the Java libraries
+        run: >
+          docker run --rm -v "$RUNNER_TEMP/jars:/jars:ro" aquasec/trivy:0.77.0
+          rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /jars
+
+  assurance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      # A named container, because the recovery drill reads it with mongodump and the load run gives it one processor.
+      - run: docker run -d --name assurance-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+      - run: python -m pip install -r backend/requirements.txt
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - name: Security, outages, alerts, recovery and load on synthetic data
+        env:
+          CW_MONGO_CONTAINER: assurance-mongo
+        run: bash backend-java/assurance/verify.sh "$RUNNER_TEMP/assurance"
+      # Results only. The service logs stay out, because they can hold the codes of the synthetic mailbox.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assurance
+          path: ${{ runner.temp }}/assurance/*.json
+          retention-days: 7
+
+  installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "backend-java/**/pom.xml"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python3 deploy/docker/routes.py
+      - run: bash deploy/docker/host/test.sh
+      - run: docker run -d --name rehearsal-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+      - run: python -m pip install -r backend/requirements.txt
+      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - name: Build the images
+        env:
+          CW_SETTINGS: ${{ runner.temp }}/build.env
+        run: |
+          deploy/docker/cw init
+          sed -i "s|^CW_FRONTENDS_DIR=.*|CW_FRONTENDS_DIR=$RUNNER_TEMP/frontends|" "$CW_SETTINGS"
+          deploy/docker/cw build
+      - name: Move invented records from FastAPI to the containers and back
+        env:
+          CW_MONGO_CONTAINER: rehearsal-mongo
+        run: python3 deploy/docker/rehearse.py --out "$RUNNER_TEMP/rehearsal.json" --logs "$RUNNER_TEMP/logs"
+      # Results only. The service logs stay out.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal
+          path: |
+            ${{ runner.temp }}/rehearsal.json
+            ${{ runner.temp }}/logs/review.txt
+            ${{ runner.temp }}/logs/import.txt
+            ${{ runner.temp }}/logs/readings.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  gate:
+    if: always()
+    needs: [verify, contracts, browser, libraries, assurance, installation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: assurance
+          path: ${{ runner.temp }}/assurance
+      - name: List what is proven and what is still open
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: >
+          python3 backend-java/assurance/gate.py "$RUNNER_TEMP/assurance"
+          --jobs "$(jq -c 'map_values(.result)' <<<"$NEEDS")" --summary "$GITHUB_STEP_SUMMARY"

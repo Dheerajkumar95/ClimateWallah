@@ -1,0 +1,13 @@
+spring:
+  config:
+    import: classpath:cw-platform.yml
+  application:
+    name: cw-identity
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+server:
+  address: 127.0.0.1
+  port: 18081
+  shutdown: graceful
+cw:
+  monitoring-port: 19081
