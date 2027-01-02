@@ -69,5 +69,5 @@ CW_MONGO_CACHE_GB=0.5
 CW_BACKUP_DIR=/var/backups/climatewallah-java
 CW_BACKUP_KEEP=14
 CW_BACKUP_COPY=
-# Receiver of alerts, a file in the form of backend-java/monitoring/alertmanager.example.yml outside the repository.
+# Receiver of alerts, a file in the form of backend/java/monitoring/alertmanager.example.yml outside the repository.
 CW_ALERTS_FILE=

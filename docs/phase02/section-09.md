@@ -7,7 +7,7 @@ FastAPI stays the only production backend. This section makes the Java services 
 * All 382 FastAPI operations have a Java handler. The section started at 376. The six new ones are the four `/api/access/admins` operations and `GET /api/admin/overview` with `PUT /api/admin/overview/cards`.
 * Every operation was called on both sides. [contract-matrix.json](contract-matrix.json) holds, per operation: handler, Java target, frontend callers, principals, success shape, statuses, storage effects, test cases, reviewed differences and status. Its `summary` holds the current counts.
 * The counts of operations and the counts of comparisons are different numbers. A comparison is one request with one principal and one state.
-* Every difference is either fixed or listed with its reason in [accepted.py](../../backend-java/contracts/accepted.py). The matrix repeats the reasons per operation.
+* Every difference is either fixed or listed with its reason in [accepted.py](../../backend/java/contracts/accepted.py). The matrix repeats the reasons per operation.
 * The frontend callers come from a static scan. A computed address can be missed, so an empty list does not prove that an operation is unused.
 
 ## Not proven by this comparison
@@ -30,7 +30,7 @@ These operations were compared for refusals only. Do not route them to Java befo
 
 ## Data
 
-[Migration](../../backend-java/README.md#section-08--mongodb-rehearsal) has a new read-only mode `RECONCILE`. It reports owners, duplicate identifiers, SHA-256 digests of all stored files, references without a target, files without content, password formats and sealed fields as counts, never as values. It was run on a database filled by the comparison itself. Run it on a sanitized restore before any copy.
+[Migration](../../backend/java/README.md#section-08--mongodb-rehearsal) has a new read-only mode `RECONCILE`. It reports owners, duplicate identifiers, SHA-256 digests of all stored files, references without a target, files without content, password formats and sealed fields as counts, never as values. It was run on a database filled by the comparison itself. Run it on a sanitized restore before any copy.
 
 | Item | State |
 |---|---|

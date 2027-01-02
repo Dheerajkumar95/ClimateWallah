@@ -2,8 +2,8 @@ name: Java foundation
 on:
   pull_request:
     paths:
-      - "backend-java/**"
-      - "backend/**"
+      - "backend/java/**"
+      - "backend/python/**"
       - "frontend/**"
       - "deploy/docker/**"
       - "deploy/*frontends*"
@@ -47,14 +47,14 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
+          cache-dependency-path: "backend/java/**/pom.xml"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install fastapi==0.115.14 uvicorn==0.34.3 httpx==0.28.1 openpyxl==3.1.5
-      - run: bash backend-java/ai-verify.sh
-      - run: bash backend-java/smoke.sh
-      - run: python3 backend-java/parity.py
+      - run: bash backend/java/ai-verify.sh
+      - run: bash backend/java/smoke.sh
+      - run: python3 backend/java/parity.py
 
   contracts:
     runs-on: ubuntu-latest
@@ -71,16 +71,16 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
+          cache-dependency-path: "backend/java/**/pom.xml"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - run: python -m pip install -r backend/requirements.txt
-      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+          cache-dependency-path: backend/python/requirements.txt
+      - run: python -m pip install -r backend/python/requirements.txt
+      - run: mvn -B -ntp -q -f backend/java/pom.xml package -DskipTests
       - name: Compare FastAPI and Java on disposable databases
-        run: bash backend-java/contracts/verify.sh
+        run: bash backend/java/contracts/verify.sh
 
   browser:
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
+          cache-dependency-path: "backend/java/**/pom.xml"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -111,20 +111,20 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - run: python -m pip install -r backend/requirements.txt playwright==1.63.0 pypdf==7.4.2 pillow==12.3.0
+          cache-dependency-path: backend/python/requirements.txt
+      - run: python -m pip install -r backend/python/requirements.txt playwright==1.63.0 pypdf==7.4.2 pillow==12.3.0
       - run: python -m playwright install --with-deps chromium
       - run: npm ci --legacy-peer-deps && npm run build && node scripts/build-apps.cjs
         working-directory: frontend
         env:
           REACT_APP_FILE_EDITING: ${{ startsWith(matrix.groups, 'editing') }}
           REACT_APP_PROFESSIONAL_KYC: ${{ matrix.groups == 'kyc' }}
-      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - run: mvn -B -ntp -q -f backend/java/pom.xml package -DskipTests
       # FastAPI serves the single build and Java the three separate applications, so this compares both pairs at once.
       - name: Play the journeys
         env:
           CW_SECOND_BUILD: ${{ github.workspace }}/frontend/build-apps
-        run: bash backend-java/browser/verify.sh "$RUNNER_TEMP/browser" ${{ matrix.groups }}
+        run: bash backend/java/browser/verify.sh "$RUNNER_TEMP/browser" ${{ matrix.groups }}
       - name: Number the artifact
         if: failure()
         run: echo "ARTIFACT=browser-$(echo '${{ matrix.groups }}' | tr ' ' '-')" >> "$GITHUB_ENV"
@@ -148,10 +148,10 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
-      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+          cache-dependency-path: "backend/java/**/pom.xml"
+      - run: mvn -B -ntp -q -f backend/java/pom.xml package -DskipTests
       - name: Collect the packaged services
-        run: mkdir "$RUNNER_TEMP/jars" && cp backend-java/*/target/*.jar "$RUNNER_TEMP/jars/"
+        run: mkdir "$RUNNER_TEMP/jars" && cp backend/java/*/target/*.jar "$RUNNER_TEMP/jars/"
       - name: Look for known weaknesses in the Java libraries
         run: >
           docker run --rm -v "$RUNNER_TEMP/jars:/jars:ro" aquasec/trivy:0.77.0
@@ -167,20 +167,20 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
+          cache-dependency-path: "backend/java/**/pom.xml"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/python/requirements.txt
       # A named container, because the recovery drill reads it with mongodump and the load run gives it one processor.
       - run: docker run -d --name assurance-mongo -p 127.0.0.1:27017:27017 mongo:8.0
-      - run: python -m pip install -r backend/requirements.txt
-      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - run: python -m pip install -r backend/python/requirements.txt
+      - run: mvn -B -ntp -q -f backend/java/pom.xml package -DskipTests
       - name: Security, outages, alerts, recovery and load on synthetic data
         env:
           CW_MONGO_CONTAINER: assurance-mongo
-        run: bash backend-java/assurance/verify.sh "$RUNNER_TEMP/assurance"
+        run: bash backend/java/assurance/verify.sh "$RUNNER_TEMP/assurance"
       # Results only. The service logs stay out, because they can hold the codes of the synthetic mailbox.
       - uses: actions/upload-artifact@v4
         if: always()
@@ -199,17 +199,17 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: "backend-java/**/pom.xml"
+          cache-dependency-path: "backend/java/**/pom.xml"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/python/requirements.txt
       - run: python3 deploy/docker/routes.py
       - run: bash deploy/docker/host/test.sh
       - run: docker run -d --name rehearsal-mongo -p 127.0.0.1:27017:27017 mongo:8.0
-      - run: python -m pip install -r backend/requirements.txt
-      - run: mvn -B -ntp -q -f backend-java/pom.xml package -DskipTests
+      - run: python -m pip install -r backend/python/requirements.txt
+      - run: mvn -B -ntp -q -f backend/java/pom.xml package -DskipTests
       - name: Build the images
         env:
           CW_SETTINGS: ${{ runner.temp }}/build.env
@@ -250,5 +250,5 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: >
-          python3 backend-java/assurance/gate.py "$RUNNER_TEMP/assurance"
+          python3 backend/java/assurance/gate.py "$RUNNER_TEMP/assurance"
           --jobs "$(jq -c 'map_values(.result)' <<<"$NEEDS")" --summary "$GITHUB_STEP_SUMMARY"

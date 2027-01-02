@@ -3,7 +3,7 @@
 `deploy/docker/rehearse.py` plays the complete go-live on one machine with invented records, and GitHub Actions repeats it (job `installation`). It takes about six minutes.
 
 ```bash
-mvn -q -f backend-java/pom.xml package -DskipTests
+mvn -q -f backend/java/pom.xml package -DskipTests
 docker run -d --name rehearsal-mongo -p 127.0.0.1:27017:27017 mongo:8.0      # the database of the old site
 deploy/docker/cw init && deploy/docker/cw build
 CW_MONGO_CONTAINER=rehearsal-mongo python3 deploy/docker/rehearse.py --out results.json
@@ -28,7 +28,7 @@ CW_MONGO_CONTAINER=rehearsal-mongo python3 deploy/docker/rehearse.py --out resul
 | Certificate and docket PDF | FastAPI fails to build them for the present checklist. Java makes them |
 | Internal fields in lists of people | No page reads them, so Java does not send them |
 
-All other reviewed differences are those of the contract comparison (`backend-java/contracts/accepted.py`).
+All other reviewed differences are those of the contract comparison (`backend/java/contracts/accepted.py`).
 
 ## What it found
 

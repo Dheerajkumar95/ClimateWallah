@@ -49,6 +49,6 @@ Automated rules find only part of the problems. No screen reader was used.
 
 ## Checks
 
-* Old and new build side by side with `backend-java/browser/main.py --second-build`: 283 steps of the public site, client, reviewer, auditor and administrator pages, and the project journeys. Texts, requests, stored records and pictures are equal, except the names of fields and buttons and the color of the "404".
+* Old and new build side by side with `backend/java/browser/main.py --second-build`: 283 steps of the public site, client, reviewer, auditor and administrator pages, and the project journeys. Texts, requests, stored records and pictures are equal, except the names of fields and buttons and the color of the "404".
 * `tests/budget.cjs` fails when the first download grows over 185 kB JavaScript or 45 kB CSS.
 * `tests/accessibility.cjs` checks 23 public and sign-in addresses at two sizes in CI and accepts only the wordmark.

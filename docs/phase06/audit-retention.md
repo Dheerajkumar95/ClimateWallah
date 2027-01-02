@@ -24,7 +24,7 @@ Nothing is deleted automatically today, except expired sessions and registration
 ```sh
 export CW_SNAPSHOT_URI=mongodb://127.0.0.1:27017 CW_SNAPSHOT_DB=...
 export CW_ARCHIVE_DIR=/safe/folder CW_AUDIT_KEEP_DAYS=730     # at least 400
-java -jar backend-java/mongo-migration/target/mongo-migration-*.jar ARCHIVE
+java -jar backend/java/mongo-migration/target/mongo-migration-*.jar ARCHIVE
 ```
 
 Copy the file and its `.sha256` to a second place. `mongoimport` reads it again.

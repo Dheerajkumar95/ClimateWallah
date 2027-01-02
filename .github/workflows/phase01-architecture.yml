@@ -2,8 +2,8 @@ name: Phase 01 architecture
 on:
   pull_request:
     paths:
-      - 'backend/**'
-      - 'backend-java/**'
+      - 'backend/python/**'
+      - 'backend/java/**'
       - 'frontend/src/**'
       - 'frontend/package.json'
       - 'frontend/package-lock.json'

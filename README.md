@@ -117,11 +117,13 @@ Defaults are database-backed and editable from the Admin Billing page:
 | Path | Purpose |
 | --- | --- |
 | `frontend/src/` | Website, CMS, client/reviewer/admin interfaces |
-| `backend/server.py` | FastAPI application and public/CMS endpoints |
-| `backend/portal.py` | Client, reviewer, project, and final certification APIs |
-| `backend/marketplace.py` | Reviewer onboarding, dynamic checklists, billing, payments, earnings, payouts |
-| `backend/app/services/` | GridFS, certification templates, pricing, Razorpay, encryption, PDFs |
-| `backend/tests/` | Backend and marketplace tests |
+| [`backend/java/`](backend/README.md) | The main backend: Java services for every page and API |
+| `backend/python/app/energy/` | Private AI and calculation service |
+| `backend/python/server.py` | Former FastAPI application and public/CMS endpoints |
+| `backend/python/portal.py` | Former client, reviewer, project, and final certification APIs |
+| `backend/python/marketplace.py` | Former reviewer onboarding, dynamic checklists, billing, payments, earnings, payouts |
+| `backend/python/app/services/` | GridFS, certification templates, pricing, Razorpay, encryption, PDFs |
+| `backend/python/tests/` | Backend and marketplace tests |
 | `deploy/` | Production systemd, Nginx, and update templates |
 | `docs/` | Detailed product and technical documentation |
 
@@ -137,7 +139,7 @@ Open `http://localhost:8088`.
 
 ## Environment configuration
 
-Use [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example). Never commit the real `.env` files.
+Use [backend/python/.env.example](backend/python/.env.example) and [frontend/.env.example](frontend/.env.example). Never commit the real `.env` files.
 
 Generate secrets:
 
@@ -239,7 +241,7 @@ The Nginx template fixes SPA routes while proxying `/api/` directly to FastAPI, 
 
 ```bash
 # Fast unit checks
-cd backend
+cd backend/python
 pytest -q tests/test_marketplace_unit.py
 
 # Full backend suite (requires a running test deployment and seeded accounts)
@@ -279,7 +281,7 @@ Use `resolveUploadUrl()` from `frontend/src/lib/api.ts` for file links and keep 
 
 ### Email is reported as not configured
 
-Confirm `backend/.env` exists, every setting is on its own line, SSL/TLS are not both enabled, and the backend was restarted after the change.
+Confirm `backend/python/.env` exists, every setting is on its own line, SSL/TLS are not both enabled, and the backend was restarted after the change.
 
 ### Frontend dependency conflict
 

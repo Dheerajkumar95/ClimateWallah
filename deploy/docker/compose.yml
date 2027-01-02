@@ -64,7 +64,7 @@ services:
     image: mongo:8.0
     restart: unless-stopped
     network_mode: service:pod
-    # One member, no second machine: a confirmed record then survives a crash. See backend-java/recovery/README.md.
+    # One member, no second machine: a confirmed record then survives a crash. See backend/java/recovery/README.md.
     entrypoint: [bash, -c, 'printf %s "$$CW_MONGO_MEMBER_KEY" > /tmp/member && chown 999:999 /tmp/member && chmod 400 /tmp/member && unset CW_MONGO_MEMBER_KEY && exec docker-entrypoint.sh mongod --bind_ip 127.0.0.1 --replSet cw --keyFile /tmp/member --wiredTigerCacheSizeGB ${CW_MONGO_CACHE_GB:-0.5} --quiet']
     environment:
       MONGO_INITDB_ROOT_USERNAME: owner
@@ -194,7 +194,7 @@ services:
     profiles: [monitoring]
     image: prom/prometheus:v3.17.0
     command: [--config.file=/cw/prometheus.yml, '--web.listen-address=127.0.0.1:9090', --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=15d]
-    volumes: ["./prometheus.yml:/cw/prometheus.yml:ro", "../../backend-java/monitoring/alerts.yml:/cw/alerts.yml:ro", "metrics:/prometheus"]
+    volumes: ["./prometheus.yml:/cw/prometheus.yml:ro", "../../backend/java/monitoring/alerts.yml:/cw/alerts.yml:ro", "metrics:/prometheus"]
     mem_limit: 256m
 
   alertmanager:
@@ -203,7 +203,7 @@ services:
     image: prom/alertmanager:v0.35.1
     # The receiver is still open. The example is valid, but its address does not exist.
     command: [--config.file=/cw/alertmanager.yml, '--web.listen-address=127.0.0.1:9093', '--cluster.listen-address=', --storage.path=/tmp]
-    volumes: ["${CW_ALERTS_FILE:-../../backend-java/monitoring/alertmanager.example.yml}:/cw/alertmanager.yml:ro"]
+    volumes: ["${CW_ALERTS_FILE:-../../backend/java/monitoring/alertmanager.example.yml}:/cw/alertmanager.yml:ro"]
     mem_limit: 64m
 
 volumes:

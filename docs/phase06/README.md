@@ -29,7 +29,7 @@ Based on PR #48. FastAPI stays the only production backend. Every check ran on d
 | Health | Process only | `readyz` checks the database, `livez` the process |
 | Finding a problem | No numbers, no common ID | Metrics on a separate loopback port, one log line for each request, same request ID in all services |
 
-Settings and defaults: [backend-java/README.md](../../backend-java/README.md#phase-06--operation-and-limits).
+Settings and defaults: [backend/java/README.md](../../backend/java/README.md#phase-06--operation-and-limits).
 
 ### The browser job that once stopped after 35 minutes
 
@@ -72,7 +72,7 @@ Run on 2026-12-31 with synthetic data, locally and in GitHub Actions.
 
 1. **Test accounts** for mail, AI and Razorpay. Put them in the environment settings, never in a chat or a file of this repository.
 2. **Who receives alerts**, and by which way.
-3. **MongoDB as a replica set with one member.** In the crash test a single server lost a few of the last confirmed records (15 of 42,094). With one member it lost none of about 47,000. See [recovery](../../backend-java/recovery/README.md).
+3. **MongoDB as a replica set with one member.** In the crash test a single server lost a few of the last confirmed records (15 of 42,094). With one member it lost none of about 47,000. See [recovery](../../backend/java/recovery/README.md).
 4. **A second place for backups**, and who keeps the encryption key.
 5. **Retention periods**, see [audit-retention.md](audit-retention.md).
 6. **Updates of frontend libraries.** Reported to the owner, not changed in this phase.

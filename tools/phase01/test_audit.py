@@ -105,15 +105,15 @@ class RepositoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             skip = shutil.ignore_patterns("target", ".venv", "node_modules", "__pycache__", "build")
-            for folder in ("backend-java", "backend", "frontend/src"):
+            for folder in ("backend/java", "backend/python", "frontend/src"):
                 shutil.copytree(ROOT / folder, root / folder, ignore=skip)
             for config in ["tsconfig.json", "package.json"]:
                 shutil.copy(ROOT / "frontend" / config, root / "frontend")
             cases = [
-                ("backend-java/gateway/src/main/resources/application.yml",
+                ("backend/java/gateway/src/main/resources/application.yml",
                  "address: 127.0.0.1", "address: 0.0.0.0", "binding"),
                 ("frontend/src/lib/workspace.ts", '"/client/projects"', '"/missing"', "Unknown workspace"),
-                ("backend/server.py", '@api.get("/health")', '@api.get("/health")\n@api.get("/health")',
+                ("backend/python/server.py", '@api.get("/health")', '@api.get("/health")\n@api.get("/health")',
                  "Duplicate endpoint"),
             ]
             for path, old, new, message in cases:

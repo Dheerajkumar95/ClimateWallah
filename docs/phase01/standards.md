@@ -5,7 +5,7 @@
 | Path | Responsibility |
 |---|---|
 | backend | Active FastAPI routers, application services, jobs and tests. Keep the existing import structure while routes remain active. |
-| backend-java | Java 21 reactor. Each executable service owns its Maven module, configuration and tests. Keep gateway, offline migration and worker responsibilities separate. |
+| backend/java | Java 21 reactor. Each executable service owns its Maven module, configuration and tests. Keep gateway, offline migration and worker responsibilities separate. |
 | frontend/src | React router, feature screens, shared controls under theme and typed clients under lib. New runtime components use TSX and utilities use TS. |
 | tools/phase01 | Offline architecture review tools. Use repository-relative paths and deterministic output. |
 | docs/phase01 | Decisions, acceptance criteria and reviewed snapshots. |
@@ -26,7 +26,7 @@
 - [ ] Update the contract register for changed operations, collection ownership, roles or file permissions. Describe rollback for stateful changes.
 - [ ] Add local unit tests and an integration test for each changed boundary. Include denial, duplicate or stale requests as appropriate.
 - [ ] Run the [baseline checks](README.md#how-to-reproduce). Review every generated diff. Include only intended files.
-- [ ] For runtime changes run the relevant existing suite. For Java use Maven verify and applicable smoke or parity scripts in [the Java guide](../../backend-java/README.md). For React run the production build and workspace browser suite. Use disposable test data and stub providers.
+- [ ] For runtime changes run the relevant existing suite. For Java use Maven verify and applicable smoke or parity scripts in [the Java guide](../../backend/java/README.md). For React run the production build and workspace browser suite. Use disposable test data and stub providers.
 - [ ] Record results and unverified cases. Keep merge, rollout and production verification separate.
 
 ## What automation enforces

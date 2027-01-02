@@ -25,11 +25,11 @@ It is public. Keep out passwords, keys, `.env` and `settings.env` files, custome
 | Part | Folder | Read first |
 | --- | --- | --- |
 | Website, portal and administration | `frontend/` | [Separate applications](docs/frontend/microfrontends.md), [rules for screens](docs/frontend/interface-rules.md) |
-| Java services | `backend-java/` | [Overview](backend-java/README.md) |
-| AI analysis in Python | `backend/` | `backend/app/energy/ai_worker.py` |
+| Java services | `backend/java/` | [Overview](backend/java/README.md) |
+| AI analysis in Python | `backend/python/` | `backend/python/app/energy/ai_worker.py` |
 | Installation | `deploy/docker/` | [Operation](docs/go-live/README.md) |
 
-New server functions belong in Java. The rest of `backend/` is the former site. It stays as the way back.
+New server functions belong in Java. The rest of `backend/python/` is the former site. It stays as the way back.
 
 ## For the owner
 

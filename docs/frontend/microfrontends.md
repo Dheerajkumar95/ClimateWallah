@@ -91,4 +91,4 @@ After the switch `deploy/update.sh` must not be used for the frontend, because i
 | `tests/apps-browser.cjs` | A walk through all three in Chromium: sign-in, redirects by role, Back, page memory, and another account or sign-out in a second tab |
 | `tests/budget.cjs` | First download of each application |
 | `tests/accessibility.cjs`, `tests/workspace-browser.cjs` with `BUILD=build-apps` | The checks of the single build, repeated |
-| `backend-java/browser` | Every journey, with the single build in front of FastAPI and the three applications in front of Java, compared step by step |
+| `backend/java/browser` | Every journey, with the single build in front of FastAPI and the three applications in front of Java, compared step by step |

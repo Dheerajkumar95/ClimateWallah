@@ -75,6 +75,10 @@ fi
 nginx -t
 git fetch origin "$TARGET_BRANCH"
 TARGET_SHA="$(git rev-parse FETCH_HEAD)"
+# The public site runs on Java, and this checkout holds the former FastAPI site. Newer versions keep that code in another folder.
+git cat-file -e "$TARGET_SHA:backend/server.py" 2>/dev/null || {
+  echo 'This updater is for the former FastAPI site only. Use deploy/docker/host/server update, see docs/go-live/same-server.md.' >&2; exit 1;
+}
 PREVIOUS_SHA="$(git rev-parse HEAD)"
 git merge-base --is-ancestor "$PREVIOUS_SHA" "$TARGET_SHA" || {
   echo 'Release is not a fast-forward of this checkout. Review the branches first.' >&2; exit 1;

@@ -28,4 +28,4 @@ Use `Popup` from `frontend/src/theme/Popup.tsx`, or `Panel`, `Modal`, `ConfirmDi
 ## Checks
 
 * `frontend/src/theme/__tests__/Popup.test.tsx` covers closing, questions and table labels.
-* The browser comparison answers `ask` like a browser dialog, see `confirm` in `backend-java/browser/pair.py`.
+* The browser comparison answers `ask` like a browser dialog, see `confirm` in `backend/java/browser/pair.py`.

@@ -48,7 +48,7 @@ The receipt now names customer, email, account, payment method and GST rate, and
 
 ## Reconciliation before a data copy
 
-`mongo-migration` has new checks in `RECONCILE` and the modes `SEALS` and `RESEAL`. See [backend-java/README.md](../../backend-java/README.md#section-08--mongodb-rehearsal).
+`mongo-migration` has new checks in `RECONCILE` and the modes `SEALS` and `RESEAL`. See [backend/java/README.md](../../backend/java/README.md#section-08--mongodb-rehearsal).
 
 1. Restore a sanitized snapshot on an isolated machine.
 2. Run `RECONCILE`. Finish everything under OPEN in the existing application, explain every MONEY line.
@@ -77,7 +77,7 @@ Needs a test key (`rzp_test_`), and for transfers a RazorpayX test account. The 
 ```sh
 export CW_TEST_MONGO=true CW_PAY_ALLOW_RAZORPAY_SANDBOX=true
 export CW_SANDBOX_KEY_ID=...  CW_SANDBOX_KEY_SECRET=...  CW_SANDBOX_X_ACCOUNT=...
-mvn -f backend-java/pom.xml -pl payments-service -am test -Dtest=RazorpaySandboxTest -Dsurefire.failIfNoSpecifiedTests=false
+mvn -f backend/java/pom.xml -pl payments-service -am test -Dtest=RazorpaySandboxTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 The test prints a local address. Open it on the same machine, pay with a test card of the provider, and the test continues with signature, confirmation, receipt and a partial refund. With `CW_SANDBOX_X_ACCOUNT` it also creates one test transfer. The account must capture payments automatically. The machine needs access to `api.razorpay.com`, and the browser to the checkout of the provider.

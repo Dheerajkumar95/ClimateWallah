@@ -6,7 +6,7 @@ Based on PR #46. FastAPI stays the only production backend. No server, route, ac
 
 ### Letters
 
-Java sent only codes. It now sends the same letters as FastAPI at the same events. How to switch it on: [backend-java/README.md](../../backend-java/README.md), section "Phase 04 · Mail".
+Java sent only codes. It now sends the same letters as FastAPI at the same events. How to switch it on: [backend/java/README.md](../../backend/java/README.md), section "Phase 04 · Mail".
 
 | Event | Recipient | Delivery |
 |---|---|---|

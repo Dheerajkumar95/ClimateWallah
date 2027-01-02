@@ -72,7 +72,7 @@ def routes(tree, inherited=None):
 
 
 def legacy(root):
-    source = root / "backend"
+    source = root / "backend/python"
     server = ast.parse((source / "server.py").read_text())
     imports = {a.asname or a.name: n.module for n in server.body if isinstance(n, ast.ImportFrom)
                for a in n.names}
@@ -128,7 +128,7 @@ def dependency(module, artifact):
 
 
 def reactor(root):
-    base = root / "backend-java"
+    base = root / "backend/java"
     parent = ET.parse(base / "pom.xml")
     require(parent.findtext(".//{*}java.version") == "21", "Expected Java 21")
     modules = [n.text for n in parent.findall("./{*}modules/{*}module")]

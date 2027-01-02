@@ -44,7 +44,7 @@ Run locally on Node 22 with the same commands as CI.
 | `tests/workspace-browser.cjs` | Passed at 7 screen sizes |
 | Architecture audit and its tests | Passed, 15 of 15 |
 
-The journeys in `backend-java/browser` need both backends. They run in GitHub Actions on the pull request.
+The journeys in `backend/java/browser` need both backends. They run in GitHub Actions on the pull request.
 
 ### Bundle size
 

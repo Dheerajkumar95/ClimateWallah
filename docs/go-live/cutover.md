@@ -24,7 +24,7 @@ FastAPI, its database, its files and its service stay on the machine unchanged. 
 | --- | --- | --- | --- |
 | 1 | Close the site | `host/switch maintenance` | The public address shows the notice, `/api/health` answers 503 |
 | 2 | Stop FastAPI | `systemctl stop <FastAPI service>` | `systemctl is-active` says `inactive`. Nobody can write now |
-| 3 | Back up FastAPI | `backend-java/recovery/backup.sh` | It prints the file. Copy it to the second place |
+| 3 | Back up FastAPI | `backend/java/recovery/backup.sh` | It prints the file. Copy it to the second place |
 | 4 | Load | `cw load FILE` | `Loaded as …` |
 | 5 | Review | `cw review` | No problem that was not accepted on the test server |
 | 6 | Import and compare | `cw import` | `DONE IMPORT` |

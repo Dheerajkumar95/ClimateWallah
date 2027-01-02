@@ -73,7 +73,7 @@ flowchart TD
   Save -->|Decision| Result["Refresh criterion and score"]
 ```
 
-Use `backend/app/api/reviews.py` and `backend/app/services/project_access.py` as behavior references. Resolve actor, project and criterion server-side. Preserve the project version token and role checks on every update. A reviewer decision requires submitted, assigned or under_review state. A correction requires under_review and Changes requested on that specific key. Validate mandatory compliance separately from positive optional claims. Store the previous and resulting values with actor and criterion. A notification is not proof of access. Recheck membership on the linked read.
+Use `backend/python/app/api/reviews.py` and `backend/python/app/services/project_access.py` as behavior references. Resolve actor, project and criterion server-side. Preserve the project version token and role checks on every update. A reviewer decision requires submitted, assigned or under_review state. A correction requires under_review and Changes requested on that specific key. Validate mandatory compliance separately from positive optional claims. Store the previous and resulting values with actor and criterion. A notification is not proof of access. Recheck membership on the linked read.
 
 ### Files, payments and asynchronous results
 

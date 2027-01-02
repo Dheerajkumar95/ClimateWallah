@@ -83,7 +83,7 @@ Order matters: the services first and the pages after them, and the other way ro
 
 `cw release` opens the sign-in page (or the home page) of the new release through the web container and returns to the release before when that fails. Open one signed-in page by hand as well.
 
-To restore a backup of this installation, follow [recovery/README.md](../../backend-java/recovery/README.md#restore). Inside the container the command is `docker compose … exec -T mongo bash /cw/mongo.sh restore --archive --gzip < file`. Restore to an empty installation, never over a running one.
+To restore a backup of this installation, follow [recovery/README.md](../../backend/java/recovery/README.md#restore). Inside the container the command is `docker compose … exec -T mongo bash /cw/mongo.sh restore --archive --gzip < file`. Restore to an empty installation, never over a running one.
 
 ## Values that wait for the owner
 
@@ -96,7 +96,7 @@ Each has a safe default, so none of them stops the preparation.
 | How long backups stay | `CW_BACKUP_KEEP` | The newest 14 |
 | Size of the server | `CW_HEAP`, `CW_SERVICE_MEMORY`, `CW_MONGO_MEMORY`, `CW_MONGO_CACHE_GB` | Values for 8 GB |
 | Codes by SMS | `CW_SMS_LIST` on a test server. The key and the switch are in the application, for the Super Admin | SMS stays off |
-| How long audit records stay | `ARCHIVE` in `backend-java/mongo-migration` | Everything stays |
+| How long audit records stay | `ARCHIVE` in `backend/java/mongo-migration` | Everything stays |
 | Real payments | None, on purpose. The services refuse live keys | Everything runs without payment |
 
 ## What changes for people
