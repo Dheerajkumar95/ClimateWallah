@@ -107,7 +107,11 @@ END
     for way in restart cut; do
       on 'journalctl -q -u climatewallah-java.service --no-pager | wc -l > /root/lines'
       if [[ $way == restart ]]; then docker restart -t 90 "$box" > /dev/null; else docker kill "$box" > /dev/null; docker start "$box" > /dev/null; fi
-      on 'for i in $(seq 150); do systemctl is-active -q climatewallah-java.service && break; sleep 2; done; systemctl --no-pager status climatewallah-java.service | head -5 || true
+      # Asked from outside. With cgroup v2 a process of "docker exec" in the root group of the machine stops systemd from
+      # handing out the memory controller while it starts, and then no container with a memory limit can run.
+      address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$box")
+      for _ in $(seq 60); do curl -fsk -m 5 -o /dev/null --noproxy climatewallah.test --resolve "climatewallah.test:443:$address" https://climatewallah.test/api/health && break; sleep 4; done
+      on 'for i in $(seq 30); do systemctl is-active -q climatewallah-java.service && break; sleep 2; done; systemctl --no-pager status climatewallah-java.service | head -5 || true
           journalctl -q -u climatewallah-java.service --no-pager | tail -n "+$(($(cat /root/lines) + 1))" | grep -iE "error|fail|exited|did not" || true'
       expect "the Java site comes back after a reboot ($way)" "$shows_java"
       expect 'FastAPI stays off' '! systemctl is-active climatewallah.service'
