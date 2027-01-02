@@ -1,3 +1,4 @@
+import {projectStages, stageLabel} from "@/lib/stages";
 import type {ProjectAssessment} from "@/types/portal";
 import DraftWork from "@/workspace/DraftWork";
 import AwardPanel from "@/collaboration/AwardPanel";
@@ -58,7 +59,7 @@ export default function ProjectOverview() {
           <strong data-testid="overview-score">{score.claimed_total}<small>/{score.total_max}</small></strong>
         </div>
         <div><b>Claimed score</b><div><BandBadge band={score.band}/></div></div>
-        <div className="studio-progress"><div className="cert-stage"><span>{d.evidence_stage || "Assessment"}</span><b>{doneCount} of {sections.length} sections complete</b></div>
+        <div className="studio-progress"><div className="cert-stage"><span>{projectStages(d).map(stageLabel).join(" + ") || "Assessment"}</span><b>{doneCount} of {sections.length} sections complete</b></div>
           <ProgressBar value={doneCount} max={sections.length || 1}/></div>
       </section>}
       {!d.under_configuration && <DraftWork key={"draft"+id} project={project} role="client" reload={load}/>}

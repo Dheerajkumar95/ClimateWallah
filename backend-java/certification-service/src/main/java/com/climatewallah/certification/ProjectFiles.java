@@ -401,7 +401,7 @@ final class ProjectFiles {
         return p;
     }
     private boolean reusable(Document p,Document f){
-        return !"rejected".equals(f.get("status"))&&Objects.equals(p.get("evidence_stage"),f.get("stage"));
+        return !"rejected".equals(f.get("status"))&&staged(p,f.getString("stage"));
     }
     @GetMapping("/collaboration/{pid}/library")
     List<Document> library(@PathVariable String pid,@RequestAttribute("actor") Actor a){

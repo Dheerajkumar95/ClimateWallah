@@ -35,7 +35,7 @@ final class RoomViews {
             }
         var out=pick(p,"name status").append("me",a.id()).append("role",r.role()).append("locked",r.locked())
                 .append("expert_stage",r.expert()?p.get("draft_stage"):null).append("version",p.get("updated_at")).append("sections",sections)
-                .append("permissions",r.rights()).append("stage",p.get("evidence_stage")).append("tenant","tenant".equals(p.get("occupancy_type")))
+                .append("permissions",r.rights()).append("stage",p.get("evidence_stage")).append("evidence_stages",stages(p)).append("tenant","tenant".equals(p.get("occupancy_type")))
                 .append("city",r.rights().contains("info")?doc(p,"location").get("city",""):"").append("assisted",yes(p,"assisted"))
                 .append("members",r.owner()?rows(p,"members"):List.of()).append("editable",a.role().equals("client")&&r.rights().contains("edit")
                         &&Set.of("draft","changes_requested").contains(p.get("status")));
@@ -191,7 +191,7 @@ final class RoomViews {
             }
         }
         return new Document("points",total).append("gaps",gaps).append("options",options).append("files",files)
-                .append("missing",missing(p,doc(p,"responses"),"claimed_points")).append("stage",p.get("evidence_stage"));
+                .append("missing",missing(p,doc(p,"responses"),"claimed_points")).append("stage",p.get("evidence_stage")).append("evidence_stages",stages(p));
     }
     @GetMapping("/collaboration/{pid}/readiness")
     Document readiness(@PathVariable String pid,@RequestAttribute("actor") Actor a){

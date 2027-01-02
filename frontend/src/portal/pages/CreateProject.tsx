@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
 import { PageHeader, Card, inpCls } from "./ui";
+import {STAGES, stageLabel} from "@/lib/stages";
 import { GeoLocationField } from "../components/GeoLocationField";
 
 const STEPS = ["Details", "Building Info", "Location"];
@@ -31,7 +32,7 @@ export default function CreateProject() {
     },
     location: { address1: "", address2: "", city: "", state: "", country: "India", pincode: "", geo: null as GeoLocation | null },
     privacy: { confidential: false, owner_developer: "", organization: "", architect: "", main_contact: "" },
-    settings: { stage:"Precertification", target_rating: "Gold" },
+    settings: { stages: ["Precertification"] as string[], target_rating: "Gold" },
     team: [],
   });
 
@@ -62,6 +63,7 @@ export default function CreateProject() {
 
   const next = () => {
     if (step === 0 && form.name.trim().length < 2) return toast.error("Enter at least two characters for the project name.");
+    if (step === 0 && certification?.code === "IGBC" && !form.settings.stages.length) return toast.error("Select at least one submission stage.");
     if (step === 1 && !(Number(form.building_info.target_area) > 0 || Number(form.building_info.built_up_area) > 0))
       return toast.error("Enter a positive built-up or certification area.");
     setStep(s => Math.min(STEPS.length - 1, s + 1));
@@ -78,7 +80,7 @@ export default function CreateProject() {
     }
     setSaving(true);
     try {
-      const { data } = await api.post("/client/projects", form);
+      const { data } = await api.post("/client/projects", {...form, settings: {...form.settings, stage: form.settings.stages[0]}});
       toast.success("Project created");
       navigate(`/portal/projects/${data.id}`);
     } catch (err) {
@@ -114,7 +116,6 @@ export default function CreateProject() {
       <Card className="space-y-5">
         {step === 0 && (
           <>
-            {certification.code==="IGBC"&&<label>Submission stage<select className={inpCls} value={form.settings.stage} onChange={e=>set("settings.stage",e.target.value)}><option>Precertification</option><option>Certification</option></select></label>}
             <div>
               <label htmlFor="create-project-project-name" className="block text-sm font-medium text-charcoal/80 mb-1.5">Project name *</label>
               <input id="create-project-project-name" className={inpCls} value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Green HQ Tower" data-testid="cp-name" />
@@ -137,6 +138,18 @@ export default function CreateProject() {
                 </select>
               </div>
             </div>
+            {certification.code === "IGBC" && <fieldset data-testid="cp-stages">
+              <legend className="block text-sm font-medium text-charcoal/80 mb-1.5">Submission stage *</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {STAGES.map(stage => <label key={stage} className={`flex items-center gap-2.5 rounded-lg border px-3 py-3 text-sm ${form.settings.stages.includes(stage) ? "border-natural-green bg-[#f2f7f4] font-medium" : "border-border"}`}>
+                  <input type="checkbox" className="h-4 w-4 accent-natural-green" checked={form.settings.stages.includes(stage)} data-testid={`cp-stage-${stage}`}
+                    onChange={e => set("settings.stages", STAGES.filter(s => s === stage ? e.target.checked : form.settings.stages.includes(s)))}/>
+                  {stageLabel(stage)}</label>)}
+              </div>
+              <p className="mt-2 text-xs text-charcoal/70">{form.settings.stages.length === 2
+                ? "Each requirement will ask for the documents of both stages before you can submit."
+                : "Each requirement will ask only for the documents of the selected stage. Select both if you need both."}</p>
+            </fieldset>}
           </>
         )}
 

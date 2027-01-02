@@ -20,6 +20,8 @@ The run needs `openssl` for a certificate that exists only during the run, and s
 
 `verify.sh results kyc` plays the verification of a reviewer and the change of a role in the same way. It needs a build with `REACT_APP_PROFESSIONAL_KYC=true`. All people, numbers and documents are invented. The journey also fails if a request of the browser contains the full Aadhaar number.
 
+`verify.sh results stages` creates a project for pre-certification, for certification and for both, and checks that each requirement asks for the documents of the chosen stages only. FastAPI knows one stage, so only the Java side plays. Any build will do.
+
 ## Safety
 
 * All sites, the mailbox and the payment provider listen on loopback. The seed holds invented people at example.com and example.org.

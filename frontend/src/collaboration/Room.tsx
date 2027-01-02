@@ -1,3 +1,5 @@
+import StageOptions from "@/components/StageOptions";
+import {projectStages, splitDocument} from "@/lib/stages";
 import type {MessagePage, RoomMessage, RoomView} from "@/types/collaboration";
 import type {Answer, Criterion, EvidenceFile, ProjectAssessment} from "@/types/portal";
 import type { ApiFailure } from "@/lib/api";
@@ -88,7 +90,8 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}: Cla
   const correction=scope&&requested&&can(data,"edit");
   const editable=scope&&(correction||data.editable);
   const upload=scope&&can(data,"upload")&&(requested||["draft","changes_requested"].includes(data.status));
-  const own=(data.evidence[key]||[]).filter(f=>f.uploaded_by===data.me&&f.stage===data.stage);
+  const stages=projectStages({evidence_stage:data.stage,evidence_stages:data.evidence_stages});
+  const own=(data.evidence[key]||[]).filter(f=>f.uploaded_by===data.me&&(stages.length?stages.includes(f.stage||""):!f.stage));
   const invalidPoints=!row.mandatory&&can(data,"claim")&&
     (value.claimed_points! as number<0||value.claimed_points! as number>row.max_points);
   async function save(){
@@ -138,6 +141,9 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}: Cla
         e.preventDefault();
         if(!file||pending)return;
         const form=e.currentTarget, payload=new FormData(form);
+        const picked=splitDocument(String(payload.get("document")||"\n"));
+        payload.set("document",picked.document);
+        if(picked.stage)payload.set("stage",picked.stage);
         setPending(true);setUploading(true);setIssue("");
         try{
           await api.post(base+"/contribute/file",payload);
@@ -152,8 +158,8 @@ function Claim({row,base,data,refresh,onUpdate,pending,setPending,modified}: Cla
             <option value="">Add new attachment</option>{own.map(f=><option key={f.id} value={f.id}>Replace · {f.original_name||f.filename}</option>)}
           </select></label>}
         {!replacement&&<label className="cert-field">Document type
-          <select name="document" disabled={pending} aria-label="Document type"><option value="">Supporting evidence</option>
-            {(row.documents?.[data.stage]||[]).map(d=><option key={d} value={d}>{d}</option>)}
+          <select name="document" disabled={pending} aria-label="Document type">
+            <StageOptions stages={stages} documents={row.documents} general="Supporting evidence"/>
           </select></label>}
         <div className="cert-picker"><label>Choose file
           <input type="file" name="file" required disabled={pending} aria-label="Evidence"

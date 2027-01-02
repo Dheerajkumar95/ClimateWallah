@@ -258,6 +258,49 @@ class CertificationHttpTest {
         assertEquals(409,download("client/projects/"+id+"/handoff","client").statusCode());
     }
 
+    @Test void bothStagesAskForTheirOwnDocuments() throws Exception {
+        var data=new Document("name","HQ").append("project_type","Commercial").append("building_info",new Document("built_up_area",1000));
+        for(var wrong:List.of(List.of(),List.of("Certification","Certification"),List.of("Other")))
+            call("POST","client/projects","client",data.append("settings",new Document("stages",wrong)).toJson(),422);
+        var both=List.of("Precertification","Certification");
+        data.append("settings",new Document("stages",both).append("stage","Precertification"));
+        String id=Document.parse(call("POST","client/projects","client",data.toJson(),200).body()).getString("id"),key="gnb4-ssp-mr-1";
+        String base="client/projects/"+id+"/assessment",path="collaboration/"+id+"/",room=path+"contribute/file?key="+key;
+        var info=Document.parse(call("GET",base,"client","",200).body());
+        assertEquals(both,info.get("evidence_stages"));
+        var section=Document.parse(call("GET",base+"/"+rows(info,"sections").getFirst().get("slug"),"client","",200).body());
+        assertEquals(both,section.get("evidence_stages"));
+
+        // A file for one stage leaves the same requirement open for the other stage.
+        var early=Document.parse(upload(id,"stage=Precertification").body());
+        call("PUT",base+"/"+rows(info,"sections").getFirst().get("slug"),"client",new Document("completed_categories",List.of())
+                .append("responses",new Document(key,new Document("met",true))).toJson(),200);
+        var p=store.projects.find(new Document("id",id)).first();
+        String code=criteria(p).get(key).getString("code");
+        assertEquals(both,stages(p));
+        var open=missing(p,doc(p,"responses"),"claimed_points").stream().filter(x->x.startsWith(code+" ")||x.startsWith(code+":")).toList();
+        assertFalse(open.isEmpty());
+        assertTrue(open.stream().anyMatch(x->x.contains(" · Certification")),open.toString());
+        var report=Document.parse(call("GET",path+"readiness","client","",200).body());
+        assertEquals(both,report.get("evidence_stages"));
+
+        // The project room takes the chosen stage, and refuses one that the project does not have.
+        assertEquals(200,photo(room+"&stage=Certification","client").statusCode());
+        assertEquals(200,photo(room,"client").statusCode());
+        assertEquals(422,photo(room+"&stage=Other","client").statusCode());
+        var late=rows(doc(store.projects.find(new Document("id",id)).first(),"evidence"),key).get(1);
+        assertEquals("Certification",late.get("stage"));
+        assertEquals(200,photo(room+"&replace_id="+late.get("id"),"client").statusCode());
+        assertEquals(List.of("Precertification","Certification","Precertification"),
+                rows(doc(store.projects.find(new Document("id",id)).first(),"evidence"),key).stream().map(f->f.get("stage")).toList());
+
+        // Evidence of either stage can be reused here. A project with one stage is offered only its own.
+        String single=create().getString("id");
+        assertEquals(1,Document.parse("{rows:"+call("GET","collaboration/"+single+"/library","client","",200).body()+"}").getList("rows",Document.class).size());
+        assertEquals(422,photo("collaboration/"+single+"/contribute/file?key="+key+"&stage=Precertification","client").statusCode());
+        call("POST","collaboration/"+single+"/reuse/"+id+"/"+early.get("id"),"client","",404);
+    }
+
     @Test void guidelinesOfAllUsualKindsAreStoredUnchanged() throws Exception {
         String path="admin/portal/checklist-guides";
         for(byte[] data:List.of(sheet(null,false),sheet(null,true),sheet("",false),sheet("secret",false))){

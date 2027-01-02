@@ -3,6 +3,8 @@ import {ItemHistory} from "@/collaboration/Updates";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
+import StageOptions from "@/components/StageOptions";
+import {projectStages, splitDocument, stageLabel} from "@/lib/stages";
 import { api } from "@/lib/api";
 import { apiError } from "../PortalAuthContext";
 import { Popup } from "@/theme/Popup";
@@ -31,6 +33,7 @@ function Editor({ project, item, original, onSaved, close }: {project: ReviewPro
   const [value, setValue] = useState(original);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const stages = projectStages(project);
   const patch = (changes: Answer) => setValue(v => ({...v,...changes}));
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,6 +42,9 @@ function Editor({ project, item, original, onSaved, close }: {project: ReviewPro
     if (!(data.get("file") as File | null)?.size) data.delete("file");
     data.set("version", project.updated_at || "");
     data.set("key", item.id);
+    const picked = splitDocument(String(data.get("document")));
+    data.set("document", picked.document);
+    if (picked.stage) data.set("stage", picked.stage);
     data.set("response", JSON.stringify(value));
     setSaving(true);
     setError("");
@@ -63,9 +69,9 @@ function Editor({ project, item, original, onSaved, close }: {project: ReviewPro
               value={value.claimed_points ?? 0} onChange={e=>patch({claimed_points:e.target.value===""?"":Number(e.target.value)})}/>
           </label>}
         <label>Client notes<textarea className={field} value={value.notes || ""} onChange={e=>patch({notes:e.target.value})}/></label>
-        <label>Supporting evidence · {project.evidence_stage}
-          <select name="document" className={field}><option value="">Additional evidence</option>
-            {(item.documents?.[project.evidence_stage!] || []).map((d: string)=><option key={d}>{d}</option>)}
+        <label>Supporting evidence · {stages.map(stageLabel).join(" and ")}
+          <select name="document" className={field}>
+            <StageOptions stages={stages} documents={item.documents} general="Additional evidence"/>
           </select>
         </label>
         <input type="file" name="file" aria-label="Attach supporting evidence" className="max-w-full"/>

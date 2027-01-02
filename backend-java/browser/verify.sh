@@ -15,7 +15,7 @@ failed=0
 other=${CW_SECOND_BUILD:-}
 for group in "${groups[@]}"; do
   echo "== $group"
-  if [[ "$group" == editing || "$group" == kyc ]]; then  # Each needs its own build, see README.md.
+  if [[ "$group" == editing || "$group" == kyc || "$group" == stages ]]; then  # Only Java plays. The first two need their own build, see README.md.
     python3 "$group.py" ${other:+--build "$other"} --shots "$out/shots" --logs "$out/logs-$group" || failed=1
     continue
   fi
