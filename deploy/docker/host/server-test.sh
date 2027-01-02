@@ -6,7 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(git -C "$here" rev-parse --show-toplevel)
 box=cw-server-test old=62d02a2
-steps=(machine site install try update live reboot broken keep again)
+steps=(machine site install try update live reboot release broken keep again)
 keep=no; [[ ${1:-} == --keep ]] && { keep=yes; shift; }
 (( $# )) && steps=("$@")
 on() { docker exec -i ${CW_TEST_PROXY:+-e HTTPS_PROXY=$CW_TEST_PROXY -e CW_BUILD_NETWORK=host -e CW_BUILD_CA=/usr/local/share/ca-certificates/test-proxy.crt -e CW_BUILD_TRUST=/root/trust.jks -e CW_BUILD_MAVEN=/root/maven.xml -e NO_PROXY=127.0.0.1,localhost,.test} -e CW_NO_SWAP=yes -e CW_TRY_CERT=/etc/letsencrypt/live/climatewallah.test "$box" bash -euo pipefail -c "$1"; }
@@ -125,6 +125,24 @@ END
     expect 'the nightly backup runs as a service' 'systemctl start climatewallah-java-backup.service'
     expect 'the check agrees' "$server check"
     done_ 'rebooted' ;;
+  release)
+    # The daily work after the change: a newer version, one that cannot start, and the way back from a good one.
+    commit='git -C /opt/climatewallah -c user.name=Test -c user.email=test@example.com'
+    runs='docker ps --format "{{.Image}}" | grep -qx "climatewallah/java:$(cat /root/expected)"'
+    on "git -C /opt/climatewallah rev-parse --short=12 HEAD > /root/first
+        $commit checkout -q -b team; $commit commit -q --allow-empty -m 'Work of the team'; git -C /opt/climatewallah rev-parse --short=12 HEAD > /root/second
+        printf '\nENTRYPOINT [\"false\"]\n' >> /opt/climatewallah/deploy/docker/ai.Dockerfile; $commit commit -q -a -m 'A mistake'; git -C /opt/climatewallah rev-parse --short=12 HEAD > /root/third
+        git -C /opt/climatewallah checkout -q --detach \$(cat /root/first)"
+    expect 'an installation is refused while Java is live' "! $server install"
+    expect 'main without the running version is refused' "$server update > /root/refused 2>&1 || true; grep -q 'main does not contain' /root/refused && $shows_java"
+    on "$server update \$(cat /root/second)"
+    expect 'the newer version runs' "cp /root/second /root/expected; $runs && $shows_java"
+    expect 'the records are still there' "NAME=climatewallah.test AUTH=; $login"
+    expect 'a version that does not start is taken back' "! $server update \$(cat /root/third) && $runs && $shows_java && [[ \$(git -C /opt/climatewallah rev-parse --short=12 HEAD) == \$(cat /root/second) ]]"
+    expect 'the check agrees' "$server check"
+    expect 'undo brings the first version' "echo UNDO | $server undo; cp /root/first /root/expected; $runs && $shows_java"
+    expect 'nothing is left of the build' '[[ ! -e /opt/climatewallah-next && -z $(git -C /opt/climatewallah status --porcelain --untracked-files=no) ]]'
+    done_ 'updated the live site' ;;
   keep)
     on "echo BACK | $server back keep"
     expect 'the public site is FastAPI' "$shows_fastapi"

@@ -4,6 +4,8 @@ ClimateWallah is a full-stack sustainability certification platform with a publi
 
 > Assessment notice: portal results are internal/preliminary assessments. They are not an official IGBC, WELL, or LEED certification unless an authorised administrator issues the final record.
 
+Working on the code, pull requests and updates of the live site: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## What is included
 
 ### Public website and CMS

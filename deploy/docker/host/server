@@ -5,6 +5,8 @@
 #   server install       Docker, swap space and the images. The running site is not touched
 #   server try NAME      fresh copy of the FastAPI data, shown at https://NAME behind a password
 #   server live          THE CHANGE OF THE PUBLIC SITE. Closes it, moves the data, opens it on Java. Goes back by itself on an error
+#   server update        after the change: backup, build of the newest main, then the switch to it. Goes back by itself on an error
+#   server undo          the version before the last update again. Records stay as they are
 #   server back          the public site runs on FastAPI again, with its data from before the change
 #   server back keep     the same, and records made since the change come along
 #   A lost connection does not stop a step. To see it again: tail -f /var/log/climatewallah-server.log
@@ -32,7 +34,7 @@ py=$old/venv/bin/python; [[ -x $py ]] || py=$old/.venv/bin/python
 [[ -x $py ]] || fail 'the Python of the FastAPI site was not found'
 exec 9> /run/climatewallah-server.lock
 flock -n 9 || fail 'another run is not finished. To see it: tail -f /var/log/climatewallah-server.log'
-if [[ ${1:-} =~ ^(install|try|live|back)$ ]]; then
+if [[ ${1:-} =~ ^(install|try|live|update|undo|back)$ ]]; then
   # A lost connection must not stop a step in the middle. The output goes on in the file.
   trap '' HUP
   (umask 077; touch /var/log/climatewallah-server.log)
@@ -136,8 +138,42 @@ look_public() { # what the public address must show: fastapi or java
   return 1
 }
 
+root=$(cd "$docker_dir/../.." && pwd)
+repo() { git -C "$root" -c safe.directory='*' "$@"; }
+running_version() { docker ps --filter "name=^climatewallah-$(now_run)-" --format '{{.Image}}' | sed -n 's#^climatewallah/java:##p' | head -n 1; }
+
+go_to() { # commit whose images and pages exist. The records are not touched
+  repo checkout -q -f --detach "$1" && cp "$here/java.conf" "$here/maintenance.conf" "$conf/" && nginx -t 2> /dev/null && nginx -s reload \
+    && { { cw start && cw release all && cw smoke; } > "$backups/start.log" 2>&1 || { tail -n 20 "$backups/start.log"; false; }; } && look_public java
+}
+
+tidy() { # keeps the images and pages of the two named versions
+  local image app
+  for image in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^climatewallah/(java|ai|web):[0-9a-f]{12}$'); do
+    [[ ${image##*:} == "$1" || ${image##*:} == "$2" ]] || docker rmi "$image" > /dev/null 2>&1 || true
+  done
+  docker image prune -f > /dev/null 2>&1 || true
+  docker builder prune -f --filter until=336h > /dev/null 2>&1 || true
+  for app in site portal admin; do cw releases "$app" 3 > /dev/null 2>&1 || true; done
+}
+
+build_all() { # the cw of the version to build
+  local part attempt log=/var/log/climatewallah-build.log
+  : > "$log"
+  for part in ai web apps java; do
+    printf '      %s ... ' "$part"
+    # A download that breaks off is the usual reason for an error. What has arrived stays, so another attempt is short.
+    for attempt in 1 2 3; do
+      if CW_SETTINGS=$settings nice -n 10 "$1" build "$part" >> "$log" 2>&1; then echo done; break; fi
+      (( attempt < 3 )) || { tail -n 30 "$log"; fail "the build of $part failed. The public site is unchanged"; }
+      sleep 15
+    done
+  done
+}
+
 case ${1:-} in
   install)
+    [[ $(now_run) != live* ]] || fail 'the Java site is live. Use: server update'
     say '1 of 4: the machine'
     (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) > 7000000 )) || fail 'the machine needs 8 GB of memory'
     (( $(df -Pk / | awk 'NR==2 {print $4}') > 25000000 )) || fail 'less than 25 GB of disk are free'
@@ -165,16 +201,7 @@ case ${1:-} in
     [[ $(now_run) =~ ^(try|live)[0-9]+$ ]] || configure try1 "$public" listed
     ok 'taken from the FastAPI settings, with new random keys'
     say '4 of 4: build, 15 to 30 minutes. The site keeps running. Do not close this window'
-    log=/var/log/climatewallah-build.log; : > "$log"
-    for part in ai web apps java; do
-      printf '      %s ... ' "$part"
-      # A download that breaks off is the usual reason for an error. What has arrived stays, so another attempt is short.
-      for attempt in 1 2 3; do
-        if nice -n 10 "$docker_dir/cw" build "$part" >> "$log" 2>&1; then echo done; break; fi
-        (( attempt < 3 )) || { tail -n 30 "$log"; fail "the build of $part failed"; }
-        sleep 15
-      done
-    done
+    build_all "$docker_dir/cw"
     legacy || fail 'the FastAPI site does not answer'
     say 'INSTALLED. The public site is unchanged' ;;
 
@@ -275,6 +302,58 @@ case ${1:-} in
     say "LIVE ON JAVA: $public"
     echo 'The FastAPI site, its database and its settings are still on this machine. The way back: server back' ;;
 
+  update)
+    [[ $(now_run) == live* ]] || fail 'this is for the live Java site. Before that use: server install'
+    before=$(running_version)
+    [[ -n $before ]] || fail 'the Java site does not run. Look at: server check'
+    look_public java || fail 'the public site does not answer as it should. Look at: server check'
+    # Somebody may have taken this script alone from a newer version.
+    changed=$(repo status --porcelain --untracked-files=no | grep -v ' deploy/docker/host/server$' || true)
+    [[ -z $changed ]] || fail "files were changed on this machine. Changes belong into a pull request: $changed"
+    (( $(df -Pk / | awk 'NR==2 {print $4}') > 15000000 )) || fail 'less than 15 GB of disk are free'
+    say '1 of 4: the new version'
+    if [[ -n ${2:-} ]]; then
+      new=$(repo rev-parse --verify -q "$2^{commit}") || fail "$2 is not a version"
+    else
+      repo fetch -q origin main || fail 'GitHub does not answer'
+      new=$(repo rev-parse FETCH_HEAD)
+      repo merge-base --is-ancestor "$before" "$new" || fail 'main does not contain the version that runs now. Merge its pull request first'
+    fi
+    if [[ ${new:0:12} == "$before" ]]; then repo checkout -q -f --detach "$new"; say "NOTHING TO DO. The newest version runs already: $before"; exit 0; fi
+    repo --no-pager log --no-merges --format='      %h %s' -n 20 "$before..$new"
+    say '2 of 4: build, 5 to 30 minutes. The site keeps running'
+    next=$root-next
+    repo worktree remove --force "$next" > /dev/null 2>&1 || true
+    repo worktree prune
+    repo worktree add -q --detach "$next" "$new" || fail "$next could not be made"
+    build_all "$next/deploy/docker/cw"
+    repo worktree remove --force "$next"
+    say '3 of 4: backup'
+    cw backup || fail 'the backup failed. The public site is unchanged'
+    say '4 of 4: switch. The site pauses for about a minute'
+    trap '' INT TERM
+    if ! go_to "$new"; then
+      echo 'AN ERROR. Going back to the version before.'
+      go_to "$before" || fail 'the public site does not answer. Send the lines above'
+      fail "the update did not work. The public site runs on $before as before, and no record was lost"
+    fi
+    echo "$before" > "$backups/version-before"
+    tidy "${new:0:12}" "$before"
+    say "UPDATED: $public runs on ${new:0:12}"
+    echo "The version before was $before. The way back to it: server undo" ;;
+
+  undo)
+    [[ $(now_run) == live* ]] || fail 'the Java site is not live'
+    [[ -s $backups/version-before ]] || fail 'there is no version to go back to'
+    before=$(running_version) new=$(cat "$backups/version-before")
+    read -r -p "Type UNDO to go from $before back to $new: " answer
+    [[ $answer == UNDO ]] || fail 'nothing was changed'
+    trap '' INT TERM
+    if ! go_to "$new"; then go_to "$before" || true; fail "the version $new did not start"; fi
+    rm -f "$backups/version-before"
+    say "BACK ON $new: $public"
+    echo 'The next "server update" installs the newest main again. Correct the mistake there first.' ;;
+
   back)
     mode=${2:-}
     [[ -z $mode || $mode == keep ]] || fail 'use: server back, or: server back keep'
@@ -322,6 +401,7 @@ case ${1:-} in
       test_it 'it starts after a reboot' systemctl is-enabled climatewallah-java.service
       test_it 'the nightly backup is planned' systemctl is-active climatewallah-java-backup.timer
       test_it 'a backup of the last 26 hours exists' bash -c "find '$(sed -n 's/^CW_BACKUP_DIR=//p' "$settings")' -name '*.archive.gz' -mmin -1560 | grep -q ."
+      echo "      version $(running_version)"
       cw status
     else
       test_it 'the public site shows FastAPI' look_public fastapi
@@ -331,5 +411,5 @@ case ${1:-} in
     test_it 'no service of the machine failed' bash -c '[[ -z $(systemctl --failed --no-legend) ]]'
     free -m | sed -n '1,3p'; df -h / | tail -n 1
     exit $bad ;;
-  *) sed -n '2,14p' "$0" | cut -c3-; exit 2 ;;
+  *) sed -n '2,16p' "$0" | cut -c3-; exit 2 ;;
 esac

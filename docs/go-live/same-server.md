@@ -25,6 +25,19 @@ cd /opt/climatewallah/deploy/docker/host
 | `live` | Closes the site, stops FastAPI, copies and compares the data again, starts, opens the site on Java, then switches the start after a reboot and the nightly backup on. On an error before the site opens it returns to FastAPI by itself |
 | `check` | Says what the public address shows and whether all parts run |
 
+## Updates after the change
+
+```bash
+sudo /opt/climatewallah/deploy/docker/host/server update    # the newest main
+sudo /opt/climatewallah/deploy/docker/host/server undo      # the version before it, records stay
+```
+
+`update` refuses when `main` lacks the version that runs, or when files were changed on the machine. It builds in `/opt/climatewallah-next` while the site keeps running, makes a backup, and then replaces the containers and pages, which pauses the site for about a minute. When the new version does not start or the public address does not answer, the former version comes back. Afterwards the images of these two versions and the last three releases of each application are kept, older ones are removed. New keys in `settings.example` must have a default, because `update` does not change `settings.env`.
+
+`update` tells whether a version starts and answers. Whether a new function is right is checked in its pull request.
+
+[CONTRIBUTING.md](../../CONTRIBUTING.md) has the way from a branch to the server.
+
 ## The way back
 
 | Command | Records made on the new site |
@@ -44,6 +57,6 @@ The first administrator is the one of the present site, with the same password. 
 
 ## What was tested
 
-`deploy/docker/host/server-test.sh` builds such a machine in a container (systemd, 2 processors, 8 GB, MongoDB without a password, FastAPI from the commit that the live site runs, demonstration records) and plays everything: install, try, a newer commit, live, a reboot, a change that fails in the middle, the way back with and without new records, and a second try. GitHub Actions repeats it (workflow `Same server`).
+`deploy/docker/host/server-test.sh` builds such a machine in a container (systemd, 2 processors, 8 GB, MongoDB without a password, FastAPI from the commit that the live site runs, demonstration records) and plays everything: install, try, a newer commit, live, a reboot, an update, an update that cannot start, its undo, a change that fails in the middle, the way back with and without new records, and a second try. GitHub Actions repeats it (workflow `Same server`).
 
 Not tested there: the certificate from Let's Encrypt (the test brings its own), the real records, mail, and the real network of the hoster.
